@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::own_build;
-use crate::harness::*;
+use crate::harness::{terminal::words, *};
 use serde_json::{Value, json};
 use std::{
     io::{BufReader, Write},
@@ -68,6 +68,32 @@ fn an_error_after_the_hello_doesnt_mean_that_the_daemon_is_old() {
         ask_strange_daemon(&[answer.to_string()]);
     assert!(error.contains("error: can't look at /: no\n"), "{error}");
     assert!(!says_to_restart, "{error}");
+}
+
+#[test]
+fn the_doctor_doesnt_want_to_restart_another_program() {
+    let (_, Outcome { code, stdout, .. }) =
+        run_with_strange_daemon("doctor", &[unknown_hello()]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let words = words(&stdout).join(" ");
+    let expected = "A program that listens on ~/strange answered, but it doesn't know watchy's \
+                    protocol. It said: unknown command watchy-hello. Programs that use watchy get \
+                    no answers, or have to look at all files themselves. → Check which program \
+                    listens there.";
+    assert!(words.contains(expected), "{stdout}");
+}
+
+#[test]
+fn the_doctor_shows_an_error_of_the_daemon() {
+    let answers = [
+        hello_with(json!(ProtocolVersion::LATEST.fingerprint())),
+        json!({"error": "the registry has stopped"}).to_string(),
+    ];
+    let (_, Outcome { code, stdout, .. }) = run_with_strange_daemon("doctor", &answers);
+    assert_eq!(code, Some(1), "{stdout}");
+    let words = words(&stdout).join(" ");
+    let expected = "doesn't answer as it should: the registry has stopped.";
+    assert!(words.contains(expected), "{stdout}");
 }
 
 fn hello_with(fingerprint: Value) -> String {

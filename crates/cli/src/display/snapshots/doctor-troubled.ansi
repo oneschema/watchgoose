@@ -1,0 +1,26 @@
+[31;1m✗[0m [31;1m1 problem and 2 warnings[0m · [2m14 checks[0m
+
+[31;1m✗[0m [1mLimit on inotify watches[0m
+  8,192 of 8,192 inotify watches are in use, by all of your programs together.
+  So 1,204 directories couldn't be watched.
+  Watchy looks at the rest itself before each answer, so queries are slower, and
+  subscriptions hear about changes there late.
+  [36;1m→[0m An administrator can raise [36mfs.inotify.max_user_watches[0m to 1,048,576, now and
+    after each reboot:
+      [36mecho fs.inotify.max_user_watches=1048576 | sudo tee /etc/sysctl.d/99-watchy-max_user_watches.conf[0m
+      [36msudo sysctl -p /etc/sysctl.d/99-watchy-max_user_watches.conf[0m
+
+[33;1m▲[0m [1mVersion of the daemon[0m
+  The daemon is watchy 0.0.9, and this program is watchy 0.1.0.
+  What has changed in the newer version isn't in both of them yet.
+  [36;1m→[0m Watchy can restart the daemon, which keeps all watches.
+
+[33;1m▲[0m [1mUnreadable parts[0m
+  Watchy can't read 1 path in ~/dev/illumos-gate.
+  Answers lack what is in there.
+  [36;1m→[0m Change the permissions, or list directories in [36mignore_dirs[0m of the
+    [36m.watchmanconfig[0m there. Only list those whose files no client needs, because
+    changes in them are never reported. To see examples, run:
+      [36mwatchy root-status ~/dev/illumos-gate[0m
+
+[36;1m→[0m To fix 2 of these 3, run [36mwatchy doctor --fix[0m.

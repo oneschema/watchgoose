@@ -54,6 +54,10 @@ impl Location {
         self.path_options(options).resolve().map_err(|error| error.to_string())
     }
 
+    pub fn find_paths(&self, options: &DaemonOptions) -> Result<Paths, String> {
+        self.path_options(options).find().map_err(|error| error.to_string())
+    }
+
     fn path_options(&self, options: &DaemonOptions) -> PathOptions {
         PathOptions {
             socket: self.socket.clone(),

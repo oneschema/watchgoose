@@ -44,6 +44,54 @@
       ],
       "type": "object"
     },
+    "CheckAnswer": {
+      "properties": {
+        "check": {
+          "type": "string"
+        },
+        "fix": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FixAnswer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "meaning": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "result": {
+          "type": "string"
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SubjectAnswer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "what": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "check",
+        "subject",
+        "result",
+        "what",
+        "meaning",
+        "fix"
+      ],
+      "type": "object"
+    },
     "CheckStatus": {
       "properties": {
         "last": {
@@ -74,6 +122,17 @@
         "last",
         "next_due_ms",
         "pause_ms"
+      ],
+      "type": "object"
+    },
+    "CommandAnswer": {
+      "properties": {
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "line"
       ],
       "type": "object"
     },
@@ -350,6 +409,20 @@
       ],
       "type": "object"
     },
+    "DoctorAnswer": {
+      "properties": {
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckAnswer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "checks"
+      ],
+      "type": "object"
+    },
     "Entry": {
       "oneOf": [
         {
@@ -583,6 +656,28 @@
       },
       "required": [
         "running_for_ms"
+      ],
+      "type": "object"
+    },
+    "FixAnswer": {
+      "properties": {
+        "advice": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string"
+        },
+        "commands": {
+          "items": {
+            "$ref": "#/$defs/CommandAnswer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "by",
+        "advice",
+        "commands"
       ],
       "type": "object"
     },
@@ -1596,6 +1691,33 @@
       ],
       "type": "object"
     },
+    "SubjectAnswer": {
+      "properties": {
+        "directory": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PathBytes"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "process_id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "directory",
+        "process_id"
+      ],
+      "type": "object"
+    },
     "Subscription": {
       "properties": {
         "name": {
@@ -2200,6 +2322,9 @@
     },
     "watchy daemon-status": {
       "$ref": "#/$defs/DaemonStatus"
+    },
+    "watchy doctor": {
+      "$ref": "#/$defs/DoctorAnswer"
     },
     "watchy list": {
       "$ref": "#/$defs/ListAnswer"

@@ -1,0 +1,36 @@
+[33;1m▲[0m [33;1m1 warning[0m · [2m11 checks[0m
+
+[33;1m▲[0m [1mWatched directory[0m
+  ~/dev/omicron is in the state file, but the daemon isn't watching it. Its
+  [36m.watchmanconfig[0m can't be used: ignore_vcs must be an array of strings.
+  Its saved triggers don't run.
+  [36;1m→[0m Correct the error in [36m.watchmanconfig[0m. Then run:
+      [36mwatchy watchman watch ~/dev/omicron[0m
+
+
+[33;1m▲[0m [33;1m1 warning[0m · [2m11 checks[0m
+
+[33;1m▲[0m [1mWatched directory[0m
+  ~/dev/omicron is in the state file, but the daemon isn't watching it.
+  Its saved triggers don't run.
+  [36;1m→[0m To watch it again, run:
+      [36mwatchy watchman watch ~/dev/omicron[0m
+
+
+[33;1m▲[0m [33;1m1 warning[0m · [2m11 checks[0m
+
+[33;1m▲[0m [1mWatched directory[0m
+  ~/dev/omicron is in the state file, but the daemon isn't watching it. The
+  directory can't be opened: Permission denied (os error 13).
+  Programs have to watch it again before they can use it.
+  [36;1m→[0m Mount it, or correct its permissions. Then run:
+      [36mwatchy watchman watch ~/dev/omicron[0m
+
+
+[34;1m•[0m [34;1m1 note[0m · [2m11 checks[0m
+
+[34;1m•[0m [1mWatched directory[0m
+  ~/dev/omicron is in the state file, but the daemon isn't watching it. The
+  daemon may use another state file.
+  [36;1m→[0m If it should be watched, run:
+      [36mwatchy watchman watch ~/dev/omicron[0m

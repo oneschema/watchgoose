@@ -20,6 +20,8 @@ mod connections;
 mod containers;
 #[cfg(target_os = "linux")]
 mod contract;
+#[cfg(target_os = "linux")]
+mod doctor;
 mod events;
 #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
 mod harness;

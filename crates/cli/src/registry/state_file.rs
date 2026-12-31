@@ -3,7 +3,7 @@
 use crate::{
     bser::{self, Version},
     build::VERSION,
-    filesystem,
+    conversions, filesystem,
     lock::DaemonLock,
     system::OwnFile,
     trigger::TriggerDefinition,
@@ -16,6 +16,7 @@ use std::{
 };
 use thiserror::Error;
 use tracing::{error, info, warn};
+use watchy_types::paths::PathBytes;
 
 pub(super) const ENCODING: Version = Version::V2 { capabilities: 0 };
 // <llm-prose>
@@ -126,6 +127,50 @@ impl NewerState {
         };
         Some(Self { path: path.to_owned(), found })
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SavedPaths {
+    NoFile,
+    Paths(Vec<SavedPath>),
+    Newer(NewerState),
+}
+
+impl SavedPaths {
+    pub fn read(state_file: &Path) -> Result<Self, String> {
+        let bytes = match fs::read(state_file) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Ok(Self::NoFile);
+            }
+            Err(error) => return Err(error.to_string()),
+        };
+        let state = bser::read_file(&bytes).map_err(|error| error.to_string())?;
+        if let Some(newer) = NewerState::find(state_file, &state) {
+            return Ok(Self::Newer(newer));
+        }
+        let mut watches = SavedWatches::default();
+        watches.add(&state)?;
+        let SavedWatches(watches) = watches;
+        let paths = watches.iter().map(|(path, triggers)| SavedPath {
+            path: conversions::path(path),
+            has_triggers: !triggers.is_empty(),
+        });
+        Ok(Self::Paths(paths.collect()))
+    }
+
+    pub fn as_slice(&self) -> &[SavedPath] {
+        match self {
+            Self::Paths(paths) => paths,
+            Self::NoFile | Self::Newer(_) => &[],
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SavedPath {
+    pub path: PathBytes,
+    pub has_triggers: bool,
 }
 
 // <llm-prose>

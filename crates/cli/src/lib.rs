@@ -25,6 +25,7 @@ mod content;
 mod conversation;
 mod conversions;
 mod display;
+mod doctor;
 mod environment;
 mod error;
 mod events;

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::printable::Printable;
-use std::fmt;
-use watchy_types::paths::PathBytes;
+use crate::sysctl::Sysctl;
+use std::{fmt, path::Path};
+use watchy_types::{paths::PathBytes, units::ProcessId};
 
 // <llm-prose>
 /// A shell command the user can copy. Only this module can construct one, so every path
@@ -10,6 +11,12 @@ use watchy_types::paths::PathBytes;
 // </llm-prose>
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommandLine(String);
+
+impl CommandLine {
+    pub fn kill(process: ProcessId) -> Self {
+        Self(format!("kill {process}"))
+    }
+}
 
 impl fmt::Display for CommandLine {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -92,6 +99,17 @@ impl Shell<'_> {
         } else {
             format!("'{}'", whole.replace('\'', r"'\''"))
         }
+    }
+}
+
+impl Sysctl {
+    pub fn commands(self) -> [CommandLine; 2] {
+        let file = self.limit.file(Path::new("/"));
+        let file = file.display();
+        [
+            CommandLine(format!("echo {} | sudo tee {file}", self.setting())),
+            CommandLine(format!("sudo sysctl -p {file}")),
+        ]
     }
 }
 

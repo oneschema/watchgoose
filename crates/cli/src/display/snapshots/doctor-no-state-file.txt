@@ -1,0 +1,35 @@
+▲ 1 warning · 12 checks
+
+▲ Saved watches
+  The file with your watches and triggers is gone.
+  The daemon still has them, but if it crashes, they are lost.
+  → The daemon writes the file again as soon as you watch another directory, or
+    add a trigger.
+
+✓ Daemon: running as process 41327
+✓ Version of the daemon: 0.1.0, like this program
+✓ Other daemons: none
+✓ Directory for the daemon's files: only you can use it
+✓ Your settings: valid, and in use
+✓ Limit on inotify watches: about 27,300 of 524,288 in use
+✓ Limit on inotify instances: about 12 of 128 in use
+✓ The command `watchman`: ~/.local/bin/watchman is this program
+✓ The command `watchy`: ~/.local/bin/watchy
+✓ Watched directory (~/dev/omicron): no problems found
+✓ Project settings (~/dev/omicron): valid
+
+
+✓ These checks found no problems · 12 checks
+
+✓ Daemon: running as process 41327
+✓ Version of the daemon: 0.1.0, like this program
+✓ Other daemons: none
+✓ Directory for the daemon's files: only you can use it
+✓ Saved watches: no file, so the daemon saves them somewhere else, or not at all
+✓ Your settings: valid, and in use
+✓ Limit on inotify watches: about 27,300 of 524,288 in use
+✓ Limit on inotify instances: about 12 of 128 in use
+✓ The command `watchman`: ~/.local/bin/watchman is this program
+✓ The command `watchy`: ~/.local/bin/watchy
+✓ Watched directory (~/dev/omicron): no problems found
+✓ Project settings (~/dev/omicron): valid

@@ -14,6 +14,8 @@ use crate::{
     system::Warn,
     value::{Object, Value, object},
 };
+#[cfg(target_os = "linux")]
+use rustix::fs::{StatVfsMountFlags, statvfs};
 use std::{env, fmt, fs, os::unix::fs::MetadataExt, path::Path};
 
 const SHORT_ID: usize = 12;
@@ -96,6 +98,19 @@ impl Container {
     pub fn names(&self) -> impl Iterator<Item = &str> {
         [Some(&self.name), self.short.as_ref()].into_iter().flatten().map(String::as_str)
     }
+}
+
+#[cfg(target_os = "linux")]
+pub fn has_limits_of_host(system_root: &Path) -> bool {
+    let is_container = ["run/.containerenv", ".dockerenv"]
+        .iter()
+        .any(|file| system_root.join(file).exists());
+    // <llm-prose>
+    // Other kinds of containers usually mount `/proc/sys` read-only.
+    // </llm-prose>
+    let is_read_only = statvfs(system_root.join("proc/sys"))
+        .is_ok_and(|mount| mount.f_flag.contains(StatVfsMountFlags::RDONLY));
+    is_container || is_read_only
 }
 
 fn is_file_name(name: &str) -> bool {

@@ -11,6 +11,7 @@ pub mod answers;
 pub mod build;
 pub mod command_line;
 pub mod daemon_status;
+pub mod doctor;
 pub mod human;
 mod loss;
 pub mod metadata;

@@ -30,7 +30,9 @@ use actor::{
     EndedWatches, Message, RegistryActor, Reply, StopOnceSaved, restoring::Restored,
 };
 use state_file::SaveProblem;
-pub use state_file::{NewerState, ReadStateFile, StateFile, StateLock};
+pub use state_file::{
+    NewerState, ReadStateFile, SavedPath, SavedPaths, StateFile, StateLock,
+};
 use std::{
     collections::BTreeSet,
     io,

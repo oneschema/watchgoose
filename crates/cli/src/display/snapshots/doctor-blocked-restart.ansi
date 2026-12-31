@@ -1,0 +1,28 @@
+[31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
+
+[31;1m✗[0m [1mYour settings[0m
+  Your settings can't be used: in config.toml, line 1.
+  A daemon that runs keeps its old settings, and a new one doesn't start.
+  [36;1m→[0m Correct the file.
+
+[34;1m•[0m [1mVersion of the daemon[0m
+  The daemon is watchy 0.1.0, and this program is watchy 0.1.0 (development
+  build, program file modified 2026-12-29 16:20:00).
+  [36;1m→[0m No daemon can start with your settings. Correct them first, and then run
+    [36mwatchy doctor[0m again.
+
+
+[31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
+
+[31;1m✗[0m [1mYour settings[0m
+  [36mstart-daemon-with[0m in /home/user/.config/watchy/config.toml names /x, which
+  isn't a program that you can run.
+  No daemon can start. If one is running, it can't be restarted.
+  [36;1m→[0m Correct the setting, or make the program executable.
+
+[34;1m•[0m [1mVersion of the daemon[0m
+  The daemon is watchy 0.1.0, and this program is watchy 0.1.0 (development
+  build, program file modified 2026-12-29 16:20:00).
+  [36;1m→[0m No daemon could start again: [36mstart-daemon-with[0m in
+    /home/user/.config/watchy/config.toml names /x, which isn't a program that
+    you can run. Correct that first, and then run [36mwatchy doctor[0m again.

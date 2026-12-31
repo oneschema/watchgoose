@@ -244,6 +244,10 @@ impl Text {
         self.prose_in(Style::new(), styles, text)
     }
 
+    pub fn heading(self, styles: &Styles, text: &str) -> Self {
+        self.prose_in(styles.heading, styles, text)
+    }
+
     fn prose_in(mut self, base: Style, styles: &Styles, text: &str) -> Self {
         let mut rest = text;
         while let Some((before, (code, after))) = rest

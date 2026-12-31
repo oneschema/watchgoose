@@ -68,6 +68,17 @@ pub fn daemon_args(
     daemon_args
 }
 
+pub fn spawn_args(
+    location: &Location,
+    paths: &Paths,
+    options: &DaemonOptions,
+    config_file: Option<&Path>,
+) -> Vec<OsString> {
+    let mut args = SPAWNED.map(OsString::from).to_vec();
+    args.extend(daemon_args(location, paths, options, config_file));
+    args
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Spawned {
     // <llm-prose>

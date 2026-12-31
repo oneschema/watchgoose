@@ -28,12 +28,13 @@ pub enum Failure {
     Mistake(String),
     Usage { text: String, colored: String },
     NotRunning { socket: PathBytes },
+    ProblemsFound,
 }
 
 impl Failure {
     fn exit_code(&self) -> ExitCode {
         ExitCode::from(match self {
-            Self::Failed(_) => 1,
+            Self::Failed(_) | Self::ProblemsFound => 1,
             Self::Mistake(_) | Self::Usage { .. } => 2,
             Self::NotRunning { .. } => 3,
         })
@@ -45,6 +46,7 @@ impl Failure {
             | Self::Mistake(message)
             | Self::Usage { text: message, colored: _ } => message.clone(),
             Self::NotRunning { .. } => "the daemon isn't running".to_owned(),
+            Self::ProblemsFound => "there are problems".to_owned(),
         }
     }
 }
@@ -119,6 +121,7 @@ impl Output {
                     writeln!(stderr, "error: {text}")
                 }
             }
+            (Format::Text | Format::Json, Failure::ProblemsFound) => Ok(()),
             (Format::Json, failure) => {
                 let error = Value::object([("error", Value::Text(failure.message()))]);
                 write_message(&mut stderr, &error, JSON)

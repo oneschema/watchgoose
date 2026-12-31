@@ -46,4 +46,14 @@ pub enum Opened {
     NoReader,
 }
 
+#[cfg_attr(windows, expect(dead_code))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DirectoryState {
+    Missing,
+    Private,
+    OthersCanRead(PathBuf),
+    OthersCanWrite(PathBuf),
+    OfAnotherUser(PathBuf),
+}
+
 pub type Warn = fn(&str);

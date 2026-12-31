@@ -1,0 +1,26 @@
+✗ 1 problem and 2 warnings · 14 checks
+
+✗ Limit on inotify watches
+  8,192 of 8,192 inotify watches are in use, by all of your programs together.
+  So 1,204 directories couldn't be watched.
+  Watchy looks at the rest itself before each answer, so queries are slower, and
+  subscriptions hear about changes there late.
+  → An administrator can raise `fs.inotify.max_user_watches` to 1,048,576, now
+    and after each reboot:
+      echo fs.inotify.max_user_watches=1048576 | sudo tee /etc/sysctl.d/99-watchy-max_user_watches.conf
+      sudo sysctl -p /etc/sysctl.d/99-watchy-max_user_watches.conf
+
+▲ Version of the daemon
+  The daemon is watchy 0.0.9, and this program is watchy 0.1.0.
+  What has changed in the newer version isn't in both of them yet.
+  → Watchy can restart the daemon, which keeps all watches.
+
+▲ Unreadable parts
+  Watchy can't read 1 path in ~/dev/illumos-gate.
+  Answers lack what is in there.
+  → Change the permissions, or list directories in `ignore_dirs` of the
+    `.watchmanconfig` there. Only list those whose files no client needs,
+    because changes in them are never reported. To see examples, run:
+      watchy root-status ~/dev/illumos-gate
+
+→ To fix 2 of these 3, run `watchy doctor --fix`.

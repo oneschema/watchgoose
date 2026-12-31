@@ -1,0 +1,103 @@
+✗ 1 problem · 11 checks
+
+✗ Watched directory
+  ~/dev/propolis is on the list of watched directories, but: Permission denied
+  (os error 13).
+  Queries for it fail.
+  → Mount it, restore it, or correct its permissions. If you don't need it any
+    more, end its watch, which also deletes its triggers:
+      watchy unwatch ~/dev/propolis
+
+
+✗ 1 problem · 11 checks
+
+✗ Watched directory
+  ~/dev/old is on the list of watched directories, but: the directory was
+  deleted.
+  Queries for it fail.
+  → Mount it, restore it, or correct its permissions. If you don't need it any
+    more, end its watch, which also deletes its triggers:
+      watchy unwatch ~/dev/old
+
+
+• No problems found, but not all could be checked · 11 checks
+
+• Couldn't check
+  Watched directory (~/dev/usb): the daemon has just started, and is opening it
+  again.
+
+
+• No problems found, but not all could be checked · 11 checks
+
+• Couldn't check
+  Watched directory (~/dev/linux): the daemon is still reading it for the first
+  time.
+
+
+▲ 1 warning · 12 checks
+
+▲ File system without reliable events
+  In /net/files/photos, 48,211 paths are on a file system that doesn't report
+  every change, such as a network drive.
+  Watchy looks at them itself before each answer, so queries are slower, and
+  subscriptions hear about changes there late.
+  → Keep the files on a local disk if you can, or list directories in
+    `ignore_dirs` of the `.watchmanconfig` there. Only list those whose files no
+    client needs, because changes in them are never reported.
+
+
+▲ 1 warning · 12 checks
+
+▲ Trigger
+  The last run of the trigger `exit` in ~/dev/omicron failed: exit code 101. The
+  last run of 5 other triggers there failed too.
+  What it does for changed files may be missing or incomplete.
+  → What the command prints is in the daemon's log, unless the trigger redirects
+    it. To see the saved command and expression, run:
+      watchy watchman trigger-list ~/dev/omicron
+
+
+• No problems found, but not all could be checked · 11 checks
+
+• Couldn't check
+  Watched directory (~/dev/omicron): opening it didn't work: it took more than 2
+  seconds.
+
+
+✗ 1 problem · 11 checks
+
+✗ Project settings
+  The `.watchmanconfig` of ~/dev/omicron can't be used: in
+  /home/user/dev/omicron/.watchmanconfig, ignore_vcs must be an array of
+  strings.
+  The directory can't be watched again after the daemon restarts, or after its
+  watch has ended.
+  → Correct the file.
+
+
+▲ 1 warning · 11 checks
+
+▲ Project settings
+  In the `.watchmanconfig` of ~/dev/omicron, ignore_dirs has an empty path,
+  which is ignored.
+  Watchy skips this entry, so it reports files that you wanted to leave out.
+  → Correct the list `ignore_dirs`.
+
+
+• 1 note · 11 checks
+
+• Project settings
+  The `.watchmanconfig` of ~/dev/omicron has settings that watchy doesn't know:
+  `ignore-dirs`, `x\u{60}. Run \u{60}evil`.
+  → Check that they aren't typing mistakes.
+
+
+▲ 1 warning · 11 checks
+
+▲ Project settings
+  The `.watchmanconfig` of ~/dev/omicron has changed since the watch began.
+  Watchy only reads it when a watch begins, so the changes have no effect yet.
+  → Watch the directory again. This deletes its triggers, and programs that use
+    it start from the beginning:
+      watchy unwatch ~/dev/omicron
+      watchy watch ~/dev/omicron

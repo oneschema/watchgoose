@@ -1,0 +1,35 @@
+[33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m
+
+[33;1m▲[0m [1mSaved watches[0m
+  The file with your watches and triggers is gone.
+  The daemon still has them, but if it crashes, they are lost.
+  [36;1m→[0m The daemon writes the file again as soon as you watch another directory, or
+    add a trigger.
+
+[32;1m✓[0m Daemon: running as process 41327
+[32;1m✓[0m Version of the daemon: 0.1.0, like this program
+[32;1m✓[0m Other daemons: none
+[32;1m✓[0m Directory for the daemon's files: only you can use it
+[32;1m✓[0m Your settings: valid, and in use
+[32;1m✓[0m Limit on inotify watches: about 27,300 of 524,288 in use
+[32;1m✓[0m Limit on inotify instances: about 12 of 128 in use
+[32;1m✓[0m The command [36mwatchman[0m: ~/.local/bin/watchman is this program
+[32;1m✓[0m The command [36mwatchy[0m: ~/.local/bin/watchy
+[32;1m✓[0m Watched directory (~/dev/omicron): no problems found
+[32;1m✓[0m Project settings (~/dev/omicron): valid
+
+
+[32;1m✓[0m [32;1mThese checks found no problems[0m · [2m12 checks[0m
+
+[32;1m✓[0m Daemon: running as process 41327
+[32;1m✓[0m Version of the daemon: 0.1.0, like this program
+[32;1m✓[0m Other daemons: none
+[32;1m✓[0m Directory for the daemon's files: only you can use it
+[32;1m✓[0m Saved watches: no file, so the daemon saves them somewhere else, or not at all
+[32;1m✓[0m Your settings: valid, and in use
+[32;1m✓[0m Limit on inotify watches: about 27,300 of 524,288 in use
+[32;1m✓[0m Limit on inotify instances: about 12 of 128 in use
+[32;1m✓[0m The command [36mwatchman[0m: ~/.local/bin/watchman is this program
+[32;1m✓[0m The command [36mwatchy[0m: ~/.local/bin/watchy
+[32;1m✓[0m Watched directory (~/dev/omicron): no problems found
+[32;1m✓[0m Project settings (~/dev/omicron): valid

@@ -1,0 +1,29 @@
+✓ These checks found no problems · 12 checks
+
+✓ Daemon: running as process 41327
+✓ Version of the daemon: 0.1.0, like this program
+✓ Other daemons: none
+✓ Directory for the daemon's files: only you can use it
+✓ Saved watches: 1 directory
+✓ Your settings: valid, and in use
+✓ Limit on inotify watches: about 27,300 of 524,288 in use
+✓ Limit on inotify instances: about 12 of 128 in use
+✓ The command `watchman`: ~/.local/bin/watchman is this program
+✓ The command `watchy`: ~/.local/bin/watchy
+✓ Watched directory (~/dev/omicron): no problems found
+✓ Project settings (~/dev/omicron): valid
+
+
+✓ These checks found no problems · 11 checks
+
+✓ Daemon: not running, and starts when a program needs it
+✓ Other daemons: none
+✓ Directory for the daemon's files: only you can use it
+✓ Saved watches: 1 directory
+✓ Your settings: valid, and in use
+✓ Limit on inotify watches: about 27,300 of 524,288 in use
+✓ Limit on inotify instances: about 12 of 128 in use
+✓ The command `watchman`: ~/.local/bin/watchman is this program
+✓ The command `watchy`: ~/.local/bin/watchy
+✓ Watched directory (~/dev/omicron): no problems found
+✓ Project settings (~/dev/omicron): valid

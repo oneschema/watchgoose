@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use crate::harness::{
-    terminal::{open_terminal, read_terminal, terminal_tool, words},
-    *,
+use crate::{
+    doctor::doctor_for_terminal,
+    harness::{
+        terminal::{open_terminal, read_terminal, terminal_tool, words},
+        *,
+    },
 };
 use rustix::termios::{Winsize, tcsetwinsize};
 use serde_json::json;
@@ -126,6 +129,15 @@ fn a_terminal_changes_only_the_style() {
             output(watchy(stopped.path()).arg("start"));
             let mut command = terminal_tool(stopped.path());
             command.args([format, "stop"]);
+            command
+        });
+    }
+    let system = temp_root();
+    let never_used = ToolDir::new();
+    for format in ["--color=auto", "--json"] {
+        assert_same_everywhere(|| {
+            let mut command = terminal_tool(never_used.path());
+            doctor_for_terminal(command.arg(format), &system);
             command
         });
     }

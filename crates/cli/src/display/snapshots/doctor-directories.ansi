@@ -1,0 +1,103 @@
+[31;1m✗[0m [31;1m1 problem[0m · [2m11 checks[0m
+
+[31;1m✗[0m [1mWatched directory[0m
+  ~/dev/propolis is on the list of watched directories, but: Permission denied
+  (os error 13).
+  Queries for it fail.
+  [36;1m→[0m Mount it, restore it, or correct its permissions. If you don't need it any
+    more, end its watch, which also deletes its triggers:
+      [36mwatchy unwatch ~/dev/propolis[0m
+
+
+[31;1m✗[0m [31;1m1 problem[0m · [2m11 checks[0m
+
+[31;1m✗[0m [1mWatched directory[0m
+  ~/dev/old is on the list of watched directories, but: the directory was
+  deleted.
+  Queries for it fail.
+  [36;1m→[0m Mount it, restore it, or correct its permissions. If you don't need it any
+    more, end its watch, which also deletes its triggers:
+      [36mwatchy unwatch ~/dev/old[0m
+
+
+[34;1m•[0m [34;1mNo problems found, but not all could be checked[0m · [2m11 checks[0m
+
+[34;1m•[0m [1mCouldn't check[0m
+  Watched directory (~/dev/usb): the daemon has just started, and is opening it
+  again.
+
+
+[34;1m•[0m [34;1mNo problems found, but not all could be checked[0m · [2m11 checks[0m
+
+[34;1m•[0m [1mCouldn't check[0m
+  Watched directory (~/dev/linux): the daemon is still reading it for the first
+  time.
+
+
+[33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m
+
+[33;1m▲[0m [1mFile system without reliable events[0m
+  In /net/files/photos, 48,211 paths are on a file system that doesn't report
+  every change, such as a network drive.
+  Watchy looks at them itself before each answer, so queries are slower, and
+  subscriptions hear about changes there late.
+  [36;1m→[0m Keep the files on a local disk if you can, or list directories in
+    [36mignore_dirs[0m of the [36m.watchmanconfig[0m there. Only list those whose files no
+    client needs, because changes in them are never reported.
+
+
+[33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m
+
+[33;1m▲[0m [1mTrigger[0m
+  The last run of the trigger [36mexit[0m in ~/dev/omicron failed: exit code 101. The
+  last run of 5 other triggers there failed too.
+  What it does for changed files may be missing or incomplete.
+  [36;1m→[0m What the command prints is in the daemon's log, unless the trigger redirects
+    it. To see the saved command and expression, run:
+      [36mwatchy watchman trigger-list ~/dev/omicron[0m
+
+
+[34;1m•[0m [34;1mNo problems found, but not all could be checked[0m · [2m11 checks[0m
+
+[34;1m•[0m [1mCouldn't check[0m
+  Watched directory (~/dev/omicron): opening it didn't work: it took more than 2
+  seconds.
+
+
+[31;1m✗[0m [31;1m1 problem[0m · [2m11 checks[0m
+
+[31;1m✗[0m [1mProject settings[0m
+  The [36m.watchmanconfig[0m of ~/dev/omicron can't be used: in
+  /home/user/dev/omicron/.watchmanconfig, ignore_vcs must be an array of
+  strings.
+  The directory can't be watched again after the daemon restarts, or after its
+  watch has ended.
+  [36;1m→[0m Correct the file.
+
+
+[33;1m▲[0m [33;1m1 warning[0m · [2m11 checks[0m
+
+[33;1m▲[0m [1mProject settings[0m
+  In the [36m.watchmanconfig[0m of ~/dev/omicron, ignore_dirs has an empty path, which
+  is ignored.
+  Watchy skips this entry, so it reports files that you wanted to leave out.
+  [36;1m→[0m Correct the list [36mignore_dirs[0m.
+
+
+[34;1m•[0m [34;1m1 note[0m · [2m11 checks[0m
+
+[34;1m•[0m [1mProject settings[0m
+  The [36m.watchmanconfig[0m of ~/dev/omicron has settings that watchy doesn't know:
+  [36mignore-dirs[0m, [36mx\u{60}. Run \u{60}evil[0m.
+  [36;1m→[0m Check that they aren't typing mistakes.
+
+
+[33;1m▲[0m [33;1m1 warning[0m · [2m11 checks[0m
+
+[33;1m▲[0m [1mProject settings[0m
+  The [36m.watchmanconfig[0m of ~/dev/omicron has changed since the watch began.
+  Watchy only reads it when a watch begins, so the changes have no effect yet.
+  [36;1m→[0m Watch the directory again. This deletes its triggers, and programs that use
+    it start from the beginning:
+      [36mwatchy unwatch ~/dev/omicron[0m
+      [36mwatchy watch ~/dev/omicron[0m

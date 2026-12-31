@@ -4,7 +4,7 @@ use crate::{
     registry::StateFile,
     system::{
         AddressError, StateDirError, canonicalize, check_address, check_state_file,
-        default_address, dir_for_socket, lock_path, prepare_private_dir,
+        default_address, dir_for_socket, find_state_dir, lock_path, prepare_private_dir,
         prepare_state_dir,
     },
 };
@@ -29,6 +29,10 @@ pub struct PathOptions {
 impl PathOptions {
     pub fn resolve(self) -> Result<Paths, PathError> {
         self.resolve_in(prepare_state_dir)
+    }
+
+    pub fn find(self) -> Result<Paths, PathError> {
+        self.resolve_in(find_state_dir)
     }
 
     fn resolve_in(self, state_dir: FindStateDir) -> Result<Paths, PathError> {

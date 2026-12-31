@@ -2,6 +2,7 @@
 
 mod client;
 mod commands;
+mod doctor;
 mod output;
 
 use super::{
@@ -27,6 +28,7 @@ use clap::{
     error::{ContextKind, ContextValue, ErrorKind},
 };
 use commands::Tool;
+use doctor::DoctorOptions;
 use output::{Failure, Format, Output, cannot_print, styled_text};
 use std::{
     ffi::OsString,
@@ -51,9 +53,12 @@ or, if it isn't watched, of the daemon. This doesn't start the daemon.
 Human-readable output can change in any release, so scripts should use `--json`.
 New fields can appear in the JSON, so ignore those that you don't know.
 
+If a command stops answering, run `watchy doctor` in another terminal. It
+checks whether the daemon answers within five seconds.
+
 Exit codes:
   0  The command worked
-  1  The command failed
+  1  The command failed, or `doctor` has found a problem
   2  The command line has a mistake
   3  The daemon isn't running";
 
@@ -172,6 +177,9 @@ enum Command {
         path: PathBuf,
     },
 
+    /// Find out why watchy may not work well, and how to fix it
+    Doctor(DoctorOptions),
+
     /// Print the version of this program
     Version,
 
@@ -227,6 +235,10 @@ pub fn main(args: &[OsString]) -> ExitCode {
             })
             .map_err(Failure::Failed),
         Command::Version => print_version(&output),
+        Command::Doctor(options) => globals
+            .location()
+            .map_err(Failure::Failed)
+            .and_then(|location| doctor::run(options, location, &output)),
         Command::Watch { directory } => {
             with_tool(globals, &output, |tool| tool.watch(&directory))
         }

@@ -1,0 +1,12 @@
+• No problems found, but not all could be checked · 11 checks
+
+• Couldn't check
+  Version of the daemon: it took more than 2 seconds.
+  Other daemons: it took more than 2 seconds.
+  Directory for the daemon's files: it took more than 2 seconds.
+  Your settings: it took more than 2 seconds.
+  Limit on inotify watches: it took more than 2 seconds.
+  Limit on inotify instances: it took more than 2 seconds.
+  The command `watchman`: it took more than 2 seconds.
+  The command `watchy`: it took more than 2 seconds.
+  Project settings (~/dev/omicron): it took more than 2 seconds.

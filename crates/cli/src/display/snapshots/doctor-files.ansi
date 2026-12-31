@@ -1,0 +1,106 @@
+[33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m
+
+[33;1m▲[0m [1mDirectory for the daemon's files[0m
+  Other users can look into ~/.local/state/watchy/user-state.
+  They can see which directories you watch, and the names of files in the log.
+  [36;1m→[0m Watchy can take away the permissions of others for
+    /home/user/.local/state/watchy/user-state.
+
+[36;1m→[0m To fix this, run [36mwatchy doctor --fix[0m.
+
+
+[31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
+
+[31;1m✗[0m [1mDirectory for the daemon's files[0m
+  Other users can write to ~/.local/state/watchy/user-state.
+  Watchy refuses to use it, because somebody else could add triggers, which are
+  commands that run as you.
+  [36;1m→[0m Look at what is in there. If all of it is yours, take away the permissions
+    of others with [36mchmod 700[0m. Otherwise, delete
+    ~/.local/state/watchy/user-state.
+
+
+[31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
+
+[31;1m✗[0m [1mDirectory for the daemon's files[0m
+  ~/.local/state/watchy/user-state belongs to another user.
+  Watchy refuses to use it, so no daemon can start.
+  [36;1m→[0m This can happen after running watchy with [36msudo[0m. If the directory is yours,
+    an administrator can give it back to you with [36mchown[0m.
+
+
+[31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
+
+[31;1m✗[0m [1mSaved watches[0m
+  The list of saved watches can't be read: the file ends too early.
+  The next daemon only restores the watches and triggers that it can read.
+  [36;1m→[0m Watch your directories again, and set up their triggers. The daemon keeps a
+    copy of a damaged list, with [36m.bad[0m added to its name.
+
+
+[31;1m✗[0m [31;1m1 problem and 1 warning[0m · [2m12 checks[0m
+
+[31;1m✗[0m [1mSaved watches[0m
+  The watches and triggers can't be saved to /home/user/state: No space left on
+  device (os error 28). They work, but if the daemon restarts, the latest
+  changes to them are lost. The daemon keeps trying to save them.
+  So [36mwatchy doctor --fix[0m doesn't restart the daemon.
+  [36;1m→[0m If the disk is full or the file can't be written, correct that first. If
+    another program changed the file, restart the daemon, which then uses the
+    watches and triggers in the file.
+
+[33;1m▲[0m [1mYour settings[0m
+  ~/.config/watchy/config.toml has changed since the daemon started.
+  The daemon only reads its settings when it starts.
+  [36;1m→[0m A restart would lose the latest changes to your watches and triggers,
+    because the daemon can't save them. Solve that problem first, and then run
+    [36mwatchy doctor[0m again.
+
+
+[31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
+
+[31;1m✗[0m [1mSaved watches[0m
+  The watches and triggers can't be saved to /home/user/state: another program
+  has changed it. They work, but if the daemon restarts, the latest changes to
+  them are lost. Restart the daemon to use the watches that are in the file.
+  So [36mwatchy doctor --fix[0m doesn't restart the daemon.
+  [36;1m→[0m If the disk is full or the file can't be written, correct that first. If
+    another program changed the file, restart the daemon, which then uses the
+    watches and triggers in the file.
+
+
+[31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
+
+[31;1m✗[0m [1mSaved watches[0m
+  The saved watches are from a newer version of watchy, in format 2.
+  This version doesn't start a daemon, so that they aren't lost.
+  [36;1m→[0m Install the newer version again. To start without the watches and their
+    triggers, move ~/.local/state/watchy/state away.
+
+
+[31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
+
+[31;1m✗[0m [1mYour settings[0m
+  Your settings can't be used: in /home/user/.config/watchy/config.toml, line 1.
+  A daemon that runs keeps its old settings, and a new one doesn't start.
+  [36;1m→[0m Correct the file.
+
+
+[33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m
+
+[33;1m▲[0m [1mYour settings[0m
+  ~/.config/watchy/config.toml has changed since the daemon started.
+  The daemon only reads its settings when it starts.
+  [36;1m→[0m Watchy can restart the daemon, which keeps all watches.
+
+[36;1m→[0m To fix this, run [36mwatchy doctor --fix[0m.
+
+
+[33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m
+
+[33;1m▲[0m [1mYour settings[0m
+  The daemon has its settings from ~/.config/watchy/config.toml, and not from
+  ~/other.toml.
+  The daemon only reads its settings when it starts.
+  [36;1m→[0m If you don't want this, restart the daemon in the way that it was started,
+    but with the right [36m--config-file[0m.

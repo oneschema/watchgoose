@@ -114,6 +114,9 @@ impl RootConfig {
     }
 }
 
+// <llm-prose>
+// `watchy doctor` reports any setting missing from this list as unknown.
+// </llm-prose>
 const KNOWN_SETTINGS: [&str; 11] = [
     "content_hash_max_items",
     "content_hash_warming",
@@ -127,6 +130,11 @@ const KNOWN_SETTINGS: [&str; 11] = [
     "suppress_recrawl_warnings",
     "watchy_always_crawl",
 ];
+
+pub fn unknown_settings(file: &Object) -> Vec<String> {
+    let names = file.keys().filter(|name| !KNOWN_SETTINGS.contains(&name.as_str()));
+    names.cloned().collect()
+}
 
 fn cant_use(error: ProjectConfigError) -> WatchError {
     WatchError {

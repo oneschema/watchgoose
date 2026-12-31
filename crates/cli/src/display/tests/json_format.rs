@@ -3,12 +3,18 @@
 use super::samples::root::{
     ended_root, first_read_root, restoring_root, root_with_failed_triggers,
 };
-use crate::display::{
-    answers::{
-        ListAnswer, ListedRoot, SocketAnswer, StartAnswer, StopAnswer, UnwatchAnswer,
-        VersionAnswer, WatchAnswer,
+use crate::{
+    display::{
+        answers::{
+            ListAnswer, ListedRoot, SocketAnswer, StartAnswer, StopAnswer, UnwatchAnswer,
+            VersionAnswer, WatchAnswer,
+        },
+        overview::Overview,
     },
-    overview::Overview,
+    doctor::{
+        answer::{CheckAnswer, CommandAnswer, DoctorAnswer, FixAnswer, SubjectAnswer},
+        report::Topic,
+    },
 };
 use schemars::{
     JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings,
@@ -22,7 +28,7 @@ use std::{
 };
 use watchy_types::{
     daemon_status::DaemonStatus, path_status::PathStatus, paths::PathBytes,
-    root_status::RootStatus, stat::Timestamp, version::ProtocolVersion,
+    root_status::RootStatus, stat::Timestamp, units::ProcessId, version::ProtocolVersion,
 };
 
 // <llm-prose>
@@ -53,6 +59,7 @@ fn format_1() -> Value {
     };
     add("watchy", of::<Overview>);
     add("watchy daemon-status", of::<DaemonStatus>);
+    add("watchy doctor", of::<DoctorAnswer>);
     add("watchy list", of::<ListAnswer>);
     add("watchy path-status", of::<PathStatus>);
     add("watchy root-status", of::<RootStatus>);
@@ -97,10 +104,31 @@ fn golden_answers_only_get_additions() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("golden/json-format-1.jsonl");
     let home = |path: &str| PathBytes(format!("/home/user/{path}").into_bytes());
     let socket = || PathBytes(b"/run/user/1000/watchy/sock".to_vec());
+    let subject = |directory, process_id| Some(SubjectAnswer { directory, process_id });
+    let note = CheckAnswer {
+        check: Topic::OtherDaemons,
+        subject: subject(None, Some(ProcessId(7))),
+        result: "note",
+        what: "what was found".to_owned(),
+        meaning: Some("what it means".to_owned()),
+        fix: Some(FixAnswer {
+            by: "user",
+            advice: "what to do".to_owned(),
+            commands: vec![CommandAnswer { line: "watchy stop".to_owned() }],
+        }),
+    };
+    let fine = CheckAnswer {
+        subject: None,
+        result: "fine",
+        meaning: None,
+        fix: None,
+        ..note.clone()
+    };
     let listed =
         ListedRoot { path: home("src"), files: Some(7), failed_triggers: Some(1) };
     let answers = [
         json!(["watchy", Overview::Daemon(None)]),
+        json!(["watchy doctor", DoctorAnswer { checks: vec![note, fine] }]),
         json!(["watchy list", ListAnswer { roots: vec![listed] }]),
         json!(["watchy socket", SocketAnswer { socket: socket() }]),
         json!(["watchy start", StartAnswer { socket: socket(), is_new: Some(true) }]),

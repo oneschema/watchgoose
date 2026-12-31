@@ -5,7 +5,11 @@
 //! without effect is hard to notice.
 // </llm-prose>
 
-use crate::{filename::ClientPath, old_config::OldSetting, system::config_home};
+use crate::{
+    filename::ClientPath,
+    old_config::OldSetting,
+    system::{config_home, is_program},
+};
 use std::{
     collections::BTreeSet,
     fs, io,
@@ -202,6 +206,21 @@ impl UserConfig {
             names.join("`, `"),
             self.display_path()
         )
+    }
+
+    // <llm-prose>
+    /// Parsing allows a missing `start-daemon-with` program because that can change at
+    /// any time. Call this before stopping a daemon that has to be restarted.
+    // </llm-prose>
+    pub fn check_site_spawner(&self) -> Result<(), String> {
+        match &self.start_daemon_with {
+            Some(program) if !is_program(program) => Err(format!(
+                "`start-daemon-with` in {} names {}, which isn't a program that you can run",
+                self.display_path(),
+                program.display()
+            )),
+            Some(_) | None => Ok(()),
+        }
     }
 
     pub fn describe_source(&self) -> String {

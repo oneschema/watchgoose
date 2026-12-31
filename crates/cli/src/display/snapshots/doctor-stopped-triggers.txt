@@ -1,0 +1,6 @@
+• 1 note · 11 checks
+
+• Daemon
+  The daemon is stopped. Saved triggers won't run until it starts.
+  → To start it now, run:
+      watchy start

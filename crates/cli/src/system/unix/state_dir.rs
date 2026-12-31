@@ -19,6 +19,10 @@ pub fn prepare_state_dir(base: Option<PathBuf>) -> Result<PathBuf, StateDirError
     StateDir::find(base)?.prepare()
 }
 
+pub fn find_state_dir(base: Option<PathBuf>) -> Result<PathBuf, StateDirError> {
+    Ok(StateDir::find(base)?.dir)
+}
+
 // <llm-prose>
 /// A socket's files go into a dedicated directory that only we can access. The socket's
 /// own directory (for example, `/tmp`) is often writable by others, who could plant a
