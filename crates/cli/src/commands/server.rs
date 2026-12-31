@@ -8,7 +8,7 @@ use crate::{
     fields::ALL_FIELDS,
     session::{Mode, Reply, Session, response},
     system::{ADDRESS_FIELD, WATCHER, vantage_fields},
-    value::Value,
+    value::{Value, add_warning},
 };
 use tracing::info;
 use watchy_types::units::ProcessId;
@@ -118,6 +118,7 @@ async fn shutdown_server(
     session: &mut Session,
     _: &[Value],
 ) -> Result<Reply, CommandError> {
+    let registry = &session.host.registry;
     match &session.host.mode {
         Mode::Daemon { stop, .. } => {
             info!("shutdown-server was requested, exiting!");
@@ -129,5 +130,7 @@ async fn shutdown_server(
         }
         Mode::CommandLine => {}
     }
-    Ok(response([("shutdown-server", Value::Bool(true))]).into())
+    let mut answer = response([("shutdown-server", Value::Bool(true))]);
+    add_warning(&mut answer, registry.save_before_exit().await);
+    Ok(answer.into())
 }

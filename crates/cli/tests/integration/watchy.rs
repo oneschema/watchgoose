@@ -23,3 +23,9 @@ pub fn parse<T: DeserializeOwned>(line: &str) -> T {
 pub fn answer(dir: &Path, args: &[&str]) -> Value {
     parse(&Outcome::of_success(watchy(dir).arg("--json").args(args)))
 }
+
+pub fn error(dir: &Path, args: &[&str]) -> String {
+    let answer: Value =
+        parse(&Outcome::of_failure(watchy(dir).arg("--json").args(args), 1));
+    answer["error"].as_str().expect("there is an error").to_owned()
+}

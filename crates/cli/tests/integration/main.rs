@@ -24,6 +24,8 @@ mod promises;
 mod protocol;
 #[cfg(target_os = "linux")]
 mod queries;
+#[cfg(target_os = "linux")]
+mod restore;
 #[cfg(unix)]
 mod roots;
 #[cfg(target_os = "linux")]

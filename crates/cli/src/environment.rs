@@ -52,13 +52,16 @@ pub struct Limits {
     /// assume nothing has changed.
     // </llm-prose>
     pub failing_sync: Duration,
+    pub save_retry: Duration,
     // <llm-prose>
     /// How often the daemon verifies that it still owns its socket and lock file.
     // </llm-prose>
     pub own_files: Duration,
     // <llm-prose>
-    /// Timeout on daemon exit for ending watches. Deleting a watch also waits this long
-    /// for the library.
+    /// Timeout on daemon exit for the final save and ending watches. If the final save
+    /// uses up the limit, the watches still get a fifth of it to end, so the two together
+    /// can take up to 1.2 times this long. Deleting a watch also waits this long for the
+    /// library.
     // </llm-prose>
     pub unwatch: Duration,
 }
@@ -70,6 +73,7 @@ impl Default for Limits {
             lookups: 128,
             close: Duration::from_secs(3),
             failing_sync: Duration::from_secs(60),
+            save_retry: Duration::from_secs(60),
             own_files: Duration::from_secs(60),
             unwatch: Duration::from_secs(5),
         }

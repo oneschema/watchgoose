@@ -15,6 +15,7 @@ use crate::{
     lock::{LockError, LockOwner},
     old_config::OldFile,
     paths::{DefaultFiles, LogTarget, PathOptions, Paths},
+    registry::NewerState,
     system::{
         StoppingProcess, ToolStream, Warn, canonicalize, check_vantage, connect,
         is_not_running, lock_path, open_and_lock, stop_sharing_handles,
@@ -209,6 +210,15 @@ impl Launcher {
             self.config_file.as_deref(),
         );
         if let Some(spawner) = site_spawner {
+            // <llm-prose>
+            // We don't see errors from a daemon started by `start-daemon-with`, so we
+            // check here for a state file that this version can't read because a newer
+            // version of watchy wrote it.
+            // </llm-prose>
+            if !self.options.no_save_state {
+                NewerState::check(&self.paths.state_file)
+                    .map_err(|error| error.to_string())?;
+            }
             run_site_spawner(spawner, daemon_args, deadline)?;
         }
         loop {

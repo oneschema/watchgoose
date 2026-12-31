@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 mod client_list;
+mod state_lock;
 mod stop_request;
 
 pub use client_list::ClientList;
@@ -8,15 +9,16 @@ pub use stop_request::StopRequest;
 
 use crate::{
     connection::Connection,
+    display::human::in_parentheses,
     environment::{Environment, Limits},
     heap,
     lock::{DaemonLock, LockError},
     logging::{Log, Threshold},
     lost_requests::warn_about_lost_requests,
     own_files::OwnFiles,
-    paths::Paths,
+    paths::{Paths, Persistence},
     peer::ClientId,
-    registry::Registry,
+    registry::{NewerState, ReadStateFile, Registry},
     runtime::{self, Workers, blocking, sleep_until_time},
     session::{Host, Mode, WATCHMAN_VERSION},
     system::{
@@ -27,11 +29,14 @@ use crate::{
     value::Value,
 };
 use client_list::StatusReply;
+use state_lock::lock_state_file;
 #[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{
     convert::Infallible,
-    io, mem, process,
+    io, mem,
+    path::PathBuf,
+    process,
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -63,8 +68,18 @@ const RELEASE_PERIOD: Duration = Duration::from_secs(60);
 pub enum ServerError {
     #[error(transparent)]
     Lock(#[from] LockError),
+    #[error(
+        "{} belongs to another daemon{}. If two daemons shared it, each would overwrite the \
+         watches that the other one has saved. Stop the other one first, or start this one with \
+         --statefile and a file of its own, or with --no-save-state",
+        path.display(),
+        in_parentheses(*owner)
+    )]
+    StateFileInUse { path: PathBuf, owner: Option<ProcessId> },
     #[error(transparent)]
     Listen(#[from] ListenError),
+    #[error(transparent)]
+    NewerState(#[from] NewerState),
     #[error("can't start the daemon's threads: {0}{hint}", hint = thread_limit_hint(.0))]
     Runtime(io::Error),
     #[error("can't set up signal handling: {0}")]
@@ -84,6 +99,7 @@ fn thread_limit_hint(error: &io::Error) -> &'static str {
 pub struct Server {
     service: Service,
     signals: StopSignals,
+    state_file: Option<ReadStateFile>,
     // <llm-prose>
     /// Dropping this signals [`StopRequest::send_and_wait`] that the listener has closed.
     // </llm-prose>
@@ -102,6 +118,7 @@ impl Server {
     pub fn start(
         paths: Paths,
         config: Arc<UserConfig>,
+        persistence: Persistence,
         limits: Limits,
         log_level: Threshold,
     ) -> Result<Self, ServerError> {
@@ -111,6 +128,13 @@ impl Server {
         // another daemon.
         // </llm-prose>
         let lock = DaemonLock::acquire(&lock_path(&paths))?;
+        let state_file = match persistence {
+            Persistence::StateFile => {
+                let state_lock = lock_state_file(&paths, &lock)?;
+                Some(ReadStateFile::new(paths.state_file, state_lock)?)
+            }
+            Persistence::None => None,
+        };
         let pid_lock =
             paths.pid_file.as_deref().map(DaemonLock::acquire_pid_file).transpose()?;
 
@@ -142,6 +166,7 @@ impl Server {
         Ok(Self {
             service,
             signals,
+            state_file,
             stop_requests,
             runtime,
             log,
@@ -180,6 +205,9 @@ impl Server {
             };
             let limits = self.service.host.environment.limits;
             let serve = async {
+                if let Some(state_file) = self.state_file.take() {
+                    registry.load(state_file).await;
+                }
                 select! {
                     never = self.service.accept_clients() => never,
                     never = release_memory(
@@ -212,11 +240,14 @@ impl Server {
     ///
     /// - Close the socket before answering `shutdown-server`, so a client with that
     ///   answer can't reconnect here.
-    /// - Shut down the registry after client tasks end.
-    /// - Drop `lock` and `_pid_lock` last.
+    /// - Shut down the registry after client tasks end, so it saves changes from clients
+    ///   still being served.
+    /// - Drop `lock` and `_pid_lock` last. The state file's lock stays in `StateFile` (on
+    ///   Windows, it's `lock`), keeping other daemons from writing before our final save.
     ///
     /// If another process deleted our lock file, another daemon may be running, so the
-    /// listener leaves the socket file alone.
+    /// listener leaves the socket file alone and the registry doesn't overwrite the state
+    /// file.
     // </llm-prose>
     async fn shut_down(self, signal: Option<StopSignal>) {
         let Self {
@@ -412,7 +443,7 @@ async fn release_memory(
 mod tests {
     use super::*;
     #[cfg(unix)]
-    use crate::registry::IfNotWatched;
+    use crate::registry::{IfNotWatched, testing::block};
     use crate::{
         paths::{DefaultFiles, PathOptions},
         registry::testing::wait_until,
@@ -440,11 +471,11 @@ mod tests {
     }
 
     impl TestServer {
-        fn start(limits: Limits) -> Self {
-            Self::start_with(limits, |_| {})
+        fn start(persistence: Persistence, limits: Limits) -> Self {
+            Self::start_with(persistence, limits, |_| {})
         }
 
-        fn start_with<F>(limits: Limits, prepare: F) -> Self
+        fn start_with<F>(persistence: Persistence, limits: Limits, prepare: F) -> Self
         where
             F: FnOnce(&mut Server),
         {
@@ -467,7 +498,7 @@ mod tests {
             let paths = paths.resolve().expect("the paths are valid");
             let socket = paths.socket.clone();
             let log_level = Threshold::Errors;
-            let server = Server::start(paths, config, limits, log_level);
+            let server = Server::start(paths, config, persistence, limits, log_level);
             let mut server = server.expect("the daemon can start");
             prepare(&mut server);
             let rounds = server.service.rounds.clone();
@@ -518,15 +549,65 @@ mod tests {
 
     #[test]
     fn a_daemon_with_nothing_to_accept_waits() {
-        let server = TestServer::start(Limits::default());
+        for persistence in [Persistence::StateFile, Persistence::None] {
+            let server = TestServer::start(persistence, Limits::default());
+            let mut client = server.connect();
+            client.send(&["version"]);
+            // <llm-prose>
+            // The client can get its first answer before the two loops start their
+            // sleeping rounds.
+            // </llm-prose>
+            let rounds = idle_rounds(&server, &mut client);
+            assert!(rounds <= 2, "{persistence:?}: {rounds}");
+            drop(client);
+            server.stop();
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_daemon_that_cant_save_waits_until_it_tries_again() {
+        let mut registry = None;
+        let limits = Limits::default();
+        let server = TestServer::start_with(Persistence::StateFile, limits, |server| {
+            registry = Some(server.service.host.registry.clone());
+        });
+        let registry = registry.expect("the server has a registry");
         let mut client = server.connect();
         client.send(&["version"]);
-        // <llm-prose>
-        // The client can get its first answer before the two loops start their
-        // sleeping rounds.
-        // </llm-prose>
+        fs::remove_dir_all(server.dir.path().join("state")).expect("directory deleted");
+        let root = server.dir.path().to_str().expect("the path is UTF-8");
+        let answer = client.send(&["watch", root]);
+        assert!(answer.contains("can't be saved"), "{answer}");
+        assert!(block(registry.take_saves()) > 0, "it has tried to save the watch");
         let rounds = idle_rounds(&server, &mut client);
         assert!(rounds <= 2, "{rounds}");
+        let saves = block(registry.take_saves());
+        assert!(saves <= 1, "{saves}");
+        drop(client);
+        server.stop();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_is_tried_again_without_another_command() {
+        let limits = Limits { save_retry: Duration::from_millis(1), ..Limits::default() };
+        let server = TestServer::start(Persistence::StateFile, limits);
+        let state_dir = server.dir.path().join("state");
+        let root = server.dir.path().join("root");
+        fs::create_dir(&root).expect("directory created");
+        let mut client = server.connect();
+        // <llm-prose>
+        // The daemon writes the state file before accepting clients, so one answer proves
+        // it is done.
+        // </llm-prose>
+        client.send(&["version"]);
+        fs::remove_dir_all(&state_dir).expect("directory deleted");
+        let answer = client.send(&["watch", root.to_str().expect("the path is UTF-8")]);
+        assert!(answer.contains("can't be saved"), "{answer}");
+
+        fs::create_dir(&state_dir).expect("directory created");
+        wait_until("the daemon tries again", || state_dir.join("file").exists());
         drop(client);
         server.stop();
     }
@@ -538,7 +619,7 @@ mod tests {
     #[test]
     fn a_command_goes_on_after_its_client_has_left() {
         let limits = Limits { abandoned: Duration::from_secs(60), ..Limits::default() };
-        let server = TestServer::start(limits);
+        let server = TestServer::start(Persistence::None, limits);
         let [first, second] = ["first", "second"].map(|name| {
             let root = server.dir.path().join(name);
             fs::create_dir(&root).expect("directory created");
@@ -569,7 +650,7 @@ mod tests {
     #[test]
     fn a_client_that_leaves_doesnt_wait_for_a_stuck_root() {
         let limits = Limits { abandoned: Duration::ZERO, ..Limits::default() };
-        let server = TestServer::start(limits);
+        let server = TestServer::start(Persistence::None, limits);
         let stuck = server.dir.path().join("stuck");
         fs::create_dir(&stuck).expect("directory created");
         let mode = FileMode::RUSR | FileMode::WUSR;
@@ -599,7 +680,7 @@ mod tests {
         let limits = Limits { close: Duration::from_millis(50), ..Limits::default() };
         let (go_on, held) = mpsc::channel::<()>();
         let (sender, result) = mpsc::channel();
-        let server = TestServer::start_with(limits, |server| {
+        let server = TestServer::start_with(Persistence::StateFile, limits, |server| {
             let registry = server.service.host.registry.clone();
             let task = async move {
                 let watched = block_in_place(|| {
@@ -617,18 +698,21 @@ mod tests {
         let mut client = server.connect();
         client.send(&["watch", root.to_str().expect("the path is UTF-8")]);
         client.send(&["shutdown-server"]);
-        let TestServer { thread, .. } = server;
+        let TestServer { dir, thread, .. } = server;
         wait_until("the daemon exits", || thread.is_finished());
 
+        let state_file = dir.path().join("state/file");
+        let saved = fs::read(&state_file).expect("the state was saved");
         drop(go_on);
         let watched = result.recv().expect("the task goes on");
         watched.expect_err("the registry is shut down");
+        assert_eq!(fs::read(&state_file).expect("the state is there"), saved);
     }
 
     #[test]
     fn a_daemon_that_stops_waits_until_its_answers_are_read() {
         let limits = Limits { close: Duration::from_secs(60), ..Limits::default() };
-        let server = TestServer::start(limits);
+        let server = TestServer::start(Persistence::None, limits);
         let command = "x".repeat(1_000_000);
         let mut slow = server.connect();
         writeln!(slow.0.get_mut(), "{:?}", [&command]).expect("request sent");

@@ -9,7 +9,12 @@ use crate::{
     system::{check_command, name_from},
     value::{Object, Value},
 };
-use std::{ffi::OsString, path::PathBuf, sync::Arc};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use tracing::warn;
 
 // <llm-prose>
 /// `serde_bser` allows 128 nesting levels and `serde_json` (used by `watchy` for JSON)
@@ -32,18 +37,21 @@ const FIELDS: [&str; 10] = [
 ];
 
 // <llm-prose>
-/// Holds the raw trigger object, including unread keys, so `trigger-list` preserves it
-/// unchanged.
+/// Holds the raw trigger object, including unread keys, so `trigger-list` and the state
+/// file preserve it unchanged.
 // </llm-prose>
 #[derive(Clone, Debug, PartialEq)]
 pub struct TriggerDefinition(Value);
 
 impl TriggerDefinition {
-    #[cfg(test)]
     pub fn new(definition: Value) -> Self {
         Self(definition)
     }
 
+    // <llm-prose>
+    /// Refuses unknown fields only here, not when reading the state file, so triggers
+    /// accepted by an earlier version keep working.
+    // </llm-prose>
     pub fn from_request(definition: Value) -> Result<Self, CommandError> {
         let mut fields = definition.as_object().into_iter().flat_map(Object::keys);
         match fields.find(|field| !FIELDS.contains(&field.as_str())) {
@@ -85,6 +93,16 @@ impl TriggerDefinition {
 
     pub fn is_same_as(&self, other: &Self) -> bool {
         self.0.is_same_as(&other.0)
+    }
+
+    pub fn log_dropped(&self, name: &TriggerName, root: &Path) {
+        let command = self.0.get("command");
+        let words = command.and_then(Value::as_str_list).unwrap_or_default().join(" ");
+        warn!(
+            "{}: the state file has two different triggers called {name}. The one with the \
+             command `{words}` is dropped",
+            root.display()
+        );
     }
 }
 

@@ -38,6 +38,7 @@ pub fn daemon_args(
         log_level,
         pidfile: _,
         statefile: _,
+        no_save_state,
         test_own_files_period: _,
     } = options;
     let option = |name: &str, path: &Path| {
@@ -57,6 +58,9 @@ pub fn daemon_args(
     }
     if let Some(pid_file) = pid_file {
         daemon_args.push(option("pidfile", pid_file));
+    }
+    if *no_save_state {
+        daemon_args.push("--no-save-state".into());
     }
     if let Some(config_file) = config_file {
         daemon_args.push(option("config-file", config_file));

@@ -199,7 +199,7 @@ impl MessageDecoder {
 
     fn max_len(&self) -> usize {
         match self.sender {
-            Sender::Daemon => MAX_ANSWER_LEN,
+            Sender::Daemon | Sender::File => MAX_ANSWER_LEN,
             Sender::Client => MAX_REQUEST_LEN,
         }
     }

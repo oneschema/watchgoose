@@ -7,6 +7,7 @@ use crate::{
     names::SubscriptionName,
     peer::Client,
     registry::{IfNotWatched, ListedRoot},
+    root::no_watcher_info,
     session::{Mode, Reply, Session, response},
     system::bytes_of,
     utf8::LeftOut,
@@ -186,6 +187,13 @@ async fn debug_root_status(
 }
 
 async fn root_status(listed: &ListedRoot) -> Option<Value> {
+    if listed.is_restoring() {
+        return Some(Value::object([
+            ("path", Value::path(&listed.path)),
+            ("done_initial", Value::Bool(false)),
+            ("crawl-status", Value::text("the watch is still being restored")),
+        ]));
+    }
     Some(listed.root()?.status().await)
 }
 
@@ -203,12 +211,15 @@ async fn debug_watcher_info(
 }
 
 async fn watcher_info(listed: &ListedRoot) -> Option<Value> {
+    if listed.is_restoring() {
+        return Some(no_watcher_info());
+    }
     Some(listed.root()?.watcher_info().await)
 }
 
 // <llm-prose>
-/// Checks the path as given first because the file system may be stuck, and doesn't keep
-/// the root from becoming idle.
+/// Checks the path as given first because the file system may be stuck, and neither waits
+/// for a restoring root nor keeps it from becoming idle.
 // </llm-prose>
 async fn listed_root(
     session: &Session,

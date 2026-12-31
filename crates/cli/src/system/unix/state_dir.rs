@@ -21,7 +21,8 @@ pub fn prepare_state_dir(base: Option<PathBuf>) -> Result<PathBuf, StateDirError
 
 // <llm-prose>
 /// A socket's files go into a dedicated directory that only we can access. The socket's
-/// own directory (for example, `/tmp`) is often writable by others.
+/// own directory (for example, `/tmp`) is often writable by others, who could plant a
+/// state file with triggers we would run.
 // </llm-prose>
 pub fn dir_for_socket(
     socket: &Path,

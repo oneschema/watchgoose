@@ -286,6 +286,8 @@ fn a_trigger_with_an_unknown_field_changes_nothing() {
     assert_eq!(client.send(&list)["triggers"], json!([trigger]));
     fs::write(root.join("c.c"), "").expect("file written");
     runs.wait_for(|output| output.starts_with("since c:") && output.ends_with("\nc.c\n"));
+    let daemon = Daemon::start_in(daemon.stop());
+    assert_eq!(daemon.connect().send(&list)["triggers"], json!([trigger]));
 }
 
 #[test]

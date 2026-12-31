@@ -125,12 +125,21 @@ pub(crate) fn wait_until<F: FnMut() -> bool>(what: &str, mut is_done: F) {
 
 pub(crate) fn start_registry(
     config: Arc<UserConfig>,
+    state_file: Option<PathBuf>,
     limits: Limits,
     runtime: Handle,
 ) -> Registry {
     let socket = PathBuf::from("/unused");
     let environment = Arc::new(Environment::new(config, socket, limits));
-    Registry::start(environment, &runtime)
+    let registry = Registry::start(environment, &runtime);
+    if let Some(state_file) = state_file {
+        let save = |actor: &mut RegistryActor| {
+            actor.saver.open(StateFile::new(state_file, StateLock::Missing));
+        };
+        let message = Message::Inspect(Inspect(Box::new(save)));
+        registry.messages.send(message).expect("the registry is running");
+    }
+    registry
 }
 
 impl Registry {
@@ -140,10 +149,14 @@ impl Registry {
         let all = self.lookups.clone().try_acquire_many_owned(all);
         all.expect("nobody looks up a path")
     }
+
+    pub(crate) async fn take_saves(&self) -> usize {
+        self.inspect(|actor| actor.saver.take_saves()).await
+    }
 }
 
 pub(crate) fn registry_with_config(config: UserConfig) -> Registry {
-    start_registry(Arc::new(config), Limits::default(), runtime())
+    start_registry(Arc::new(config), None, Limits::default(), runtime())
 }
 
 // <llm-prose>
@@ -352,7 +365,7 @@ impl TestRoot {
             fs::write(file, config).expect("file written");
         }
         let config = Arc::new(UserConfig::default());
-        let registry = start_registry(config, Limits::default(), runtime.clone());
+        let registry = start_registry(config, None, Limits::default(), runtime.clone());
         let root = watch(&registry, &path, &runtime);
         runtime.block_on(root.sync_fully(None)).expect("the root can be read");
         Self { registry, root, _dir: dir }

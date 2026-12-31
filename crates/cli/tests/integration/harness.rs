@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #[cfg(target_os = "linux")]
+pub mod mounts;
+#[cfg(target_os = "linux")]
 pub mod terminal;
 
 #[cfg(unix)]

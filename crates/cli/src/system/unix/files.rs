@@ -177,6 +177,16 @@ pub fn permanent_dir() -> io::Result<PathBuf> {
     Ok(PathBuf::from("/"))
 }
 
+pub fn sync_dir(dir: &Path) -> io::Result<()> {
+    match File::open(dir)?.sync_all() {
+        // <llm-prose>
+        // Some file systems can't sync a directory and return `EINVAL`.
+        // </llm-prose>
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput => Ok(()),
+        result => result,
+    }
+}
+
 pub fn open_if_special(options: &OpenOptions, path: &Path) -> io::Result<Opened> {
     let open = || -> io::Result<Opened> {
         let file_type = fs::metadata(path)?.file_type();

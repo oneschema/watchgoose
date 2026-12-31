@@ -3,14 +3,18 @@
 use crate::harness::*;
 use rustix::{
     fs::{Mode, OFlags, fcntl_getfl, fcntl_setfl, open},
-    process::{Pid, Signal, getpgid, getpgrp, kill_process},
+    process::{Pid, Signal, geteuid, getpgid, getpgrp, kill_process},
 };
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
     io::{self, BufRead, BufReader, Write},
     net::Shutdown,
-    os::unix::{fs::PermissionsExt, net::UnixStream},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, PermissionsExt},
+        net::UnixStream,
+    },
     path::Path,
     process::{Command, Stdio},
     thread,
@@ -109,10 +113,200 @@ fn a_client_waits_until_the_last_daemon_has_released_its_lock() {
 }
 
 #[test]
+fn watches_and_triggers_survive_a_restart() {
+    let (daemon, mut client, root) = start_watching_files(&["a.c"]);
+    let runs = CommandRuns::new();
+    let script = "{ echo \"since $WATCHMAN_SINCE\"; sort; } > \"$0\"";
+    let trigger = json!({
+        "name": "t",
+        "expression": ["suffix", "c"],
+        "command": ["sh", "-c", script, runs.pipe],
+        "stdin": "NAME_PER_LINE",
+    });
+    set_trigger(&mut client, &root, &trigger, "created");
+    runs.wait_for(|output| output == "since \na.c\n");
+    fs::write(root.join("b.c"), "").expect("file written");
+    runs.wait_for(|output| output.starts_with("since c:") && output.contains("b.c\n"));
+    let clock = client.send(&json!(["clock", root]))["clock"].clone();
+
+    let state = daemon.stop();
+    assert!(!socket(state.path()).exists(), "a clean shutdown removes the socket");
+    let daemon = Daemon::start_in(state);
+    let mut client = daemon.connect();
+    assert_eq!(client.send(&json!(["watch-list"]))["roots"], json!([root]));
+    let triggers = client.send(&json!(["trigger-list", root]));
+    assert_eq!(triggers["triggers"], json!([trigger]));
+    runs.wait_for(|output| output == "since \na.c\nb.c\n");
+    let answer = client.query(&root, &json!({"since": clock}));
+    assert!(is_fresh(&answer), "{answer}");
+}
+
+// <llm-prose>
+// The state file adds nesting around a trigger's definition. If that made the file
+// unreadable, the next daemon would lose every watch.
+// </llm-prose>
+#[test]
+fn a_trigger_is_remembered_however_deep_it_is() {
+    let (mut daemon, mut client, root) = start_watching();
+    let other_root = watched_root(&mut client);
+    let list = json!(["trigger-list", root]).to_string() + "\n";
+    let mut expected = 0;
+    for (name, request) in [
+        ("json", deep_trigger_in_json as fn(&Path, &str, usize) -> Vec<u8>),
+        ("bser", deep_trigger_in_bser),
+    ] {
+        // <llm-prose>
+        // The daemon allows 100 nesting levels, and the trigger definition counts as one,
+        // so 99 nested lists pass while 100 fail.
+        // </llm-prose>
+        for (depth, is_accepted) in [(99, true), (100, false)] {
+            let mut client = daemon.connect();
+            let request = request(&root, &format!("{name}-{depth}"), depth);
+            client.stream.get_mut().write_all(&request).expect("request sent");
+            // <llm-prose>
+            // `receive` parses JSON, while a BSER request gets a BSER answer.
+            // </llm-prose>
+            assert_ne!(client.stream.fill_buf().expect("there is an answer"), b"");
+            expected += usize::from(is_accepted);
+            let triggers = daemon.connect().exchange_text(&list);
+            let count = triggers.matches("\"command\"").count();
+            assert_eq!(count, expected, "{name} with {depth} levels: {triggers}");
+        }
+        let before = daemon.connect().exchange_text(&list);
+        daemon = Daemon::start_in(daemon.stop());
+        let mut client = daemon.connect();
+        assert_eq!(client.exchange_text(&list), before);
+        let mut roots = [&*root, &*other_root];
+        roots.sort();
+        assert_eq!(client.send(&json!(["watch-list"]))["roots"], json!(roots));
+        // <llm-prose>
+        // The tool receives JSON here and can't parse more than 127 levels.
+        // </llm-prose>
+        output(daemon.tool().arg("trigger-list").arg(&*root));
+    }
+}
+
+fn deep_trigger_in_json(root: &Path, name: &str, depth: usize) -> Vec<u8> {
+    let not = depth - 1;
+    let deep = "[\"not\",".repeat(not) + "[\"true\"]" + &"]".repeat(not);
+    let root = json!(root);
+    let definition =
+        format!(r#"{{"name": "{name}", "command": ["true"], "expression": {deep}}}"#);
+    format!("[\"trigger\", {root}, {definition}]\n").into_bytes()
+}
+
+fn deep_trigger_in_bser(root: &Path, name: &str, depth: usize) -> Vec<u8> {
+    const ARRAY: u8 = 0x00;
+    const OBJECT: u8 = 0x01;
+    const INT8: u8 = 0x03;
+    let int32 = |value: usize| {
+        let value = i32::try_from(value).expect("the length is small");
+        [&[0x05][..], &value.to_ne_bytes()].concat()
+    };
+    let string = |bytes: &[u8]| [&[0x02][..], &int32(bytes.len()), bytes].concat();
+    let body = [
+        &[ARRAY, INT8, 3][..],
+        &string(b"trigger"),
+        &string(root.as_os_str().as_bytes()),
+        &[OBJECT, INT8, 3],
+        &string(b"name"),
+        &string(name.as_bytes()),
+        &string(b"command"),
+        &[ARRAY, INT8, 1],
+        &string(b"true"),
+        &string(b"expression"),
+        &[&[ARRAY, INT8, 2][..], &string(b"not")].concat().repeat(depth - 1),
+        &[ARRAY, INT8, 1],
+        &string(b"true"),
+    ]
+    .concat();
+    [&[0x00, 0x01][..], &int32(body.len()), &body].concat()
+}
+
+#[test]
 fn a_daemon_that_was_killed_is_replaced() {
     let dir = ToolDir(Daemon::start().kill());
     assert!(socket(dir.path()).exists(), "a killed daemon leaves its socket behind");
     output(command(dir.path()).arg("version"));
+}
+
+fn own_files(dir: &Path) -> (u64, Vec<u8>) {
+    let socket = fs::symlink_metadata(socket(dir)).expect("the socket is there");
+    let state = fs::read(state_dir(dir).join("state")).expect("the state is saved");
+    (socket.ino(), state)
+}
+
+// <llm-prose>
+// Deleting the state directory removes its lock, allowing a second daemon to start.
+// </llm-prose>
+#[test]
+fn a_daemon_leaves_the_files_of_the_next_one_alone() {
+    let first = Daemon::start();
+    let mut client = first.connect();
+    let roots = [temp_root(), temp_root()];
+    watch(&mut client, &roots[0]);
+    let dir = first.dir.path().to_owned();
+    fs::remove_dir_all(state_dir(&dir)).expect("directory deleted");
+
+    output(command(&dir).arg("version"));
+    let mut next = Client::connect(&socket(&dir));
+    watch(&mut next, &roots[1]);
+    let before = own_files(&dir);
+    let answer = client.send(&json!(["watch-del", roots[0]]));
+    let warning = answer["warning"].as_str().expect("there is a warning");
+    assert!(warning.contains("another daemon (process "), "{warning}");
+    assert_eq!(own_files(&dir), before);
+
+    let _dir = ToolDir(first.stop());
+    assert_eq!(own_files(&dir), before);
+    next.send(&json!(["version"]));
+    Client::connect(&socket(&dir)).send(&json!(["version"]));
+}
+
+// <llm-prose>
+// We pause the first daemon with SIGSTOP so it can't exit before the second one starts.
+// </llm-prose>
+#[test]
+fn a_daemon_whose_directory_was_deleted_ends_by_itself() {
+    let dir = TempDir::new().expect("directory created");
+    let log = dir.path().join("first-log");
+    let mut first = command(dir.path());
+    first.arg("--test-own-files-period=1").arg(format!("--logfile={}", log.display()));
+    let mut first = Daemon::start_with(dir, first);
+    let dir = first.dir.path().to_owned();
+    let root = temp_root();
+    let ran = dir.join("ran");
+    let trigger = json!({
+        "name": "t",
+        "expression": ["suffix", "c"],
+        "command": ["sh", "-c", format!("echo ran >> {}", ran.display())],
+    });
+    let mut client = first.connect();
+    watch(&mut client, &root);
+    set_trigger(&mut client, &root, &trigger, "created");
+
+    let pid = Pid::from_child(&first.child);
+    kill_process(pid, Signal::STOP).expect("signal sent");
+    fs::remove_dir_all(state_dir(&dir)).expect("directory deleted");
+    output(command(&dir).arg("version"));
+    let mut next = Client::connect(&socket(&dir));
+    watch(&mut next, &root);
+    set_trigger(&mut next, &root, &trigger, "created");
+    let before = own_files(&dir);
+    kill_process(pid, Signal::CONT).expect("signal sent");
+    let has_ended = || first.child.try_wait().expect("the daemon is a child").is_some();
+    wait_until(RECEIVE_TIMEOUT, "the first daemon ends", has_ended);
+    assert_eq!(own_files(&dir), before);
+    let log = fs::read_to_string(log).expect("the log is there");
+    let lock = state_dir(&dir).join("sock.lock");
+    let expected = format!("{} was replaced with another file", lock.display());
+    assert!(log.contains(&expected), "{log}");
+
+    let _dir = ToolDir(first.stop());
+    fs::write(root.join("a.c"), "").expect("file written");
+    wait_until(RECEIVE_TIMEOUT, "the trigger runs", || ran.exists());
+    next.send(&json!(["shutdown-server"]));
+    assert_eq!(fs::read_to_string(&ran).expect("the trigger ran"), "ran\n");
 }
 
 #[cfg(target_os = "linux")]
@@ -360,6 +554,33 @@ fn garbage_ends_only_its_own_connection() {
 }
 
 #[test]
+fn a_deleted_watch_stays_deleted_after_a_restart() {
+    let (daemon, mut client, root) = start_watching();
+    let other = watched_root(&mut client);
+    let answer = client.send(&json!(["watch-del", other]));
+    assert_eq!(answer["watch-del"], json!(true), "{answer}");
+
+    // <llm-prose>
+    // Killing the daemon checks that `watch-del` itself saved the state file.
+    // </llm-prose>
+    let daemon = Daemon::start_in(daemon.kill());
+    let mut client = daemon.connect();
+    assert_eq!(client.send(&json!(["watch-list"]))["roots"], json!([root]));
+}
+
+#[test]
+fn a_deleted_trigger_stays_deleted_after_a_restart() {
+    let (daemon, mut client, root) = start_watching();
+    let trigger = json!({"name": "t", "command": ["true"], "expression": ["false"]});
+    set_trigger(&mut client, &root, &trigger, "created");
+    let answer = client.send(&json!(["trigger-del", root, "t"]));
+    assert_eq!(answer["deleted"], json!(true), "{answer}");
+    let daemon = Daemon::start_in(daemon.kill());
+    let mut client = daemon.connect();
+    assert_eq!(client.send(&json!(["trigger-list", root]))["triggers"], json!([]));
+}
+
+#[test]
 fn a_new_command_never_reaches_a_daemon_that_was_told_to_stop() {
     let daemon = Daemon::start();
     let mut client = daemon.connect();
@@ -401,6 +622,50 @@ fn busy_clients_dont_keep_the_daemon_from_exiting() {
     let status = daemon.child.wait().expect("the daemon is a child");
     assert!(status.success(), "{status}");
     drop((half, waiting, not_reading));
+}
+
+#[test]
+fn a_change_right_before_the_daemon_stops_isnt_lost() {
+    let (mut daemon, _client, root) = start_watching();
+    let list = json!(["trigger-list", root]);
+    let mut expected = Vec::new();
+    for number in 0..10 {
+        let mut client = daemon.connect();
+        let mut stopping = daemon.connect();
+        let name = format!("t{number}");
+        let trigger = json!({"name": name, "command": ["true"], "expression": ["false"]});
+        set_trigger(&mut client, &root, &trigger, "created");
+        expected.push(trigger);
+        let answer = stopping.send(&json!(["shutdown-server"]));
+        assert_eq!(answer["shutdown-server"], json!(true), "{answer}");
+        daemon = Daemon::start_in(daemon.stop());
+        let answer = daemon.connect().send(&list);
+        assert_eq!(answer["triggers"], json!(expected), "{answer}");
+    }
+}
+
+#[test]
+fn a_change_that_is_answered_while_the_daemon_stops_isnt_lost() {
+    let (mut daemon, _client, root) = start_watching();
+    for number in 0..20 {
+        let mut client = daemon.connect();
+        let mut stopping = daemon.connect();
+        let name = format!("t{number}");
+        let trigger = json!({"name": name, "command": ["true"], "expression": ["false"]});
+        let request = json!(["trigger", root, trigger]).to_string() + "\n";
+        client.stream.get_mut().write_all(request.as_bytes()).expect("request sent");
+        stopping.send(&json!(["shutdown-server"]));
+        let mut answer = String::new();
+        // <llm-prose>
+        // If the daemon closed the connection before reading the request, `read_line` can
+        // return an error instead of EOF.
+        // </llm-prose>
+        let was_answered = client.stream.read_line(&mut answer).is_ok_and(|len| len > 0);
+        daemon = Daemon::start_in(daemon.stop());
+        let answer = daemon.connect().send(&json!(["trigger-list", root]));
+        let triggers = answer["triggers"].as_array().expect("triggers is a list");
+        assert!(!was_answered || triggers.contains(&trigger), "{answer}");
+    }
 }
 
 #[test]
@@ -526,6 +791,72 @@ fn other_users_can_look_but_not_change_anything() {
     }
     other.query(&root, &json!({}));
     assert_eq!(owner.send(&json!(["watch-list"]))["roots"], json!([root]));
+}
+
+#[test]
+fn a_watch_that_cant_be_restored_can_be_deleted() {
+    for command in ["watch-del", "watch-del-all"] {
+        let (daemon, _client, root) = start_watching();
+        let dir = daemon.stop();
+        fs::write(root.join(".watchmanconfig"), "not json").expect("file written");
+        let daemon = Daemon::start_in(dir);
+        let mut client = daemon.connect();
+        // <llm-prose>
+        // The daemon restores watches while already serving clients, so `clock` waits
+        // until restoring `root` fails.
+        // </llm-prose>
+        let answer = client.send(&json!(["clock", root]));
+        assert!(answer.get("error").is_some(), "{answer}");
+        assert_eq!(client.send(&json!(["watch-list"]))["roots"], json!([]));
+        if command == "watch-del" {
+            let answer = client.send(&json!(["watch-del", root]));
+            assert_eq!(answer["watch-del"], json!(true), "{answer}");
+            assert_eq!(answer["root"], json!(root), "{answer}");
+            let answer = client.send(&json!(["watch-del", root]));
+            assert!(answer.get("error").is_some(), "{answer}");
+        } else {
+            let answer = client.send(&json!(["watch-del-all"]));
+            assert_eq!(answer["roots"], json!([root]), "{answer}");
+        }
+
+        let dir = daemon.stop();
+        fs::remove_file(root.join(".watchmanconfig")).expect("file removed");
+        let daemon = Daemon::start_in(dir);
+        let mut client = daemon.connect();
+        assert_eq!(client.send(&json!(["watch-list"]))["roots"], json!([]));
+    }
+}
+
+#[test]
+fn the_tool_can_delete_a_watch_that_it_cant_reach() {
+    if geteuid().is_root() {
+        println!("skipped: the superuser can read every directory");
+        return;
+    }
+    let daemon = Daemon::start();
+    let mut client = daemon.connect();
+    let dir = temp_root();
+    let secret = dir.join("secret");
+    let root = secret.join("root");
+    fs::create_dir_all(&root).expect("directories created");
+    watch(&mut client, &root);
+    let state = daemon.stop();
+    set_mode(&secret, 0);
+    let daemon = Daemon::start_in(state);
+    let watch_del = |path: &Path| {
+        let mut command = daemon.tool();
+        // <llm-prose>
+        // This path is intentionally relative: the tool must make it absolute even though
+        // it can't resolve it.
+        // </llm-prose>
+        command.current_dir(&dir).arg("watch-del").arg(path);
+        command.output().expect("command ran")
+    };
+    let output = watch_del(Path::new("secret/root"));
+    set_mode(&secret, 0o700);
+    let answer: Value = serde_json::from_slice(&output.stdout).expect("answer is JSON");
+    assert_eq!(answer["watch-del"], json!(true), "{answer}");
+    assert_eq!(answer["root"], json!(root), "{answer}");
 }
 
 // <llm-prose>

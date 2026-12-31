@@ -87,6 +87,9 @@ async fn watch_response(
     ]);
     answer.extend(field.map(|(name, value)| (name.to_owned(), value)));
     root.add_warning(&view, &mut answer);
+    let registry = &session.host.registry;
+    session.caller.unless_gone(registry.wait_for_save()).await??;
+    registry.add_save_warning(&mut answer);
     Ok(answer.into())
 }
 
@@ -129,7 +132,10 @@ async fn watch_del(session: &mut Session, args: &[Value]) -> Result<Reply, Comma
             (path, ended)
         }
     };
-    Ok(response([("watch-del", Value::Bool(ended)), ("root", Value::path(&path))]).into())
+    let mut answer =
+        response([("watch-del", Value::Bool(ended)), ("root", Value::path(&path))]);
+    registry.add_save_warning(&mut answer);
+    Ok(answer.into())
 }
 
 async fn watch_del_all(
@@ -137,7 +143,9 @@ async fn watch_del_all(
     _: &[Value],
 ) -> Result<Reply, CommandError> {
     let ended = session.host.registry.end_all("watch-del-all").await?;
-    Ok(roots_response(session, &ended).into())
+    let mut answer = roots_response(session, &ended);
+    session.host.registry.add_save_warning(&mut answer);
+    Ok(answer.into())
 }
 
 async fn get_config(

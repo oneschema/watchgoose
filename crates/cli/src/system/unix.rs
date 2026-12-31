@@ -28,7 +28,7 @@ pub use errors::{describe_watch_limit, is_permanent, is_start_retryable};
 pub use files::{
     access_time_of, canonicalize, config_home, is_known_to_be_canonical, lock_path,
     open_and_lock, open_if_special, open_without_waiting, permanent_dir, plain_path,
-    prepare_private_dir,
+    prepare_private_dir, sync_dir,
 };
 pub use listener::{AddressError, ListenError, Listener, check_address};
 pub use names::{HAS_BACKSLASH_SEPARATORS, bytes_of, name_from, shown_path};

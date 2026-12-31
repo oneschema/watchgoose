@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use crate::system::{
-    AddressError, StateDirError, canonicalize, check_address, check_state_file,
-    default_address, dir_for_socket, lock_path, prepare_private_dir, prepare_state_dir,
+use crate::{
+    registry::StateFile,
+    system::{
+        AddressError, StateDirError, canonicalize, check_address, check_state_file,
+        default_address, dir_for_socket, lock_path, prepare_private_dir,
+        prepare_state_dir,
+    },
 };
 use std::{
     collections::BTreeMap,
@@ -150,15 +154,26 @@ impl Paths {
     /// Because we write to the log and truncate the pidfile, a shared path could destroy
     /// the state file. `/dev/null` may be shared.
     // </llm-prose>
-    pub fn check_separate(&self) -> Result<(), SharedPath> {
+    pub fn check_separate(&self, persistence: Persistence) -> Result<(), SharedPath> {
         let lock = lock_path(self);
+        let state_lock = StateFile::lock_path(&self.state_file);
+        let damaged_copy = StateFile::damaged_copy(&self.state_file);
         let mut files = vec![("socket", &self.socket), ("lock file", &lock)];
         match &self.log {
             LogTarget::File(log) => files.push(("log", log)),
             LogTarget::Stderr => {}
         }
         files.extend(self.pid_file.as_ref().map(|pid_file| ("pidfile", pid_file)));
-        files.push(("state file", &self.state_file));
+        match persistence {
+            Persistence::StateFile => {
+                files.push(("state file", &self.state_file));
+                files.push(("copy of a damaged state file", &damaged_copy));
+                if state_lock != lock {
+                    files.push(("lock of the state file", &state_lock));
+                }
+            }
+            Persistence::None => {}
+        }
         let mut found = BTreeMap::new();
         for (what, path) in files {
             if path == Path::new("/dev/null") {
@@ -170,6 +185,12 @@ impl Paths {
         }
         Ok(())
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Persistence {
+    StateFile,
+    None,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Error)]

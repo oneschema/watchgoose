@@ -13,6 +13,7 @@ use crate::{
     lock::LockError,
     logging::{FINISH_TIMEOUT, LogOutput, Threshold},
     old_config::OldFile,
+    paths::Persistence,
     server::{Server, ServerError},
     system::{
         exit_after, give_up_inherited_files, leave_terminal, open_log, open_null,
@@ -55,9 +56,14 @@ pub struct DaemonOptions {
     #[arg(long, value_name = "PATH")]
     pub pidfile: Option<PathBuf>,
 
-    /// Path to the file that keeps watches between runs
+    /// Path to the file that keeps watches and triggers between runs
     #[arg(long, value_name = "PATH")]
     pub statefile: Option<PathBuf>,
+
+    /// Don't read or write the file with saved watches and triggers. An existing file stays as it
+    /// is
+    #[arg(short = 'n', long)]
+    pub no_save_state: bool,
 
     #[arg(long, value_name = "MS", hide = true)]
     pub test_own_files_period: Option<NonZeroU64>,
@@ -84,7 +90,9 @@ pub fn run_daemon(
     let settings_from = config.describe_source();
     let paths = location.paths(options)?;
     paths.create_dir().map_err(|error| error.to_string())?;
-    paths.check_separate().map_err(|error| error.to_string())?;
+    let persistence =
+        if options.no_save_state { Persistence::None } else { Persistence::StateFile };
+    paths.check_separate(persistence).map_err(|error| error.to_string())?;
     let old_files = OldFile::find_all();
     let mut problems: Vec<String> =
         old_files.iter().map(|file| file.describe(&config)).collect();
@@ -112,24 +120,25 @@ pub fn run_daemon(
     if let Some(period) = options.test_own_files_period {
         limits.own_files = Duration::from_millis(period.get());
     }
-    let server = match Server::start(paths, config, limits, options.log_level) {
-        Ok(server) => server,
-        Err(error) => {
-            if let (Some(mut ready), ServerError::Lock(LockError::Held { .. })) =
-                (ready, &error)
-            {
-                let _ = ready.write_all(LOCKED).and_then(|()| ready.flush());
+    let server =
+        match Server::start(paths, config, persistence, limits, options.log_level) {
+            Ok(server) => server,
+            Err(error) => {
+                if let (Some(mut ready), ServerError::Lock(LockError::Held { .. })) =
+                    (ready, &error)
+                {
+                    let _ = ready.write_all(LOCKED).and_then(|()| ready.flush());
+                }
+                let message = error.to_string();
+                if let Some(log) = &log {
+                    // <llm-prose>
+                    // The caller prints this error only to stderr, not to the log file.
+                    // </llm-prose>
+                    let _ = writeln!(&*log, "{message}");
+                }
+                return Err(message);
             }
-            let message = error.to_string();
-            if let Some(log) = &log {
-                // <llm-prose>
-                // The caller prints this error only to stderr, not to the log file.
-                // </llm-prose>
-                let _ = writeln!(&*log, "{message}");
-            }
-            return Err(message);
-        }
-    };
+        };
     permanent_dir()
         .and_then(env::set_current_dir)
         .map_err(|error| format!("can't leave the current directory: {error}"))?;

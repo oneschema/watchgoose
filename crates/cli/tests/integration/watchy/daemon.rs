@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{answer, parse};
+use super::{answer, error, parse};
 use crate::harness::*;
 use serde_json::{Value, json};
 use std::{
-    fs::File,
+    fs::{self, File},
     os::unix::{fs::symlink, net::UnixListener},
+    path::Path,
     thread,
 };
 
@@ -78,17 +79,82 @@ fn a_daemon_that_ends_before_it_answers_hasnt_started() {
     assert_eq!((failed.code, &*failed.stdout), (Some(1), ""), "{}", failed.stderr);
 }
 
+fn users_daemon() -> (ToolDir, TempPath, Vec<u8>) {
+    let dir = ToolDir::new();
+    let root = temp_root();
+    Outcome::of_success(command(dir.path()).arg("watch").arg(&*root));
+    let saved =
+        fs::read(state_dir(dir.path()).join("state")).expect("the watch is saved");
+    (dir, root, saved)
+}
+
+fn assert_untouched(dir: &ToolDir, root: &Path, saved: &[u8]) {
+    let state = fs::read(state_dir(dir.path()).join("state")).expect("file read");
+    assert_eq!(state, saved);
+    let list: Value = parse(&Outcome::of_success(command(dir.path()).arg("watch-list")));
+    assert_eq!(list["roots"], json!([root]));
+}
+
+#[test]
+fn the_default_socket_by_name_is_still_the_users_daemon() {
+    let (dir, root, saved) = users_daemon();
+    answer(dir.path(), &["stop"]);
+    let link = temp_root();
+    symlink(state_dir(dir.path()), link.join("link")).expect("symlink created");
+    for socket in [socket(dir.path()), link.join("link/sock")] {
+        let option = format!("--socket={}", socket.display());
+        answer(dir.path(), &[&option, "start"]);
+        assert_untouched(&dir, &root, &saved);
+        answer(dir.path(), &["stop"]);
+    }
+}
+
+#[test]
+fn a_daemon_doesnt_start_with_the_state_of_a_newer_version() {
+    let (dir, root, saved) = users_daemon();
+    answer(dir.path(), &["stop"]);
+    let state = state_dir(dir.path()).join("state");
+    // <llm-prose>
+    // `\x03` is BSER's type code for an 8-bit integer.
+    // </llm-prose>
+    let field = b"state_version\x03";
+    let at = saved.windows(field.len()).position(|bytes| bytes == field);
+    let version = at.expect("the format is in there") + field.len();
+    let mut newer = saved.clone();
+    newer[version] = 100;
+    fs::write(&state, &newer).expect("file written");
+
+    let explains = || {
+        let error = error(dir.path(), &["start"]);
+        let expected = "are saved in format 100, from a newer version";
+        assert!(error.contains(expected), "{error}");
+        assert!(error.contains("or move the file away"), "{error}");
+    };
+    explains();
+    write_config(dir.path(), "start-daemon-with = '/no/such/program'");
+    explains();
+    write_config(dir.path(), "");
+    assert_eq!(fs::read(&state).expect("file read"), newer);
+    assert!(!state.with_added_extension("bad").exists(), "it isn't damaged");
+
+    fs::write(&state, &saved).expect("file written");
+    answer(dir.path(), &["start"]);
+    assert_untouched(&dir, &root, &saved);
+}
+
 #[test]
 fn a_daemon_doesnt_use_one_file_for_two_things() {
-    let dir = ToolDir::new();
-    let state_dir = create_state_dir(dir.path());
+    let (dir, root, saved) = users_daemon();
+    let state_dir = state_dir(dir.path());
     let link = dir.path().join("link");
     symlink(&state_dir, &link).expect("symlink created");
     for (option, file, what) in [
         ("pidfile", state_dir.join("state"), ["pidfile", "state file"]),
         ("logfile", link.join("state"), ["log", "state file"]),
         ("pidfile", link.join("sock.lock"), ["lock file", "pidfile"]),
+        ("pidfile", link.join("state.lock"), ["pidfile", "lock of the state file"]),
         ("statefile", state_dir.join("sock"), ["socket", "state file"]),
+        ("pidfile", link.join("state.bad"), ["pidfile", "copy of a damaged state file"]),
     ] {
         let option = format!("--{option}={}", file.display());
         let mut watchman = command(dir.path());
@@ -97,5 +163,53 @@ fn a_daemon_doesnt_use_one_file_for_two_things() {
         let [one, other] = what;
         let expected = format!("can't be both the {one} and the {other} of the daemon");
         assert!(error.contains(&expected), "{option}: {error}");
+        assert_eq!(fs::read(state_dir.join("state")).expect("file read"), saved);
     }
+    answer(dir.path(), &["start"]);
+    assert_untouched(&dir, &root, &saved);
+}
+
+#[test]
+fn two_daemons_never_share_a_state_file() {
+    let (dir, root, saved) = users_daemon();
+    let place = temp_root();
+    let other = temp_root();
+    let option = format!("--sockname={}", place.join("sock").display());
+    let second = |args: &[&str]| {
+        let mut command = command(dir.path());
+        command.arg(&option).args(args);
+        command
+    };
+    let refused = Outcome::of_failure(second(&["watch"]).arg(&*other), 1);
+    let owner = format!("belongs to another daemon (process {})", daemon_pid(dir.path()));
+    for expected in [&*owner, "--statefile", "--no-save-state"] {
+        assert!(refused.contains(expected), "{refused}");
+    }
+    assert_untouched(&dir, &root, &saved);
+
+    let own_state = format!("--statefile={}", place.join("state").display());
+    for own in ["--no-save-state", &own_state] {
+        let watched = Outcome::of_success(second(&[own, "watch"]).arg(&*other));
+        assert_eq!(parse::<Value>(&watched)["watch"], json!(*other), "{own}");
+        let list: Value = parse(&Outcome::of_success(&mut second(&["watch-list"])));
+        assert_eq!(list["roots"], json!([*other]), "{own}");
+        Outcome::of_success(&mut second(&["shutdown-server"]));
+        assert_untouched(&dir, &root, &saved);
+    }
+    answer(dir.path(), &["stop"]);
+    let list: Value = parse(&Outcome::of_success(&mut second(&["watch-list"])));
+    assert_eq!(list["roots"], json!([*root]), "nobody else has the file now");
+    Outcome::of_success(&mut second(&["shutdown-server"]));
+}
+
+#[test]
+fn a_daemon_that_cant_save_still_starts() {
+    let dir = ToolDir::new();
+    let root = temp_root();
+    let state = "--statefile=/no such directory/state";
+    let watched =
+        Outcome::of_success(command(dir.path()).args([state, "watch"]).arg(&*root));
+    let watched: Value = parse(&watched);
+    let warning = watched["warning"].as_str().expect("there is a warning");
+    assert!(warning.contains("can't be saved to /no such directory/state"), "{warning}");
 }

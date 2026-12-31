@@ -35,10 +35,11 @@ async fn trigger(session: &mut Session, args: &[Value]) -> Result<Reply, Command
         Disposition::Created => "created",
         Disposition::Replaced => "replaced",
     };
-    let answer = response([
+    let mut answer = response([
         ("triggerid", Value::text(name.to_string())),
         ("disposition", Value::text(disposition)),
     ]);
+    session.host.registry.add_save_warning(&mut answer);
     Ok(answer.into())
 }
 
@@ -55,8 +56,9 @@ async fn trigger_del(
     })?;
     let name = TriggerName::new(name).map_err(CommandError::failed)?;
     let deleted = session.host.registry.remove_trigger(&root, &name).await?;
-    let answer =
+    let mut answer =
         response([("deleted", Value::Bool(deleted)), ("trigger", args[2].clone())]);
+    session.host.registry.add_save_warning(&mut answer);
     Ok(answer.into())
 }
 

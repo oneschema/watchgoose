@@ -20,6 +20,7 @@ pub use error::{SyncError, WatchEnd};
 pub use evaluation::Unsent;
 pub use guards::{AssertedState, Registration};
 pub use snapshot::Snapshot;
+pub use status::no_watcher_info;
 pub use subscriber::{RootEvent, SubscriberId};
 pub use time_limit::TimeLimit;
 

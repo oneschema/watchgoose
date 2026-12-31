@@ -82,8 +82,8 @@ struct Globals {
     #[arg(long, global = true, value_name = "WHEN", default_value = "auto")]
     color: ColorChoice,
 
-    /// Path to the daemon's socket. Another path means another daemon, with its own log in
-    /// `PATH.files`
+    /// Path to the daemon's socket. A different path uses a separate daemon, with its own log
+    /// and saved watches in `<PATH>.files`
     #[arg(
         long,
         global = true,

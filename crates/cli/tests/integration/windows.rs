@@ -223,6 +223,20 @@ fn a_deletion_reaches_a_later_query() {
 }
 
 #[test]
+fn a_restarted_daemon_watches_the_same_roots() {
+    let (daemon, _client, root) = start_watching();
+    let state = state_dir(daemon.dir.path()).join("state");
+    let dir = daemon.stop();
+    let saved = fs::read(state).expect("the state was saved");
+    let shown = root.to_str().expect("it is UTF-8");
+    let is_saved = saved.windows(shown.len()).any(|bytes| bytes == shown.as_bytes());
+    assert!(is_saved, "{}", String::from_utf8_lossy(&saved));
+    let daemon = Daemon::start_in(dir);
+    let answer = daemon.connect().send(&json!(["watch-list"]));
+    assert_eq!(answer["roots"], json!([shown]), "{answer}");
+}
+
+#[test]
 fn directories_in_the_config_file_take_both_separators() {
     let dir = TempDir::new().expect("directory created");
     write_config(dir.path(), r#"ignore-dirs = ['a\b', "c/d"]"#);

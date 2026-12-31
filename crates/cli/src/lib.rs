@@ -32,6 +32,7 @@ mod expr;
 mod fields;
 mod file;
 mod filename;
+mod filesystem;
 mod glob;
 mod heap;
 mod held;

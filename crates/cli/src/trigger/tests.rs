@@ -241,15 +241,17 @@ fn a_command_whose_files_are_all_gone_starts_again_with_the_next_one() {
 
 #[test]
 fn a_command_of_an_earlier_trigger_starts_again_with_the_first_file() {
-    let origin = Origin::Replacement;
-    let mut trigger = TestTrigger::with_origin(origin, TestRoot::new(), REPORT, |_| {
-        ["suffix", "c"].map(Value::text).to_vec()
-    });
-    assert_eq!(trigger.evaluate(), None);
-    trigger.write("b.c");
-    let clock = trigger.assert_runs("", &["b.c"]);
-    trigger.write("c.c");
-    trigger.assert_runs(&clock, &["c.c"]);
+    for origin in [Origin::StateFile, Origin::Replacement] {
+        let mut trigger =
+            TestTrigger::with_origin(origin, TestRoot::new(), REPORT, |_| {
+                ["suffix", "c"].map(Value::text).to_vec()
+            });
+        assert_eq!(trigger.evaluate(), None);
+        trigger.write("b.c");
+        let clock = trigger.assert_runs("", &["b.c"]);
+        trigger.write("c.c");
+        trigger.assert_runs(&clock, &["c.c"]);
+    }
 }
 
 #[test]

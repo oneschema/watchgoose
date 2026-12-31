@@ -66,6 +66,24 @@ pub fn encode(value: &Value, version: Version) -> Vec<u8> {
     message
 }
 
+pub fn read_file(message: &[u8]) -> Result<Value, DecodeError> {
+    let too_short = || DecodeError("the file ends too early".to_owned());
+    if !message.starts_with(&MAGIC_V2) {
+        return Err(DecodeError("it isn't version 2 of BSER".to_owned()));
+    }
+    let rest = message.get(V2_PREFIX_LEN..).ok_or_else(too_short)?;
+    let len = decode_len(rest)?.ok_or_else(too_short)?;
+    let body = &rest[len.prefix..];
+    if body.len() != len.body {
+        return Err(DecodeError(format!(
+            "it should have {} bytes after the length, but it has {}",
+            len.body,
+            body.len()
+        )));
+    }
+    decode(body, Sender::File)
+}
+
 // <llm-prose>
 /// Arrays and tables directly in the top-level object can be very long, so we encode them
 /// in batches to save memory. This is also the only place that writes a template. A
@@ -180,12 +198,17 @@ const MAX_REQUEST_VALUES: usize = 1_000_000;
 pub enum Sender {
     Daemon,
     Client,
+    // <llm-prose>
+    /// A file written by the daemon that may be damaged. Its value count isn't limited
+    /// because the daemon must be able to read back everything it saved.
+    // </llm-prose>
+    File,
 }
 
 impl Sender {
     pub fn max_values(self) -> usize {
         match self {
-            Self::Daemon => usize::MAX,
+            Self::Daemon | Self::File => usize::MAX,
             Self::Client => MAX_REQUEST_VALUES,
         }
     }
@@ -254,6 +277,7 @@ impl<'de> DeRead<'de> for BodyRead<'de> {
         if byte == TAG_TEMPLATE && self.is_in_body() {
             match self.sender {
                 Sender::Client => bail!("templates aren't accepted in requests"),
+                Sender::File => bail!("templates aren't accepted in files"),
                 Sender::Daemon => {}
             }
         }
@@ -438,6 +462,41 @@ mod tests {
         decode(&body[..end], Sender::Daemon).expect_err("the message is cut short");
         let longer = [body, &[0x0a]].concat();
         decode(&longer, Sender::Daemon).expect_err("the message has extra bytes");
+    }
+
+    #[hegel::test(test_cases = 3000)]
+    fn a_file_is_read_whole_or_not_at_all(tc: TestCase) {
+        let value = untabled(tc.draw(values()), Strings::BytesAndText);
+        let file = encode(&value, V2);
+        assert_eq!(read_file(&file), Ok(value));
+        let end = tc.draw(gs::integers::<usize>().max_value(file.len() - 1));
+        read_file(&file[..end]).expect_err("the file is cut short");
+        let extra = tc.draw(gs::vecs(gs::integers::<u8>()).min_size(1).max_size(9));
+        read_file(&[file, extra].concat()).expect_err("the file has extra bytes");
+    }
+
+    #[hegel::test(test_cases = 5000)]
+    fn a_damaged_file_is_read_or_fails_cleanly(tc: TestCase) {
+        let mut file = encode(&untabled(tc.draw(values()), Strings::BytesAndText), V2);
+        for _ in 0..tc.draw(gs::integers::<usize>().min_value(1).max_value(4)) {
+            let index = tc.draw(gs::integers::<usize>().max_value(file.len() - 1));
+            file[index] = tc.draw(gs::integers::<u8>());
+        }
+        if let Ok(value) = read_file(&file) {
+            assert_eq!(read_file(&encode(&value, V2)), Ok(value));
+        }
+    }
+
+    #[test]
+    fn a_template_in_a_file_is_refused() {
+        let body = [&b"\x0b\x00\x03\x00\x06"[..], &i64::MAX.to_ne_bytes()].concat();
+        let mut file = [&MAGIC_V2[..], &[0; 4], &to_bser(&body.len())].concat();
+        file.extend(body);
+        let error = DecodeError(
+            "reader error while deserializing: templates aren't accepted in files"
+                .to_owned(),
+        );
+        assert_eq!(read_file(&file), Err(error));
     }
 
     #[test]

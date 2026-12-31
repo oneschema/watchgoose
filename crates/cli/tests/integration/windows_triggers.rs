@@ -316,3 +316,39 @@ fn a_batch_file_doesnt_run_programs_from_the_root() {
     wait_until(TIMEOUT, "the batch file runs", || output().ends_with("\r\n"));
     assert!(!output().contains("from the root"), "{}", output());
 }
+
+// <llm-prose>
+// Watchman's tests place the state file in a new temporary directory. When run as an
+// administrator, the daemon refuses, because it would run triggers from that file.
+// </llm-prose>
+#[test]
+fn a_normal_daemon_takes_a_state_file_in_any_directory() {
+    let question = "exit [int]([Security.Principal.WindowsPrincipal]\
+                    [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(\
+                    [Security.Principal.WindowsBuiltInRole]::Administrator)";
+    let mut powershell = Command::new("powershell");
+    let status = powershell.args(["-NoProfile", "-Command", question]).status();
+    let is_administrator = match status.expect("PowerShell runs").code() {
+        Some(0) => false,
+        Some(1) => true,
+        other => panic!("PowerShell says whether we are administrator: {other:?}"),
+    };
+    let dir = ToolDir::new();
+    let shared = TempDir::new().expect("directory created");
+    let option = format!("--statefile={}", shared.path().join("state").display());
+    let output = command(dir.path()).args([&option, "get-pid"]).output();
+    let output = output.expect("the tool runs");
+    assert_eq!(output.status.success(), !is_administrator, "{output:?}");
+    assert_eq!(shared.path().join("state.lock").exists(), !is_administrator);
+}
+
+#[test]
+fn a_restarted_daemon_has_its_triggers() {
+    let (daemon, mut client, root) = start_watching_files(&["file"]);
+    let trigger = json!({"name": "t", "command": ["hostname"]});
+    set_trigger(&mut client, &root, &trigger, "created");
+    drop(client);
+    let daemon = Daemon::start_in(daemon.stop());
+    let answer = daemon.connect().send(&json!(["trigger-list", root]));
+    assert_eq!(answer["triggers"], json!([trigger]), "{answer}");
+}

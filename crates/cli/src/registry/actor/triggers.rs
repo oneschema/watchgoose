@@ -4,15 +4,39 @@ use super::{RegistryActor, Reply};
 use crate::{
     error::CommandError,
     names::TriggerName,
-    registry::{Disposition, WatchKey},
+    registry::{
+        Disposition, WatchKey,
+        saver::{Answer, answer},
+    },
     root::Root,
-    trigger::{Origin, StillRunning, StoppingTrigger, Trigger, TriggerSpec},
+    trigger::{
+        Origin, StillRunning, StoppingTrigger, Trigger, TriggerDefinition, TriggerSpec,
+    },
 };
 use iddqd::IdOrdMap;
 use std::{path::Path, sync::Arc};
 use tokio::sync::oneshot;
+use tracing::error;
 
 impl RegistryActor {
+    pub(super) fn restore_triggers(
+        &mut self,
+        root: &Arc<Root>,
+        saved: Vec<TriggerDefinition>,
+    ) {
+        let path = root.path();
+        for definition in saved {
+            match TriggerSpec::parse(definition.clone(), root) {
+                Ok(spec) => self.start_trigger(root.clone(), spec, Origin::StateFile),
+                Err(error) => {
+                    error!("loading trigger for {}: {error}", path.display());
+                    let watched = self.watched(path).expect("it is watched");
+                    watched.unparsed_triggers.push(definition);
+                }
+            }
+        }
+    }
+
     // <llm-prose>
     /// When replacing a trigger, call `stop_trigger` first so `self.ending` holds the old
     /// task.
@@ -39,7 +63,11 @@ impl RegistryActor {
         };
         let old = watched.triggers.get(&name);
         if old.is_some_and(|old| old.definition().is_same_as(spec.definition())) {
-            let _ = reply.send(Ok(Disposition::AlreadyDefined));
+            // <llm-prose>
+            // Another client may have defined this trigger recently, so it may not be
+            // saved yet.
+            // </llm-prose>
+            self.saver.answer_once_saved(answer(reply, Ok(Disposition::AlreadyDefined)));
             return;
         }
         // <llm-prose>
@@ -47,10 +75,13 @@ impl RegistryActor {
         // changes meanwhile because its first run gets every matching file.
         // </llm-prose>
         let old = watched.triggers.remove(&name);
-        let origin = if old.is_some() { Origin::Replacement } else { Origin::New };
+        let was_unparsed = watched.forget_unparsed(&name);
+        let origin =
+            if old.is_some() || was_unparsed { Origin::Replacement } else { Origin::New };
         let root = watched.root.clone();
         let stopped = old.map(|old| self.stop_trigger(&watch.path, old));
         self.start_trigger(root, spec, origin);
+        self.saver.note_change();
         let disposition =
             if stopped.is_some() { Disposition::Replaced } else { Disposition::Created };
         self.answer_once_stopped(stopped, reply, disposition, move |error| {
@@ -72,8 +103,12 @@ impl RegistryActor {
             return;
         };
         let removed = watched.triggers.remove(&name);
+        let was_unparsed = watched.forget_unparsed(&name);
         let stopped = removed.map(|removed| self.stop_trigger(&watch.path, removed));
-        let is_deleted = stopped.is_some();
+        let is_deleted = stopped.is_some() || was_unparsed;
+        if is_deleted {
+            self.saver.note_change();
+        }
         self.answer_once_stopped(stopped, reply, is_deleted, move |error| {
             format!("trigger {name} is deleted, but {error}")
         });
@@ -90,14 +125,14 @@ impl RegistryActor {
         F: FnOnce(StillRunning) -> String + Send + 'static,
     {
         let Some(stopped) = stopped else {
-            let _ = reply.send(Ok(value));
+            self.saver.answer_once_saved(answer(reply, Ok(value)));
             return;
         };
         self.jobs.spawn(async move {
             let stopped = stopped.await.expect("a trigger reports that it has stopped");
             let result = stopped.map(|()| value);
             let result = result.map_err(|error| CommandError::failed(explain(error)));
-            let _ = reply.send(result);
+            answer(reply, result)
         });
     }
 
@@ -112,6 +147,8 @@ impl RegistryActor {
                 // If the command keeps running, the trigger's task logs it.
                 // </llm-prose>
                 let _ = stopped.await.expect("a trigger reports that it has stopped");
+                let no_answer: Answer = Box::new(|| {});
+                no_answer
             });
         }
     }

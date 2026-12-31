@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
 
+mod restoring;
+mod saving;
 mod triggers;
 
 use super::{
     testing::{
-        TestRoot, block, registry_with_config, runtime, start_registry, wait_until,
-        watch_quietly, watched_paths,
+        TestRoot, block, registry_with_config, runtime, start_registry, trigger,
+        wait_until, watch_quietly, watched_paths,
     },
     *,
 };
 use crate::{
+    bser,
     environment::Limits,
     events::{EventSender, SessionEvent},
     names::SubscriptionName,
@@ -17,13 +20,83 @@ use crate::{
     value::Value,
 };
 use rustix::fs::{CWD, Mode, OFlags, mkfifoat, open};
+use state_file::{ENCODING, FORMAT, FORMAT_FIELD};
 use std::{fs, os::unix::fs::symlink, sync::mpsc as std_mpsc, thread, time::Duration};
+use tempfile::TempDir;
 use tokio::{
     runtime::Builder,
     task::{JoinSet, yield_now},
     time::timeout,
 };
 use watchy::{RelPath, SyncMode};
+
+pub(super) fn registry(state_file: &Path) -> Registry {
+    let config = Arc::new(UserConfig::default());
+    let state_file = Some(state_file.to_owned());
+    start_registry(config, state_file, Limits::default(), runtime())
+}
+
+fn read_state_file(state_file: &Path) -> ReadStateFile {
+    let read = ReadStateFile::new(state_file.to_owned(), StateLock::Missing);
+    read.expect("the format is known")
+}
+
+fn load(state_file: &Path) -> Registry {
+    let registry = registry_with_config(UserConfig::default());
+    block(async {
+        registry.load(read_state_file(state_file)).await;
+        for path in registry.paths().await.expect("the registry is running") {
+            registry.find(&path).await.expect("the registry is running");
+        }
+        registry.retry_save().await;
+    });
+    registry
+}
+
+pub(super) fn state(entries: Vec<Value>) -> Value {
+    Value::object([
+        (FORMAT_FIELD, Value::Int(FORMAT)),
+        ("watched", Value::Array(entries)),
+    ])
+}
+
+pub(super) fn state_entry(path: &Path, triggers: Vec<Value>) -> Value {
+    Value::object([("path", Value::path(path)), ("triggers", Value::Array(triggers))])
+}
+
+fn write_state(state_file: &Path, state: &Value) {
+    let contents = bser::encode(state, ENCODING);
+    fs::write(state_file, contents).expect("file written");
+}
+
+pub(super) fn read_state(state_file: &Path) -> Value {
+    let bytes = fs::read(state_file).expect("the state was saved");
+    bser::read_file(&bytes).expect("the state is BSER")
+}
+
+struct SavedWatch {
+    root: PathBuf,
+    state_file: PathBuf,
+    contents: Value,
+    _dir: TempDir,
+}
+
+impl SavedWatch {
+    fn new() -> Self {
+        let temp = tempfile::tempdir().expect("directory created");
+        let dir = temp.path().canonicalize().expect("directory exists");
+        let root = dir.join("root");
+        fs::create_dir(&root).expect("directory created");
+        let contents = state(vec![state_entry(&root, vec![trigger("t", "true")])]);
+        let state_file = dir.join("state");
+        write_state(&state_file, &contents);
+        Self { root, state_file, contents, _dir: temp }
+    }
+
+    fn is_saved(&self) -> bool {
+        read_state(&self.state_file).is_same_as(&self.contents)
+    }
+}
 
 #[test]
 fn the_user_can_limit_which_directories_are_watched() {
@@ -260,10 +333,9 @@ fn the_error_for_a_file_says_once_that_it_isnt_a_directory() {
     let dir = tempfile::tempdir().expect("directory created");
     let file = dir.path().canonicalize().expect("directory exists").join("file");
     fs::write(&file, "").expect("file written");
-    let error = block(
-        registry_with_config(UserConfig::default()).resolve(&file, IfNotWatched::Watch),
-    )
-    .expect_err("a file can't be watched");
+    let error =
+        block(registry(&dir.path().join("state")).resolve(&file, IfNotWatched::Watch))
+            .expect_err("a file can't be watched");
     let file = file.display();
     let expected =
         format!("opendir({file}) -> can't watch `{file}`, because it isn't a directory");
@@ -345,7 +417,7 @@ fn a_command_ends_a_root_that_has_moved() {
     for name in ["old", "new"] {
         fs::create_dir_all(dir.join(name).join("root")).expect("directories created");
     }
-    let registry = registry_with_config(UserConfig::default());
+    let registry = registry(&dir.join("state"));
     let path = dir.join("old/root");
     // <llm-prose>
     // Without `watch_quietly`, the root's task could end the watch itself.
@@ -371,12 +443,22 @@ fn a_command_ends_a_root_that_has_moved() {
 
 #[test]
 fn the_top_of_the_file_system_cant_be_watched() {
+    let dir = tempfile::tempdir().expect("directory created");
     let error = block(
-        registry_with_config(UserConfig::default())
-            .resolve(Path::new("/"), IfNotWatched::Watch),
+        registry(&dir.path().join("state")).resolve(Path::new("/"), IfNotWatched::Watch),
     )
     .expect_err("the whole system is too much");
     assert!(error.to_string().ends_with("cannot watch \"/\""), "{error}");
+}
+
+#[test]
+fn a_path_that_became_a_symlink_isnt_opened() {
+    let saved = SavedWatch::new();
+    let link = saved.root.with_file_name("link");
+    symlink(&saved.root, &link).expect("symlink created");
+    let registry = registry(&saved.state_file);
+    let opened = block(registry.open(&link, Arc::default()));
+    opened.map(drop).expect_err("the config would be from another directory");
 }
 
 // --- File systems that hang ---
@@ -390,7 +472,7 @@ fn lookups_that_hang_leave_threads_for_roots() {
     let runtime = builder.build().expect("the runtime can start");
     let limits = Limits { lookups: LOOKUPS, ..Limits::default() };
     let config = Arc::new(UserConfig::default());
-    let registry = start_registry(config, limits, runtime.handle().clone());
+    let registry = start_registry(config, None, limits, runtime.handle().clone());
     let dir = tempfile::tempdir().expect("directory created");
     let path = dir.path().canonicalize().expect("directory exists");
     let root = runtime.block_on(registry.resolve(&path, IfNotWatched::Watch));
@@ -473,7 +555,7 @@ fn a_request_that_hangs_counts_until_its_job_ends() {
 fn a_watch_that_takes_too_long_to_end_isnt_waited_for() {
     let dir = tempfile::tempdir().expect("directory created");
     let limits = Limits { unwatch: Duration::from_millis(100), ..Limits::default() };
-    let registry = start_registry(Arc::default(), limits, runtime());
+    let registry = start_registry(Arc::default(), None, limits, runtime());
     let root = block(registry.resolve(dir.path(), IfNotWatched::Watch));
     let root = root.expect("the root can be watched");
     let synced = block(root.update(SyncMode::Events, None));
@@ -491,7 +573,7 @@ fn a_watch_that_takes_too_long_to_end_isnt_waited_for() {
 fn a_root_whose_sync_hangs_can_be_deleted() {
     let dir = tempfile::tempdir().expect("directory created");
     let limits = Limits { unwatch: Duration::from_millis(100), ..Limits::default() };
-    let registry = start_registry(Arc::default(), limits, runtime());
+    let registry = start_registry(Arc::default(), None, limits, runtime());
     type Delete = fn(&Registry, &Root);
     let deletions: [Delete; 3] = [
         |registry, root| {

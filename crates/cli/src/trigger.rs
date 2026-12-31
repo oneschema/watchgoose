@@ -122,6 +122,7 @@ pub enum Origin {
     /// run.
     // </llm-prose>
     Replacement,
+    StateFile,
 }
 
 #[derive(Debug)]
@@ -209,7 +210,7 @@ impl TriggerActor {
             exits: ChildExits::new(),
             known: match origin {
                 Origin::New => Known::Nothing,
-                Origin::Replacement => Known::TooLittle,
+                Origin::Replacement | Origin::StateFile => Known::TooLittle,
             },
             known_before_command: None,
             was_stopped: false,

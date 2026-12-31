@@ -25,7 +25,8 @@ use windows_sys::Win32::{
 
 // <llm-prose>
 /// An administrator daemon uses `%ProgramData%` instead of `%LOCALAPPDATA%`, because the
-/// user's normal programs can write to `%LOCALAPPDATA%`.
+/// user's normal programs can write to `%LOCALAPPDATA%` and add a trigger to the state
+/// file for the daemon to run.
 // </llm-prose>
 pub fn prepare_state_dir(dir: Option<PathBuf>) -> Result<PathBuf, StateDirError> {
     let dir = find_state_dir(dir)?;
@@ -42,9 +43,10 @@ pub fn find_state_dir(dir: Option<PathBuf>) -> Result<PathBuf, StateDirError> {
 }
 
 // <llm-prose>
-/// An administrator daemon accepts a file only inside its own state directory. Checking
-/// permissions on another directory isn't enough, since a normal program could swap that
-/// directory out before we open the file.
+/// Because the daemon runs trigger commands from the state file, an administrator daemon
+/// accepts a file only inside its own state directory. Checking permissions on another
+/// directory isn't enough, since a normal program could swap that directory out before we
+/// open the file.
 ///
 /// A normal daemon accepts any file, because anyone who can change the user's files can
 /// already run programs as that user.
@@ -257,6 +259,13 @@ pub fn access_time_of(path: &Path) -> io::Result<(FileId, Timestamp)> {
 // </llm-prose>
 pub fn permanent_dir() -> io::Result<PathBuf> {
     known_folder(&FOLDERID_ProgramData)
+}
+
+// <llm-prose>
+/// Windows can't sync a directory, and NTFS and ReFS record renames in their own logs.
+// </llm-prose>
+pub fn sync_dir(_dir: &Path) -> io::Result<()> {
+    Ok(())
 }
 
 // <llm-prose>

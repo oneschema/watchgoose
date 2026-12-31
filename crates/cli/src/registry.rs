@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 mod actor;
+mod saver;
+mod state_file;
 mod usage;
 
 pub use actor::{IdleAnswer, Subscribers};
@@ -21,8 +23,11 @@ use crate::{
     system::{self, is_known_to_be_canonical, plain_path},
     trigger::{TriggerDefinition, TriggerSpec},
     user_config::UserConfig,
+    value::{Object, add_warning},
 };
-use actor::{EndedWatches, Message, RegistryActor, Reply};
+use actor::{EndedWatches, Message, RegistryActor, Reply, restoring::Restored};
+use state_file::SaveProblem;
+pub use state_file::{NewerState, ReadStateFile, StateFile, StateLock};
 use std::{
     collections::BTreeSet,
     io,
@@ -34,7 +39,7 @@ use std::{
 use thiserror::Error;
 use tokio::{
     runtime::Handle,
-    sync::{Semaphore, mpsc, oneshot},
+    sync::{Semaphore, mpsc, oneshot, watch},
     time::timeout,
 };
 use tracing::{Instrument, info_span, warn};
@@ -57,18 +62,21 @@ pub struct Registry {
     daemon_started: SystemTime,
     lookups: Arc<Semaphore>,
     messages: mpsc::UnboundedSender<Message>,
+    save_problem: watch::Receiver<Option<SaveProblem>>,
 }
 
 impl Registry {
     pub fn start(environment: Arc<Environment>, runtime: &Handle) -> Self {
         let (messages, inbox) = mailbox();
+        let (problem, save_problem) = watch::channel(None);
         let registry = Self {
             daemon_started: SystemTime::now(),
             lookups: Arc::new(Semaphore::new(environment.limits.lookups)),
             environment,
             messages,
+            save_problem,
         };
-        let actor = RegistryActor::new(registry.clone(), inbox);
+        let actor = RegistryActor::new(registry.clone(), inbox, problem);
         runtime.spawn(actor.run().instrument(info_span!("registry", label = "registry")));
         registry
     }
@@ -181,6 +189,9 @@ impl Registry {
         }
     }
 
+    // <llm-prose>
+    /// This waits if the root is still being restored from the state file.
+    // </llm-prose>
     pub async fn find(&self, path: &Path) -> Result<Option<RootInUse>, DaemonExiting> {
         self.ask(|reply| Message::Find { path: path.to_owned(), reply }).await
     }
@@ -452,6 +463,8 @@ impl Registry {
 
     // <llm-prose>
     /// We try `path` as given before canonicalizing to avoid touching the file system.
+    /// That way, it still works when a watch is still restoring because its file system
+    /// is stuck.
     // </llm-prose>
     pub async fn forget_watch(
         &self,
@@ -540,6 +553,60 @@ impl Registry {
         self.ask(|reply| Message::TriggerDefinitions { watch, reply }).await
     }
 
+    // <llm-prose>
+    /// The daemon calls this before serving clients. It doesn't wait for watches to
+    /// finish restoring, because one on a dead network file system can take forever.
+    // </llm-prose>
+    pub async fn load(&self, file: ReadStateFile) {
+        let (file, watches) = blocking(move || file.into_watches()).await;
+        let _ = self.ask(|reply| Message::Loaded { file, watches, reply }).await;
+    }
+
+    async fn restore(&self, path: PathBuf) -> Restored {
+        let saved = path.clone();
+        if let Some(rejected) = blocking(move || Restored::reject(&saved)).await {
+            return rejected;
+        }
+        let opened = self.open(
+            &path,
+            #[cfg(test)]
+            Arc::default(),
+        );
+        match opened.await {
+            Ok(actor) => Restored::Opened(Box::new(actor)),
+            Err(error) => Restored::Failed(error),
+        }
+    }
+
+    pub async fn retry_save(&self) {
+        let _ = self.ask(|reply| Message::RetrySave { reply }).await;
+    }
+
+    // <llm-prose>
+    /// We wait before telling a client that a directory is watched so a daemon crash
+    /// can't still lose it, even if another client just added the watch.
+    // </llm-prose>
+    pub async fn wait_for_save(&self) -> Result<(), DaemonExiting> {
+        self.ask(|reply| Message::WaitForSave { reply }).await
+    }
+
+    pub fn add_save_warning(&self, response: &mut Object) {
+        let problem = self.save_problem.borrow();
+        add_warning(response, problem.as_ref().map(SaveProblem::warning));
+    }
+
+    // <llm-prose>
+    /// We cap this at half of `Limits::close` so the client receives this answer before
+    /// the daemon disconnects clients after `close`.
+    // </llm-prose>
+    pub async fn save_before_exit(&self) -> Option<String> {
+        let limit = self.environment.limits.close / 2;
+        if timeout(limit, self.retry_save()).await.is_err() {
+            return Some(SAVE_IS_SLOW.to_owned());
+        }
+        self.save_problem.borrow().as_ref().map(SaveProblem::warning_at_exit)
+    }
+
     pub async fn shut_down(&self) {
         let _ = self.ask(|reply| Message::ShutDown { reply }).await;
     }
@@ -594,6 +661,9 @@ fn wait_while_stuck(root: &Path) {
     let _ = std::fs::read(root.join(".watchy-test-stuck"));
 }
 
+const SAVE_IS_SLOW: &str = "Saving the watches and triggers takes long. The daemon stops anyway. \
+                            If it can't finish within a few seconds, the latest changes to them \
+                            are lost";
 const PROJECT_FILES: [&str; 5] = [".watchmanconfig", ".hg", ".git", ".jj", ".svn"];
 
 fn check_allowed(config: &UserConfig, path: &Path) -> Result<(), CommandError> {
@@ -693,13 +763,29 @@ impl Drop for RootInUse {
 #[derive(Debug)]
 pub struct ListedRoot {
     pub path: PathBuf,
-    root: Weak<Root>,
+    state: ListedState,
 }
 
 impl ListedRoot {
-    pub fn root(&self) -> Option<Arc<Root>> {
-        self.root.upgrade()
+    pub fn is_restoring(&self) -> bool {
+        match self.state {
+            ListedState::Restoring => true,
+            ListedState::Watched(_) => false,
+        }
     }
+
+    pub fn root(&self) -> Option<Arc<Root>> {
+        match &self.state {
+            ListedState::Watched(root) => root.upgrade(),
+            ListedState::Restoring => None,
+        }
+    }
+}
+
+#[derive(Debug)]
+enum ListedState {
+    Watched(Weak<Root>),
+    Restoring,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
