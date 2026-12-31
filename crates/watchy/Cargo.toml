@@ -11,7 +11,7 @@ publish.workspace = true
 
 [features]
 default = ["daemon"]
-daemon = ["dep:serde", "dep:serde_bser", "dep:watchy-types", "tokio/io-util"]
+daemon = ["dep:serde", "dep:serde_bser", "dep:watchy-types", "tokio/io-util", "tokio/process"]
 
 [dependencies]
 globset.workspace = true
@@ -36,6 +36,10 @@ rustix.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 rustix = { workspace = true, features = ["mm"] }
+
+[[example]]
+name = "index"
+required-features = ["daemon"]
 
 [lints]
 workspace = true

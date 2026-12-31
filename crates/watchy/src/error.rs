@@ -58,7 +58,8 @@ pub enum Error {
     )]
     WatchyStopped,
     // <llm-prose>
-    /// Connecting to the daemon failed. Only `Watchy::connect_to` returns this.
+    /// Connecting to the daemon failed. Only `Watchy::connect` and related methods return
+    /// this.
     // </llm-prose>
     #[error("can't use watchy's daemon: {0}")]
     CantConnect(ConnectError),

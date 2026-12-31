@@ -5,7 +5,9 @@ use crate::harness::{
     relay::{Relay, contains},
     *,
 };
-use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+use rustix::process::{
+    Pid, Resource, Rlimit, Signal, getrlimit, kill_process, setrlimit,
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
@@ -31,13 +33,13 @@ use tempfile::TempDir;
 use tokio::{
     runtime::Builder,
     select, spawn,
-    task::block_in_place,
+    task::{block_in_place, yield_now},
     time::{Instant, timeout},
 };
 use watchy::{
     Changes, ConnectError, EndReason, Errno, ErrnoKind, Error, IgnoreRule, IgnoreSource,
-    IgnoredPart, Query, RelPath, SyncMode, Wait, WaitOutcome, WatchedRoot, Watchy,
-    mounts::mount_points_below, wire::Wire,
+    IgnoredPart, Query, RelPath, StartDaemon, SyncMode, Wait, WaitOutcome, WatchedRoot,
+    Watchy, mounts::mount_points_below, wire::Wire,
 };
 use watchy_sys::stat_path;
 use watchy_types::{
@@ -1051,6 +1053,33 @@ async fn a_directory_that_comes_and_goes_is_gone_or_watched() {
     toggling.join().expect("no panic");
 }
 
+// <llm-prose>
+// `Watchy::connect_with` checks the daemon itself, so even when it runs `watchy`, it
+// returns its own error rather than the text of `watchy`'s check.
+// </llm-prose>
+#[test]
+fn connecting_through_the_program_gives_the_same_errors() {
+    let name = "connect::connecting_through_the_program_gives_the_same_errors";
+    if env::var_os(FINDS_THE_PROGRAM).is_some() {
+        let runtime = Builder::new_current_thread().enable_all().build();
+        let runtime = runtime.expect("it starts");
+        for start in [StartDaemon::Never, StartDaemon::IfNeeded] {
+            let error = runtime.block_on(Watchy::connect_with(start));
+            let error = error.expect_err("the daemon is elsewhere");
+            let Error::CantConnect(ConnectError::OtherFileSystem { .. }) = &error else {
+                panic!("{error:?}")
+            };
+        }
+        return;
+    }
+    let tool = ToolDir::new();
+    let other = HelloAnswer { root_directory: Some(elsewhere()), ..hello() };
+    create_state_dir(tool.path());
+    FakeDaemon::listen(&socket(tool.path()), move |_| encode(&other));
+    let bin = program_in_path(tool.path());
+    run_again(name, bin.path());
+}
+
 #[test]
 fn an_invalid_request_is_answered_in_its_own_encoding() {
     let daemon = Daemon::start();
@@ -1066,4 +1095,126 @@ fn native_commands_are_refused_as_json() {
     let answer = daemon.connect().send(&json!(["watchy-query", {}]));
     let error = answer["error"].as_str().expect("there is an error");
     assert!(error.contains("BSER"), "{error}");
+}
+
+// <llm-prose>
+/// Connecting looks up `watchy` in `PATH`, so tests re-run themselves with `PATH`
+/// restricted to `path`.
+// </llm-prose>
+fn run_again(name: &str, path: &Path) {
+    let program = env::current_exe().expect("the test has a path");
+    let mut command = Command::new(program);
+    command.args(["--exact", "--nocapture", name]).env("PATH", path);
+    command.env(FINDS_THE_PROGRAM, path);
+    let output = output(&mut command);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(stdout.contains("1 passed"), "{stdout}");
+}
+
+fn program_in_path(dir: &Path) -> TempDir {
+    let quote = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
+    let command = watchy(dir);
+    let mut script = "#!/bin/sh\n".to_owned();
+    for (name, value) in command.get_envs() {
+        let name = name.to_str().expect("it is UTF-8");
+        script += &match value.map(|value| value.to_str().expect("it is UTF-8")) {
+            Some(value) => format!("export {name}={}\n", quote(value)),
+            None => format!("unset {name}\n"),
+        };
+    }
+    let words = [command.get_program()].into_iter().chain(command.get_args());
+    let words = words.map(|word| quote(word.to_str().expect("it is UTF-8")));
+    script += &format!("exec {} \"$@\"\n", words.collect::<Vec<_>>().join(" "));
+    let bin = TempDir::new().expect("directory created");
+    let watchy = bin.path().join("watchy");
+    fs::write(&watchy, script).expect("file written");
+    set_mode(&watchy, 0o755);
+    bin
+}
+
+const FINDS_THE_PROGRAM: &str = "WATCHY_TEST_FINDS_THE_PROGRAM";
+
+#[test]
+fn connecting_finds_and_starts_the_daemon() {
+    if env::var_os(FINDS_THE_PROGRAM).is_some() {
+        return connect_through_the_program();
+    }
+    let empty = TempDir::new().expect("directory created");
+    let name = "connect::connecting_finds_and_starts_the_daemon";
+    run_again(name, empty.path());
+
+    let tool = ToolDir::new();
+    let bin = program_in_path(tool.path());
+    run_again(name, bin.path());
+}
+
+#[test]
+fn a_dropped_connect_ends_the_program_that_it_runs() {
+    if let Some(bin) = env::var_os(FINDS_THE_PROGRAM) {
+        return drop_connect(&Path::new(&bin).join("watchy.pid"));
+    }
+    let bin = TempDir::new().expect("directory created");
+    let program = bin.path().join("watchy");
+    fs::write(&program, "#!/bin/sh\necho $$ > \"$0.pid\"\nkill -STOP $$\n")
+        .expect("file written");
+    set_mode(&program, 0o755);
+    run_again("connect::a_dropped_connect_ends_the_program_that_it_runs", bin.path());
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn drop_connect(pid_file: &Path) {
+    let pid = async {
+        loop {
+            let pid = fs::read_to_string(pid_file).unwrap_or_default();
+            if let Some(pid) = pid.strip_suffix('\n') {
+                return pid.to_owned();
+            }
+            yield_now().await;
+        }
+    };
+    let pid = select! {
+        _ = Watchy::connect() => panic!("the program never answers"),
+        pid = timeout(RECEIVE_TIMEOUT, pid) => pid.expect("the program starts"),
+    };
+    let process = Path::new("/proc").join(&pid);
+    let ends = async {
+        while process.exists() {
+            yield_now().await;
+        }
+    };
+    if timeout(Duration::from_secs(10), ends).await.is_err() {
+        let pid = Pid::from_raw(pid.parse().expect("it is a number"));
+        kill_process(pid.expect("it isn't zero"), Signal::KILL).expect("it is there");
+        panic!("the program is still there");
+    }
+}
+
+#[tokio::main]
+async fn connect_through_the_program() {
+    let bin = env::var_os(FINDS_THE_PROGRAM).expect("the outer test sets it");
+    let is_installed = Path::new(&bin).join("watchy").exists();
+    let error = Watchy::connect_with(StartDaemon::Never).await.expect_err("nothing runs");
+    if !is_installed {
+        for error in [error, Watchy::connect().await.expect_err("nothing starts it")] {
+            let Error::CantConnect(ConnectError::NoProgram { .. }) = &error else {
+                panic!("{error:?}")
+            };
+        }
+        return;
+    }
+    let Error::CantConnect(ConnectError::NotRunning { .. }) = &error else {
+        panic!("{error:?}")
+    };
+    let root = temp_root();
+    let started = Watchy::connect().await.expect("the daemon starts");
+    let started = started.watch(&root).await.expect("root watched");
+    let found = Watchy::connect_with(StartDaemon::Never).await.expect("it runs now");
+    let found = found.watch(&root).await.expect("root watched");
+    let clock = started.clock().await.expect("query answered");
+    let delta = found.since(clock).await.expect("query answered");
+    assert_eq!(
+        delta.changes,
+        Changes::Delta { changed: Vec::new(), removed: Vec::new() },
+        "both use one watch"
+    );
 }

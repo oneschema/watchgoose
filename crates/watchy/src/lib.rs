@@ -60,8 +60,89 @@
 //! follow-up queries use [`SyncMode::Events`], so changes to uncovered paths can arrive
 //! late.
 //!
-//! The crate includes a complete example: `examples/reload.rs` reloads a settings file
-//! with [`Watchy::watch_file`].
+//! The crate includes complete examples for both patterns: `examples/index.rs` maintains
+//! an on-disk index across restarts, crashes, and its own errors, and
+//! `examples/reload.rs` reloads a settings file with [`Watchy::watch_file`].
+//!
+//! # In your process, or in the daemon
+//!
+//! You can create a [`Watchy`] in two ways:
+//!
+//! - [`Watchy::new`] watches inside your own process and needs nothing else installed.
+//! - `Watchy::connect` talks to watchy's daemon, and needs the `watchy` binary from
+//!   `watchy-cli` to find the daemon's socket (even when the daemon is already running)
+//!   and to start it if it isn't. Programs watching the same tree share a single watch,
+//!   so the tree is read only once, and the watch outlives short-lived processes such as
+//!   a command-line tool. `watch_file` and `watch_entries` still run in your own process.
+//!
+//! Otherwise your code stays the same, aside from the few differences noted on
+//! `Watchy::connect`.
+//!
+//! ```no_run
+//! use std::time::Duration;
+//! use watchy::{Query, Watchy};
+//!
+//! # #[cfg(feature = "daemon")]
+//! #[tokio::main]
+//! async fn main() -> Result<(), watchy::Error> {
+//!     let watchy = Watchy::connect().await?;
+//!     let root = watchy.watch("src").await?;
+//!     let mut results = root.subscribe(Query::default(), Duration::from_millis(50));
+//!     loop {
+//!         println!("{:?}", results.next().await?.changes);
+//!     }
+//! }
+//! # #[cfg(not(feature = "daemon"))]
+//! # fn main() {}
+//! ```
+//!
+//! A few features work only in-process, including custom ignore rules
+//! ([`LocalWatchy::watch_with`]) and reading a snapshot of watchy's view
+//! ([`LocalRoot::view`]). These methods live on [`LocalWatchy`] and [`LocalRoot`], with
+//! snapshot and statistics types in [`view`] and [`stats`].
+//!
+//! The `daemon` feature is enabled by default. Disabling it removes `Watchy::connect` and
+//! reduces dependencies.
+//!
+//! # Clocks in a later run
+//!
+//! A clock remains valid for as long as its watch exists. With [`Watchy::new`], a watch
+//! ends with your process at the latest, while with `Watchy::connect` it can keep running
+//! after you exit. A command-line tool can save the clock as text and ask on its next run
+//! what changed since then. If the watch or daemon ended in the meantime, watchy returns
+//! a fresh result, so passing an old clock is always safe.
+//!
+//! ```no_run
+//! use std::{fs, time::Duration};
+//! use watchy::{Changes, Clock, OnFresh, Query, Watchy};
+//!
+//! # fn scan_tree() {}
+//! # fn update(_: &[watchy::FileState], _: &[watchy::RemovedPath]) {}
+//! # #[cfg(feature = "daemon")]
+//! #[tokio::main]
+//! async fn main() -> Result<(), Box<dyn std::error::Error>> {
+//!     let watchy = Watchy::connect().await?;
+//!     let root = watchy.watch("project").await?;
+//!     // Store the clock file outside the root, or writing it counts as a change.
+//!     let saved = fs::read_to_string("project.clock").ok();
+//!     let query = Query {
+//!         since: saved.and_then(|text| text.trim().parse::<Clock>().ok()),
+//!         on_fresh: OnFresh::OmitFiles,
+//!         timeout: Some(Duration::from_secs(60)),
+//!         ..Query::default()
+//!     };
+//!     let result = root.query(query).await?;
+//!     match result.changes {
+//!         // This clock predates the scan, so the next run picks up changes made during it.
+//!         Changes::Fresh { .. } | Changes::FreshWithoutFiles => scan_tree(),
+//!         Changes::Delta { changed, removed } => update(&changed, &removed),
+//!     }
+//!     fs::write("project.clock", result.clock.to_string())?;
+//!     Ok(())
+//! }
+//! # #[cfg(not(feature = "daemon"))]
+//! # fn main() {}
+//! ```
 //!
 //! # What to do after an error
 //!
@@ -77,8 +158,40 @@
 //! | [`Ignored`] | This directory is left out by the watch, for example by the project's config. Watch it as its own root to see its contents. |
 //! | [`InvalidFilter`], [`WatchedWithOtherRules`] | Fix your program. |
 //!
+//! If your program saves its work alongside the clock, it can handle every transient
+//! error the same way: wait a bit, reconnect and watch again, and continue from the last
+//! saved state. `examples/index.rs` shows this pattern.
+//!
 //! After `WatchEnded` or `DaemonGone`, the new watch's first result is fresh, so you
-//! won't miss changes.
+//! won't miss changes. For example, an editor can follow a directory like this:
+//!
+//! ```no_run
+//! use std::time::Duration;
+//! use watchy::{Error, Query, Watchy};
+//!
+//! # fn show(_: watchy::QueryResult) {}
+//! # #[cfg(feature = "daemon")]
+//! #[tokio::main]
+//! async fn main() -> Result<(), Error> {
+//!     loop {
+//!         let watchy = Watchy::connect().await?;
+//!         let root = watchy.watch("src").await?;
+//!         let mut results = root.subscribe(Query::default(), Duration::from_millis(50));
+//!         loop {
+//!             match results.next().await {
+//!                 Ok(result) => show(result),
+//!                 Err(Error::WatchEnded { .. } | Error::DaemonGone { .. }) => break,
+//!                 Err(error) => return Err(error),
+//!             }
+//!         }
+//!     }
+//! }
+//! # #[cfg(not(feature = "daemon"))]
+//! # fn main() {}
+//! ```
+//!
+//! If the directory is missing, `watch` fails with `CantWatch` and this loop returns. See
+//! `Watchy::watch` for an example that waits for the directory to reappear instead.
 //!
 //! # Tokio
 //!
@@ -201,6 +314,8 @@ pub mod wire;
 pub use client::{WatchedRoot, Watchy};
 pub use clock::{Clock, InvalidClock};
 pub use connect_error::ConnectError;
+#[cfg(feature = "daemon")]
+pub use daemon::StartDaemon;
 pub use error::{EndReason, Error};
 pub use file::{FileObservation, FileSubscription, WatchedFile};
 pub use filter::Filter;

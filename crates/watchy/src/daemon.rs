@@ -2,10 +2,14 @@
 
 mod exchange;
 mod leases;
+mod start;
 mod stream;
+
+pub use start::StartDaemon;
 
 use crate::{
     clock::WatchId,
+    connect_error::ConnectError,
     error::Error,
     ignore::IgnoreRules,
     local::LocalWatchy,
@@ -18,6 +22,7 @@ use crate::{
 use exchange::{Daemon, Failure};
 use leases::{LeasesHandle, WatchEnd};
 use serde::{Serialize, de::DeserializeOwned};
+use start::FindSocket;
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
@@ -54,6 +59,22 @@ pub(crate) struct DaemonWatchy {
 }
 
 impl DaemonWatchy {
+    pub(crate) async fn connect(start: StartDaemon) -> Result<Self, Error> {
+        let daemon = match (Self::find_daemon(FindSocket::Only).await, start) {
+            (
+                Err(Error::CantConnect(ConnectError::NotRunning { .. })),
+                StartDaemon::IfNeeded,
+            ) => Self::find_daemon(FindSocket::AndStartDaemon).await?,
+            (daemon, StartDaemon::IfNeeded | StartDaemon::Never) => daemon?,
+        };
+        Ok(Self::new(daemon))
+    }
+
+    async fn find_daemon(find: FindSocket) -> Result<Daemon, Error> {
+        let socket = find.run().await.map_err(Error::CantConnect)?;
+        Daemon::connect(socket).await.map_err(Error::CantConnect)
+    }
+
     pub(crate) async fn connect_to(socket: PathBuf) -> Result<Self, Error> {
         Daemon::connect(socket).await.map(Self::new).map_err(Error::CantConnect)
     }

@@ -11,6 +11,8 @@ mod files;
 mod helpers;
 mod ignore;
 mod ignore_choices;
+#[cfg(feature = "daemon")]
+mod index;
 #[cfg(unix)]
 mod lifetime_model;
 #[cfg(target_os = "linux")]

@@ -20,6 +20,8 @@ mod entries;
 mod files;
 #[path = "../../../watchy/tests/integration/ignore.rs"]
 mod ignore;
+#[path = "../../../watchy/tests/integration/index.rs"]
+mod index;
 #[path = "../../../watchy/tests/integration/queries.rs"]
 mod queries;
 #[path = "../../../watchy/tests/integration/subscriptions.rs"]

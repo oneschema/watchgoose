@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #[cfg(feature = "daemon")]
-use crate::daemon::{DaemonRoot, DaemonWatchy};
+use crate::daemon::{DaemonRoot, DaemonWatchy, StartDaemon};
 use crate::{
     clock::Clock,
     error::Error,
@@ -33,7 +33,7 @@ macro_rules! on_backend {
 // <llm-prose>
 /// The entry point to watchy for watching directories and files.
 ///
-/// [`Watchy::new`] watches everything in this process. With `Watchy::connect_to`, the daemon
+/// [`Watchy::new`] watches everything in this process. With `Watchy::connect`, the daemon
 /// watches directory trees, while this process still watches single files and directory
 /// entries. Clones of a `Watchy` share the same watches.
 ///
@@ -70,7 +70,7 @@ impl Watchy {
     }
 
     // <llm-prose>
-    /// Connects directly to the daemon listening on `socket`.
+    /// Connects to watchy's daemon, starting it first if it isn't running.
     ///
     /// Watches created with [`watch`] then run in the daemon, and programs watching the
     /// same directory share one watch.
@@ -78,6 +78,10 @@ impl Watchy {
     /// [`watch_file`] and [`watch_entries`] don't use the daemon. They watch in this
     /// process, as with [`new`](Self::new), and continue working if the daemon exits.
     /// None of the rest of this documentation applies to them.
+    ///
+    /// To find the daemon, `connect` runs the `watchy` command from `watchy-cli`, which
+    /// must be on `PATH`. Each call runs that command, so connect once and reuse the
+    /// `Watchy`.
     ///
     /// Requests need a Tokio runtime with the I/O and time drivers. Dropping a request's
     /// future stops the daemon's work on it too, although a sync that has already started
@@ -89,7 +93,7 @@ impl Watchy {
     /// These calls won't return, so wrap them in `tokio::time::timeout` if your program
     /// can't wait:
     ///
-    /// - `connect_to`
+    /// - `connect` and its variants
     /// - `watch`
     /// - `clock`, `since`, and `look_again`
     /// - a query, sync, or wait without a timeout
@@ -142,6 +146,25 @@ impl Watchy {
     /// [`PathState::matches_file`]: crate::PathState::matches_file
     /// [`Error::CantConnect`]: crate::Error::CantConnect
     /// [`ConnectError`]: crate::ConnectError
+    // </llm-prose>
+    #[cfg(feature = "daemon")]
+    pub async fn connect() -> Result<Self, Error> {
+        Self::connect_with(StartDaemon::IfNeeded).await
+    }
+
+    // <llm-prose>
+    /// Like `connect`, except `start` controls whether to start the daemon if it isn't
+    /// running.
+    // </llm-prose>
+    #[cfg(feature = "daemon")]
+    pub async fn connect_with(start: StartDaemon) -> Result<Self, Error> {
+        let watchy = DaemonWatchy::connect(start).await?;
+        Ok(Self(WatchyBackend::Daemon(watchy)))
+    }
+
+    // <llm-prose>
+    /// Like `connect`, but connects directly to the daemon listening on `socket`, without
+    /// running `watchy` or starting a daemon.
     // </llm-prose>
     #[cfg(feature = "daemon")]
     pub async fn connect_to<P: AsRef<Path>>(socket: P) -> Result<Self, Error> {
