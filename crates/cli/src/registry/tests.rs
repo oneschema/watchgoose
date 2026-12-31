@@ -272,7 +272,7 @@ fn is_end(event: SessionEvent) -> bool {
     let SessionEvent::Subscription(event) = event else { panic!("nothing is logged") };
     match event.event {
         RootEvent::Cancelled { .. } => true,
-        RootEvent::Settled(_) | RootEvent::Failed { .. } => false,
+        RootEvent::Settled(_) | RootEvent::State(_) | RootEvent::Failed { .. } => false,
     }
 }
 

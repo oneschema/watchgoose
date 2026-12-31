@@ -17,7 +17,7 @@ mod warning;
 pub use actor::{End, RootActor};
 pub use error::{SyncError, WatchEnd};
 pub use evaluation::Unsent;
-pub use guards::Registration;
+pub use guards::{AssertedState, Registration};
 pub use snapshot::Snapshot;
 pub use subscriber::{RootEvent, SubscriberId};
 pub use time_limit::TimeLimit;
@@ -29,7 +29,8 @@ use crate::{
     content::{CacheStats, DiskRoot, HashCache},
     error::CommandError,
     events::EventSender,
-    names::{CursorName, SubscriptionName},
+    held::HeldChanges,
+    names::{CursorName, StateName, SubscriptionName},
     query::{Freshness, Position, Query, Settle},
     registry::{Registry, WatchKey},
     rows::Files,
@@ -49,7 +50,7 @@ use queries::{StartedQueries, Step};
 #[cfg(test)]
 use std::sync::{Mutex, MutexGuard};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt,
     path::Path,
     sync::Arc,
@@ -77,8 +78,10 @@ const VCS_LOCKS: [&str; 2] = [".git/index.lock", ".hg/wlock"];
 /// A handle to the task in `actor` that owns a root's mutable state.
 ///
 /// The mailbox is unbounded, but it can't grow without bound because callers wait for
-/// each request's answer, and other messages are sent at most once per query or
-/// subscription.
+/// each request's answer, and other messages are sent at most once per query,
+/// subscription, or asserted state. The exception is `Message::AnnounceRecovery`, which
+/// a subscription sends each time it looks at the root's view while syncs fail. The
+/// mailbox stays bounded because a subscription only looks when the task wakes it up.
 // </llm-prose>
 pub struct Root {
     era: Era,
@@ -429,7 +432,8 @@ impl Root {
     }
 
     // <llm-prose>
-    /// Builds a subscription answer for the unsent changes in `snapshot`.
+    /// Builds a subscription answer for the unsent changes in `snapshot`, including
+    /// held-back ones (see `HeldChanges`).
     // </llm-prose>
     pub async fn unsent_changes(
         self: &Arc<Self>,
@@ -441,6 +445,21 @@ impl Root {
     ) -> Result<QueryOutput, CommandError> {
         let scope = Scope::Unsent(Arc::new(unsent));
         self.answer_client(query, scope, snapshot, limit, caller).await
+    }
+
+    pub async fn hold_changes(
+        &self,
+        mut held: HeldChanges,
+        since: Tick,
+        through: Tick,
+        directory_changes: bool,
+    ) -> Result<HeldChanges, CommandError> {
+        let view = self.view()?;
+        Ok(blocking(move || {
+            held.hold(&view, since, through, directory_changes);
+            held
+        })
+        .await)
     }
 
     // <llm-prose>
@@ -517,14 +536,15 @@ impl Root {
     }
 
     // <llm-prose>
-    /// Dropping the returned `Registration` removes the subscriber.
+    /// Dropping the returned `Registration` removes the subscriber. The subscriber must
+    /// treat the returned states as asserted and receives all later announcements.
     // </llm-prose>
     pub async fn subscribe(
         &self,
         name: SubscriptionName,
         info: Value,
         events: EventSender,
-    ) -> Result<Registration, CommandError> {
+    ) -> Result<(Registration, BTreeSet<StateName>), CommandError> {
         let registration = Registration::new(self);
         let subscriber = Subscriber::new(name, registration.id(), info, events);
         self.ask(|reply| Message::Subscribe { subscriber, registration, reply })
@@ -539,6 +559,41 @@ impl Root {
 
     pub async fn tell_subscribers(&self) {
         let _ = self.ask(|reply| Message::TellSubscribers { reply }).await;
+    }
+
+    // <llm-prose>
+    /// Dropping the returned `AssertedState` ends the state. Reserving the name, syncing,
+    /// and starting it happen in one message to the root's task, so the name doesn't stay
+    /// reserved if the caller stops waiting.
+    // </llm-prose>
+    pub async fn enter_state(
+        &self,
+        name: &StateName,
+        metadata: Option<Value>,
+        limit: TimeLimit,
+    ) -> Result<AssertedState, CommandError> {
+        let owned = name.clone();
+        self.ask(|reply| Message::EnterState { name: owned, metadata, limit, reply })
+            .await
+            .map_err(|error| error.for_state(name))?
+    }
+
+    // <llm-prose>
+    /// Ends the state even when the sync fails, returning the error in that case.
+    // </llm-prose>
+    pub async fn leave_state(
+        &self,
+        state: AssertedState,
+        metadata: Option<Value>,
+        limit: TimeLimit,
+    ) -> Option<SyncError> {
+        let id = state.into_id();
+        let left = self.ask(|reply| Message::LeaveState { id, metadata, limit, reply });
+        left.await.unwrap_or_else(Some)
+    }
+
+    pub async fn states(&self) -> Vec<Value> {
+        self.ask(|reply| Message::States { reply }).await.unwrap_or_default()
     }
 
     // <llm-prose>

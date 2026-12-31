@@ -3,19 +3,22 @@
 mod doubts;
 mod forgotten_clocks;
 mod lost_events;
+mod resuming;
+mod states;
 
 use super::*;
 use crate::{
     registry::testing::{
         TestRoot, block, git, rename_during_failing_sync, rename_with_gates,
     },
-    session::testing::{TestSession, assert_files, files_in, fold, sub},
+    session::testing::{TestSession, a_minute, assert_files, files_in, fold, sub},
     value::object,
 };
 use std::{
     collections::BTreeSet,
-    fs,
+    fs::{self, File},
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 // <llm-prose>
@@ -44,7 +47,7 @@ fn rename_subscription(test: &mut TestSession, name: &str) {
 #[test]
 fn a_failed_command_pauses_nothing() {
     let mut test = TestSession::new();
-    test.subscribe_to_files();
+    test.subscribe_to_files(&[], &[]);
     test.take_messages();
     for invalid in [Value::Bool(true), Value::Int(1)] {
         let changes = Value::object([("sub", Value::Bool(true)), ("unknown", invalid)]);
@@ -66,10 +69,10 @@ fn a_setting_decides_if_a_name_can_be_used_twice() {
             let subscription = test.session.subscriptions.get(&sub());
             subscription.expect("it exists").registration.id()
         };
-        test.subscribe_to_files();
+        test.subscribe_to_files(&[], &[]);
         let first = id(&test);
         let files = Value::Array(["type", "f"].map(Value::text).to_vec());
-        let second = test.subscribe(files);
+        let second = test.subscribe(files, &[], &[]);
         let message = "subscription name 'sub' is not unique";
         if must_be_unique {
             assert_eq!(second, Err(CommandError::failed(message)));
@@ -86,7 +89,7 @@ fn a_setting_decides_if_a_name_can_be_used_twice() {
 #[test]
 fn a_flush_sends_the_changes_that_its_own_sync_found() {
     let mut test = TestSession::new();
-    test.subscribe_to_files();
+    test.subscribe_to_files(&[], &[]);
     test.take_messages();
     fs::write(test.root.path().join("file"), "").expect("file written");
     let renamed = test.root.clone();
@@ -111,7 +114,8 @@ fn a_subscription_waits_for_the_lock_file() {
             ("expression", Value::Array(["suffix", "c"].map(Value::text).to_vec())),
             ("fields", Value::Array(vec![Value::text("name")])),
         ]);
-        test.subscribe_with(&spec, defer_vcs, false).expect("the subscription is valid");
+        test.subscribe_with(&spec, defer_vcs, false, &[], &[])
+            .expect("the subscription is valid");
         test.take_messages();
 
         let position = |test: &TestSession| {
@@ -163,14 +167,37 @@ fn a_missing_directory_that_was_there_for_a_while_is_announced() {
     }
 }
 
+#[test]
+fn a_directory_change_from_before_a_state_is_announced() {
+    for (relative_root, asks) in [("", false), ("", true), ("src", true)] {
+        let mut test = TestSession::new();
+        let dir = test.root.path().join(relative_root);
+        fs::create_dir_all(&dir).expect("directory created");
+        block(test.root.sync_fully(None)).expect("the root can be read");
+        test.subscribe_below(relative_root, asks);
+        test.take_messages();
+        // <llm-prose>
+        // Because nothing inside the directory changes, there is no path to hold.
+        // </llm-prose>
+        let dir = File::open(dir).expect("the directory can be opened");
+        dir.set_modified(SystemTime::UNIX_EPOCH).expect("time set");
+        block(test.root.sync_fully(None)).expect("the root can be read");
+        test.enter("checkout");
+        let messages = test.handle_events();
+        let has_files = messages.iter().map(|message| message.contains_key("files"));
+        let expected = if asks { &[true, false][..] } else { &[false] };
+        assert_eq!(has_files.collect::<Vec<_>>(), expected, "{messages:?}");
+    }
+}
+
 // --- Failing queries ---
 
 #[test]
 fn a_subscription_that_cant_start_leaves_the_old_one_alone() {
     let mut test = TestSession::new();
-    test.subscribe_to_files();
+    test.subscribe_to_files(&[], &[]);
     write_slow_name(&test);
-    test.subscribe(slow_pattern()).expect_err("the query fails");
+    test.subscribe(slow_pattern(), &[], &[]).expect_err("the query fails");
     assert_eq!(block(test.root.subscriber_info()).len(), 1);
     test.write_and_announce("later");
     let messages = test.handle_events();
@@ -180,9 +207,9 @@ fn a_subscription_that_cant_start_leaves_the_old_one_alone() {
 #[test]
 fn a_failing_subscription_doesnt_lose_the_changes_of_others() {
     let mut test = TestSession::new();
-    test.subscribe_to_files();
+    test.subscribe_to_files(&[], &[]);
     rename_subscription(&mut test, "healthy");
-    test.subscribe(slow_pattern()).expect("there is no file yet");
+    test.subscribe(slow_pattern(), &[], &[]).expect("there is no file yet");
     test.write("file");
     write_slow_name(&test);
 
@@ -225,7 +252,7 @@ fn nothing_is_sent_from_a_view_that_lacks_files() {
             ("expression", Value::Array(["type", "f"].map(Value::text).to_vec())),
             ("fields", Value::Array(["name", "exists"].map(Value::text).to_vec())),
         ]);
-        let messages = test.subscribe_with(&spec, defer_vcs, false);
+        let messages = test.subscribe_with(&spec, defer_vcs, false, &[], &[]);
         let mut files = BTreeSet::new();
         fold(&mut files, &messages.expect("the subscription is valid"));
         let before = files.clone();
@@ -238,9 +265,9 @@ fn nothing_is_sent_from_a_view_that_lacks_files() {
         fs::remove_file(test.root.path().join(".git/index.lock")).expect("file removed");
         block(test.root.sync_fully(None)).expect("the root can be read");
         // <llm-prose>
-        // The root's task announces recovery before answering `subscriber_info()`.
+        // The root's task announces recovery before answering `states()`.
         // </llm-prose>
-        block(test.root.subscriber_info());
+        block(test.root.states());
         fold(&mut files, &test.handle_events());
         let names = ["c", "dir/file", "four", "one", "three", "two"].map(PathBuf::from);
         assert_eq!(files, names.into(), "{before:?} was known before");

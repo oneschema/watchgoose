@@ -173,7 +173,8 @@ impl<'de> Visitor<'de> for ValueSeed<'_> {
 
     fn visit_f64<E: de::Error>(self, value: f64) -> Result<Value, E> {
         // <llm-prose>
-        // JSON can't represent infinity or NaN.
+        // The daemon forwards some values, such as `state-enter` `metadata`, to other
+        // clients that may use JSON, which can't represent infinity or NaN.
         // </llm-prose>
         if value.is_finite() {
             Ok(Value::Real(value))

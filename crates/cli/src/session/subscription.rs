@@ -6,12 +6,14 @@ use crate::{
     clock::{Clock, ClockSpec},
     error::CommandError,
     events::{SessionEvent, SubscriptionEvent},
-    names::SubscriptionName,
+    held::HeldChanges,
+    names::{StateName, SubscriptionName},
     query::{Position, Query},
     root::{
         QueryOutput, Registration, RequestedSync, Root, RootEvent, Snapshot, TimeLimit,
         Unsent, is_vcs_busy,
     },
+    states::{StateChange, Transition},
     value::{Object, Value, add_warning},
 };
 use iddqd::{IdOrdItem, id_upcast};
@@ -19,7 +21,7 @@ use std::{collections::BTreeSet, iter, mem, sync::Arc};
 use tracing::warn;
 use watchy::{
     UnreadablePath,
-    view::{Doubts, View},
+    view::{Doubts, Tick, View},
 };
 
 impl Session {
@@ -29,7 +31,9 @@ impl Session {
         name: SubscriptionName,
         new: NewSubscription,
     ) -> Result<Vec<Object>, CommandError> {
-        let NewSubscription { query, defer_vcs, directory_changes, spec } = new;
+        let NewSubscription { mut query, policies, defer_vcs, directory_changes, spec } =
+            new;
+        query.drops_changes = policies.iter().any(|policy| policy.policy == Policy::Drop);
         let mut answer = response([("subscribe", Value::text(name.to_string()))]);
         if self.subscriptions.contains_key(&name) {
             let message = format!("subscription name '{name}' is not unique");
@@ -53,7 +57,7 @@ impl Session {
             ("pid", Value::Int(self.peer.pid.map_or(0, |pid| pid.0.into()))),
             ("query", spec),
         ]);
-        let registration =
+        let (registration, asserted) =
             root.subscribe(name.clone(), info, self.events.clone()).await?;
         let query = Arc::new(query);
         let output = root.query(&query, &self.caller).await?;
@@ -61,6 +65,11 @@ impl Session {
             return Err(CommandError::query_exec(reason));
         }
         answer.insert("clock".to_owned(), Value::text(output.clock.to_string()));
+        let states = asserted
+            .iter()
+            .filter(|state| policies.iter().any(|policy| policy.state == **state));
+        let states = states.map(|state| Value::text(state.to_string())).collect();
+        answer.insert("asserted-states".to_owned(), Value::Array(states));
         add_warning(&mut answer, output.warning.as_ref());
         let since = match &query.since {
             Some(ClockSpec::Clock(clock)) => Some(*clock),
@@ -72,9 +81,12 @@ impl Session {
             registration,
             query,
             position: output.position(),
+            held: HeldChanges::default(),
             unreadable: Vec::new(),
             has_lost_events: false,
             is_failing: false,
+            policies,
+            asserted,
             defer_vcs,
             directory_changes,
             is_paused: false,
@@ -131,7 +143,8 @@ impl Session {
     /// Returns a subscription's unsent changes for `flush-subscriptions`.
     ///
     /// `sync` must be from a sync the caller just ran. This returns changes even if the
-    /// subscription is paused or waiting.
+    /// subscription is paused or waiting, except that during an asserted state that drops
+    /// changes it returns only changes from before that state began.
     // </llm-prose>
     pub async fn flush(
         &mut self,
@@ -142,12 +155,18 @@ impl Session {
         let mut subscription =
             self.subscriptions.get_mut(name).ok_or_else(|| no_such_subscription(name))?;
         let limit = Some(limit);
-        let message =
-            subscription.changes(Doubts::Include, snapshot, limit, &self.caller).await;
-        let result = message.map(|message| match message {
-            Some(message) => FlushOutcome::Synced(message),
-            None => FlushOutcome::NothingToSend,
-        });
+        let result = if subscription.is_asserted(Policy::Drop) {
+            let earlier = subscription.held_changes(snapshot, limit, &self.caller).await;
+            earlier.map(|earlier| FlushOutcome::Dropped { earlier })
+        } else {
+            let message = subscription
+                .changes(Doubts::Include, snapshot, limit, &self.caller)
+                .await;
+            message.map(|message| match message {
+                Some(message) => FlushOutcome::Synced(message),
+                None => FlushOutcome::NothingToSend,
+            })
+        };
         drop(subscription);
         Ok(result.unwrap_or_else(|error| {
             FlushOutcome::Failed(self.end_subscription(name, &error))
@@ -215,6 +234,9 @@ impl Session {
                 let messages = subscription.handle_settled(&self.caller).await;
                 messages.map(|message| message.into_iter().collect())
             }
+            RootEvent::State(change) => {
+                subscription.handle_state_change(&change, &self.caller).await
+            }
             RootEvent::Failed { reason } => Err(CommandError::failed(reason)),
             RootEvent::Cancelled { reason } => {
                 drop(subscription);
@@ -233,12 +255,22 @@ pub(super) struct Subscription {
     registration: Registration,
     query: Arc<Query>,
     // <llm-prose>
-    /// Changes up to `position.since` have been sent.
+    /// Changes up to `position.since` have been sent or dropped, except those still
+    /// waiting in `held`.
     // </llm-prose>
     position: Position,
+    held: HeldChanges,
     unreadable: Vec<UnreadablePath>,
     has_lost_events: bool,
     is_failing: bool,
+    policies: Vec<StatePolicy>,
+    // <llm-prose>
+    /// Asserted states as seen by this subscription, updated only from announcements (so
+    /// it can lag behind the root). If we queried the root directly, it might already be
+    /// in a state whose announcement is still queued, and we could treat earlier changes
+    /// as made during it.
+    // </llm-prose>
+    asserted: BTreeSet<StateName>,
     defer_vcs: bool,
     directory_changes: bool,
     is_paused: bool,
@@ -246,6 +278,9 @@ pub(super) struct Subscription {
 
 impl Subscription {
     // <llm-prose>
+    /// If this fails, `self.held` has already been taken and lost, so the caller must end
+    /// the subscription.
+    ///
     /// `limit` is `None` for announcements and `Some` for flushes.
     // </llm-prose>
     async fn changes(
@@ -255,17 +290,55 @@ impl Subscription {
         limit: Option<TimeLimit>,
         caller: &Caller,
     ) -> Result<Option<Object>, CommandError> {
-        let since = self.position.since;
+        let oldest = self.sent_through();
+        let held = mem::take(&mut self.held);
         let unsent = self.root.unsent_changes(
             &self.query,
-            Unsent { since, doubts, forgotten: self.position.forgotten },
+            Unsent {
+                held,
+                since: Some(self.position.since),
+                doubts,
+                forgotten: self.position.forgotten,
+            },
             snapshot,
             limit,
             caller,
         );
         let output = unsent.await?;
         self.position = output.position();
-        let since = Clock { tick: since, ..output.clock };
+        let since = Clock { tick: oldest, ..output.clock };
+        Ok(self.message_for(output, Some(since)))
+    }
+
+    async fn held_changes(
+        &mut self,
+        snapshot: Snapshot,
+        limit: Option<TimeLimit>,
+        caller: &Caller,
+    ) -> Result<Option<Object>, CommandError> {
+        let Some(oldest) = self.held.oldest() else { return Ok(None) };
+        let held = mem::take(&mut self.held);
+        let unsent = self.root.unsent_changes(
+            &self.query,
+            Unsent {
+                held,
+                since: None,
+                doubts: Doubts::LeaveOut,
+                forgotten: self.position.forgotten,
+            },
+            snapshot,
+            limit,
+            caller,
+        );
+        let mut output = unsent.await?;
+        self.position.forgotten = output.forgotten;
+        let since = Clock { tick: oldest, ..output.clock };
+        // <llm-prose>
+        // This message contains only held changes, so we report `position.since` as its
+        // `clock`. Using the newer tick would make a client that later queries since this
+        // `clock` miss other changes after `position.since`.
+        // </llm-prose>
+        output.clock.tick = self.position.since;
         Ok(self.message_for(output, Some(since)))
     }
 
@@ -329,6 +402,11 @@ impl Subscription {
         ])
     }
 
+    // <llm-prose>
+    /// While a state that drops changes is asserted, we don't advance `position.since`.
+    /// The state may already have ended with its end announcement still in our queue, so
+    /// we can't yet tell which files changed after it ended.
+    // </llm-prose>
     async fn handle_settled(
         &mut self,
         caller: &Caller,
@@ -336,12 +414,86 @@ impl Subscription {
         let snapshot = self.root.announced_snapshot()?;
         if self.is_holding(&snapshot) {
             Ok(None)
+        } else if self.is_asserted(Policy::Drop) {
+            self.held_changes(snapshot, None, caller).await
         } else {
             self.changes(Doubts::LeaveOut, snapshot, None, caller).await
         }
     }
 
+    async fn handle_state_change(
+        &mut self,
+        change: &StateChange,
+        caller: &Caller,
+    ) -> Result<Vec<Object>, CommandError> {
+        let mut messages = Vec::new();
+        let drops = self
+            .policies
+            .contains(&StatePolicy { state: change.name.clone(), policy: Policy::Drop });
+        if drops {
+            let is_dropping = self.is_asserted(Policy::Drop);
+            if change.transition == Transition::Enter && !is_dropping {
+                messages.extend(self.start_dropping(change.tick, caller).await?);
+            } else {
+                // <llm-prose>
+                // Either another dropping state is already asserted or this one is
+                // ending, so changes up to `change.tick` happened during a dropping
+                // state.
+                // </llm-prose>
+                self.drop_through(change.tick);
+            }
+        }
+        match change.transition {
+            Transition::Enter => self.asserted.insert(change.name.clone()),
+            Transition::Leave => self.asserted.remove(&change.name),
+        };
+        let mut message = change.payload.clone();
+        let clock = Clock { era: self.root.era(), tick: self.sent_through() };
+        message.extend(response([
+            ("unilateral", Value::Bool(true)),
+            ("subscription", Value::text(self.name.to_string())),
+            ("clock", Value::text(clock.to_string())),
+        ]));
+        messages.push(message);
+        Ok(messages)
+    }
+
+    async fn start_dropping(
+        &mut self,
+        began: Tick,
+        caller: &Caller,
+    ) -> Result<Option<Object>, CommandError> {
+        let held = mem::take(&mut self.held);
+        let since = self.position.since;
+        let held = self.root.hold_changes(held, since, began, self.directory_changes);
+        self.held = held.await?;
+        self.drop_through(began);
+        let snapshot = self.root.announced_snapshot()?;
+        if self.is_holding(&snapshot) {
+            return Ok(None);
+        }
+        self.held_changes(snapshot, None, caller).await
+    }
+
+    fn drop_through(&mut self, tick: Tick) {
+        self.position.since = self.position.since.max(tick);
+    }
+
     // <llm-prose>
+    /// Every change up to this tick has been sent or dropped, so a client that
+    /// resubscribes with this clock as `since` misses nothing.
+    ///
+    /// State messages carry this clock instead of the state's own tick, because a client
+    /// that saved the state's tick would miss deferred changes.
+    // </llm-prose>
+    fn sent_through(&self) -> Tick {
+        let since = self.position.since;
+        self.held.oldest().map_or(since, |held| held.min(since))
+    }
+
+    // <llm-prose>
+    /// - Dropping states aren't checked here, because held changes can still be sent
+    ///   during them.
     /// - Waiting for `git checkout` and the like needs no timer, because the root
     ///   announces the lock file's removal like any other change.
     /// - When a sync fails halfway, the torn view can lack existing files (which we would
@@ -352,7 +504,16 @@ impl Subscription {
         if is_torn {
             self.root.announce_recovery();
         }
-        is_torn || self.is_paused || (self.defer_vcs && is_vcs_busy(view))
+        is_torn
+            || self.is_paused
+            || self.is_asserted(Policy::Defer)
+            || (self.defer_vcs && is_vcs_busy(view))
+    }
+
+    fn is_asserted(&self, policy: Policy) -> bool {
+        self.policies
+            .iter()
+            .any(|p| p.policy == policy && self.asserted.contains(&p.state))
     }
 }
 
@@ -366,8 +527,24 @@ impl IdOrdItem for Subscription {
     id_upcast!();
 }
 
+// <llm-prose>
+/// If both `Defer` and `Drop` states are asserted, changes are dropped.
+// </llm-prose>
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Policy {
+    Defer,
+    Drop,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatePolicy {
+    pub state: StateName,
+    pub policy: Policy,
+}
+
 pub struct NewSubscription {
     pub query: Query,
+    pub policies: Vec<StatePolicy>,
     pub defer_vcs: bool,
     // <llm-prose>
     /// Whether to send a message when the root or `relative_root` directory itself
@@ -384,6 +561,7 @@ pub struct NewSubscription {
 pub enum FlushOutcome {
     Synced(Object),
     NothingToSend,
+    Dropped { earlier: Option<Object> },
     Failed(Object),
 }
 

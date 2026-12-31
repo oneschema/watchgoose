@@ -19,7 +19,8 @@ pub(in crate::root) fn subscribe(root: &Arc<Root>) -> (Registration, EventReceiv
     let (events, received) = EventSender::new();
     let subscribed =
         block(root.subscribe(SubscriptionName::new("sub"), Value::Null, events));
-    (subscribed.expect("the root is watched"), received)
+    let (registration, _) = subscribed.expect("the root is watched");
+    (registration, received)
 }
 
 fn root_event(event: SessionEvent) -> RootEvent {
@@ -27,6 +28,10 @@ fn root_event(event: SessionEvent) -> RootEvent {
         panic!("a root only sends announcements: {event:?}");
     };
     announcement.event
+}
+
+pub(super) fn next_event(events: &mut EventReceiver) -> Option<RootEvent> {
+    events.try_receive().map(root_event)
 }
 
 pub(super) fn wait_for_event(events: &mut EventReceiver) -> RootEvent {

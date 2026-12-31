@@ -9,11 +9,12 @@ use crate::{
     error::CommandError,
     events::EventSender,
     logging::{Log, Threshold},
+    names::StateName,
     paths::LogTarget,
     peer::{Client, ClientId, Peer},
     query::DEFAULT_SYNC_TIMEOUT,
     registry::{IfNotWatched, Project, Registry, Resolved, RootInUse},
-    root::SyncError,
+    root::{AssertedState, SyncError, TimeLimit},
     server::{ClientList, StopRequest},
     value::{Object, Value, object},
 };
@@ -41,6 +42,7 @@ pub struct Session {
     pub duplicate_key: Option<String>,
     events: EventSender,
     subscriptions: IdOrdMap<Subscription>,
+    states: Vec<AssertedState>,
 }
 
 impl Session {
@@ -59,6 +61,7 @@ impl Session {
             duplicate_key: None,
             events,
             subscriptions: IdOrdMap::new(),
+            states: Vec::new(),
         }
     }
 
@@ -185,6 +188,57 @@ impl Session {
             }
         }
     }
+
+    pub async fn enter_state(
+        &mut self,
+        root: RootInUse,
+        args: StateArgs,
+    ) -> Result<(), CommandError> {
+        self.states.retain(|state| !state.is_over());
+        let StateArgs { name, metadata, sync_timeout } = args;
+        if self.states.iter().any(|state| state.is_in(&root) && *state.name() == name) {
+            return Err(CommandError::failed(format!(
+                "state {name} is already asserted"
+            )));
+        }
+        let limit = TimeLimit::since(self.caller.asked, sync_timeout);
+        self.states.push(root.enter_state(&name, metadata, limit).await?);
+        Ok(())
+    }
+
+    // <llm-prose>
+    /// Finds the root of one of this session's asserted states without touching the file
+    /// system. This works only if the client passes the same path as our answers.
+    // </llm-prose>
+    pub async fn root_of_state(
+        &self,
+        args: &[Value],
+        name: &StateName,
+    ) -> Option<RootInUse> {
+        let path = args.get(1)?.as_path()?;
+        let is_named = |s: &&AssertedState| s.root() == path && s.name() == name;
+        let state = self.states.iter().filter(|s| !s.is_over()).find(is_named)?;
+        let root = self.host.registry.find(&path).await.ok()??;
+        state.is_in(&root).then_some(root)
+    }
+
+    pub async fn leave_state(
+        &mut self,
+        root: RootInUse,
+        args: StateArgs,
+    ) -> Result<Option<SyncError>, CommandError> {
+        let StateArgs { name, metadata, sync_timeout } = args;
+        let index = self
+            .states
+            .iter()
+            .position(|state| state.is_in(&root) && *state.name() == name);
+        let index = index.ok_or_else(|| {
+            CommandError::failed(format!("state {name} is not asserted"))
+        })?;
+        let state = self.states.remove(index);
+        let limit = TimeLimit::since(self.caller.asked, sync_timeout);
+        Ok(root.leave_state(state, metadata, limit).await)
+    }
 }
 
 impl Drop for Session {
@@ -192,6 +246,18 @@ impl Drop for Session {
         match &self.host.mode {
             Mode::Daemon { log, .. } => log.forget(self.id),
             Mode::CommandLine => {}
+        }
+        // <llm-prose>
+        // We clear our subscriptions before draining `self.states`, so they don't hear
+        // those states end.
+        // </llm-prose>
+        self.subscriptions.clear();
+        for state in self.states.drain(..).filter(|state| !state.is_over()) {
+            info!(
+                "implicitly vacating state {} on {} due to client disconnect",
+                state.name(),
+                state.root().display()
+            );
         }
     }
 }
@@ -234,6 +300,13 @@ impl From<CommandError> for Reply {
         info!("send_error_response: {error}");
         response([("error", Value::Text(error.to_string()))]).into()
     }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct StateArgs {
+    pub name: StateName,
+    pub metadata: Option<Value>,
+    pub sync_timeout: Duration,
 }
 
 pub fn response<const N: usize>(entries: [(&str, Value); N]) -> Object {

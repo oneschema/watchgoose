@@ -15,7 +15,9 @@ const MAX_QUEUED_BYTES: usize = 64 * 1024 * 1024;
 // <llm-prose>
 /// Maximum byte charge for a single event.
 ///
-/// Capping one event at half the limit leaves room for other events.
+/// An asserted state's metadata can exceed `MAX_QUEUED_BYTES`, and a client reading its
+/// messages must still receive it. Capping one event at half the limit also leaves room
+/// for other events.
 // </llm-prose>
 const MAX_EVENT_BYTES: usize = MAX_QUEUED_BYTES / 2;
 
@@ -145,6 +147,9 @@ impl SubscriptionEvent {
             RootEvent::Cancelled { reason } | RootEvent::Failed { reason } => {
                 reason.len()
             }
+            RootEvent::State(change) => {
+                change.payload.values().map(Value::memory_size).sum()
+            }
         }
     }
 }
@@ -152,11 +157,36 @@ impl SubscriptionEvent {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use crate::value::object;
+    use crate::{
+        names::StateName,
+        states::{StateChange, Transition},
+        value::object,
+    };
+    use watchy::view::Tick;
 
     fn line(len: usize) -> SessionEvent {
         let text = Value::Text("x".repeat(len));
         SessionEvent::Log(object([("log", text)]))
+    }
+
+    #[test]
+    fn the_metadata_of_a_state_counts_towards_the_limit() {
+        let (sender, _receiver) = EventSender::new();
+        let metadata = Value::Text("x".repeat(MAX_EVENT_BYTES));
+        let change = Arc::new(StateChange {
+            transition: Transition::Enter,
+            name: StateName::new("busy").expect("the name is short"),
+            tick: Tick(1),
+            payload: object([("metadata", metadata)]),
+        });
+        let send = || {
+            sender.send(SessionEvent::Subscription(SubscriptionEvent {
+                name: SubscriptionName::new("sub"),
+                id: SubscriberId::unique(),
+                event: RootEvent::State(change.clone()),
+            }))
+        };
+        assert_eq!([send(), send(), send()], [Ok(()), Ok(()), Err(SessionClosing)]);
     }
 
     #[test]

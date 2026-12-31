@@ -3,6 +3,7 @@
 use crate::{
     events::{EventSender, SessionEvent, SubscriptionEvent},
     names::SubscriptionName,
+    states::StateChange,
     value::Value,
 };
 use std::sync::{
@@ -55,6 +56,19 @@ impl Subscriber {
         }
     }
 
+    pub(super) fn announce_state(&mut self, change: Arc<StateChange>) {
+        self.send(RootEvent::State(change));
+        // <llm-prose>
+        // We allocate a fresh flag so a queued `Settled` doesn't stop `announce_settled`
+        // from queueing another one behind this change.
+        //
+        // For example, when an asserted state that defers changes ends, the session sends
+        // no files for a `Settled` queued ahead of it. Only a new `Settled` behind it
+        // makes the session send them.
+        // </llm-prose>
+        self.has_unread_settle = Arc::default();
+    }
+
     pub(super) fn announce_cancelled(&self, reason: &str) {
         self.send(RootEvent::Cancelled { reason: reason.to_owned() });
     }
@@ -68,9 +82,11 @@ impl Subscriber {
 pub enum RootEvent {
     // <llm-prose>
     /// Tells the session to check whether the subscription has anything new to send. The
-    /// root also sends this without file changes.
+    /// root also sends this without file changes, for example when an asserted state
+    /// ends.
     // </llm-prose>
     Settled(Settled),
+    State(Arc<StateChange>),
     Cancelled {
         reason: String,
     },

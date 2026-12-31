@@ -51,7 +51,7 @@ impl<'a> Search<'a> {
     pub fn run(
         query: &'a Query,
         view: Arc<View>,
-        baseline: Baseline,
+        baseline: Baseline<'_>,
         horizon: Horizon,
         context: &'a RenderContext<'a>,
         caller: &'a Caller,
@@ -59,7 +59,7 @@ impl<'a> Search<'a> {
         let known_through = match baseline {
             Baseline::Fresh => None,
             Baseline::Since(tick) => Some(tick),
-            Baseline::Unsent { since, .. } => Some(since),
+            Baseline::Unsent { since, .. } => Some(since.unwrap_or(horizon.now)),
         };
         // <llm-prose>
         // Without the `exists` field, a client couldn't tell files that stopped matching
@@ -105,12 +105,25 @@ impl<'a> Search<'a> {
         Ok(rows.into_matches(changed_files))
     }
 
-    fn look(&mut self, view: &View, baseline: Baseline) -> Result<(), CommandError> {
+    fn look(&mut self, view: &View, baseline: Baseline<'_>) -> Result<(), CommandError> {
         let query = self.query;
         match baseline {
-            Baseline::Since(tick) | Baseline::Unsent { since: tick, .. } => {
+            Baseline::Since(tick) => {
                 for (path, file) in view.changed_after_tick(tick, self.doubts) {
                     self.visit((&path).into(), file, Reason::Changed(tick))?;
+                }
+            }
+            Baseline::Unsent { held, since, doubts: _ } => {
+                let since = since.unwrap_or(self.horizon.now);
+                for (path, file) in view.changed_after_tick(since, self.doubts) {
+                    if !held.contains(&path) {
+                        self.visit((&path).into(), file, Reason::Changed(since))?;
+                    }
+                }
+                for (path, since) in held.iter() {
+                    if let Some(file) = view.file(path) {
+                        self.visit(path.into(), file, Reason::Changed(since))?;
+                    }
                 }
             }
             Baseline::Fresh if query.has_generator() => {}
@@ -192,11 +205,14 @@ impl<'a> Search<'a> {
         // file in the client's list forever:
         //
         // - If the path was absent then, it couldn't have matched, though
-        //   `Query::starts_from_a_time` leaves us unsure.
+        //   `Query::drops_changes` or `Query::starts_from_a_time` leaves us unsure.
         // - Otherwise it may have matched unless its path or file kind rules that out.
         // </llm-prose>
         let past = match reason {
             Reason::Chosen => None,
+            Reason::Changed(_) if query.drops_changes => {
+                self.reports_lost.then_some(Past::Unknown { kind: None })
+            }
             Reason::Changed(since) => self.reports_lost.then(|| match file.at(since) {
                 Past::Absent if query.starts_from_a_time() => {
                     Past::Unknown { kind: None }

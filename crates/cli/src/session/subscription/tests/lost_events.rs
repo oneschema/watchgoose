@@ -14,7 +14,7 @@ fn warns_since(message: &Object, clock: Clock) -> bool {
 fn a_subscription_without_changes_hears_that_events_were_lost() {
     let mut test = TestSession::new();
     let expression = Value::Array(["suffix", "txt"].map(Value::text).to_vec());
-    test.subscribe(expression).expect("the subscription is valid");
+    test.subscribe(expression, &[], &[]).expect("the subscription is valid");
     let before = write_unnoticed(&test.test_root.root);
     for has_warning in [true, false] {
         for is_news in [true, false] {
@@ -41,7 +41,7 @@ fn a_client_that_was_warned_hears_when_the_root_can_be_read_again() {
         let mut test = TestSession::new();
         test.write("a");
         if !is_warned_at_once {
-            test.subscribe_to_files();
+            test.subscribe_to_files(&[], &[]);
             test.write("b");
         }
         let closed = ClosedAbove::new(&test.root);
@@ -52,7 +52,7 @@ fn a_client_that_was_warned_hears_when_the_root_can_be_read_again() {
                 ("expression", type_f),
                 ("fields", Value::Array(vec![Value::text("name")])),
             ]);
-            test.subscribe_with(&spec, false, false).expect("it is valid")
+            test.subscribe_with(&spec, false, false, &[], &[]).expect("it is valid")
         } else {
             block(test.root.tell_subscribers());
             test.handle_events()
@@ -75,7 +75,8 @@ fn a_client_that_was_warned_hears_when_the_root_can_be_read_again() {
 #[test]
 fn answers_say_since_when_changes_can_be_missing() {
     let mut test = TestSession::new();
-    test.subscribe_to_files();
+    test.subscribe_to_files(&[], &["busy"]);
+    test.enter("busy");
     let root = Value::path(test.root.path());
     for _ in 0..2 {
         let before = write_unnoticed(&test.test_root.root);

@@ -9,6 +9,7 @@ use crate::{
     expr::{Expr, Horizon},
     fields::{FieldList, LEGACY_FIELDS},
     filename::{ClientPath, FileName},
+    held::HeldChanges,
     names::RequestId,
     value::{Object, Value},
 };
@@ -36,6 +37,11 @@ pub struct Query {
     names: Option<NameGenerator>,
     relative_root: RelPath,
     omit_changed_files: bool,
+    // <llm-prose>
+    /// When a subscription drops changes, its client can still list a file that was
+    /// already gone at the client's clock.
+    // </llm-prose>
+    pub drops_changes: bool,
 }
 
 impl Query {
@@ -83,6 +89,7 @@ impl Query {
             names,
             relative_root: parse_relative_root(spec)?,
             omit_changed_files: flag(spec, "omit_changed_files", false)?,
+            drops_changes: false,
         })
     }
 
@@ -139,6 +146,9 @@ impl Query {
     /// A subscription needs a complete list if watchy has forgotten a deletion
     /// newer than `oldest`, or if a clock in the expression became too old to use since
     /// the last search (when watchy had forgotten deletions up to `forgotten`).
+    ///
+    /// The second check can't use `oldest` because a subscription that drops changes
+    /// advances `oldest` without searching.
     // </llm-prose>
     pub fn needs_complete_list(
         &self,
@@ -192,7 +202,8 @@ impl Query {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Position {
     // <llm-prose>
-    /// Changes up to this tick have been passed on.
+    /// Changes up to this tick have been passed on or intentionally dropped, except any
+    /// that a subscription still holds in `HeldChanges`.
     // </llm-prose>
     pub since: Tick,
     // <llm-prose>
@@ -238,17 +249,20 @@ impl Freshness {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Baseline {
+pub enum Baseline<'a> {
     Fresh,
     Since(Tick),
-    Unsent { since: Tick, doubts: Doubts },
+    Unsent { held: &'a HeldChanges, since: Option<Tick>, doubts: Doubts },
 }
 
-impl Baseline {
+impl Baseline<'_> {
     pub fn oldest(&self) -> Option<Tick> {
         match self {
             Self::Fresh => None,
-            Self::Since(tick) | Self::Unsent { since: tick, .. } => Some(*tick),
+            Self::Since(tick) => Some(*tick),
+            Self::Unsent { held, since, .. } => {
+                held.oldest().into_iter().chain(*since).min()
+            }
         }
     }
 

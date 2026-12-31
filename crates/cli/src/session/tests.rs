@@ -209,7 +209,7 @@ fn every_kind_of_answer_leaves_out_what_the_client_cant_read(tc: TestCase) {
     let mut test = TestSession::new();
     test.session.caller.accepted = accepted;
     let fields = ["name", "exists", "symlink_target"];
-    test.subscribe_to_fields(&fields, Value::Array(vec![Value::text("true")]))
+    test.subscribe_to_fields(&fields, Value::Array(vec![Value::text("true")]), &[], &[])
         .expect("the subscription is valid");
     let clock = Value::text(test.root.latest_clock().to_string());
     let path_of = |name: &OddString| test.root.path().join(OsStr::from_bytes(&name.0));
@@ -299,7 +299,7 @@ fn every_kind_of_answer_leaves_out_what_the_client_cant_read(tc: TestCase) {
 #[test]
 fn a_subscription_follows_the_encoding_of_its_client() {
     let mut test = TestSession::new();
-    test.subscribe_to_files();
+    test.subscribe_to_files(&[], &[]);
     let path = test.root.path().join(OsStr::from_bytes(b"\xff"));
     let warning = LeftOut { files: 1, ..LeftOut::default() }.warning();
     for (accepted, files, warning) in [

@@ -4,6 +4,7 @@ mod debug;
 mod log;
 mod queries;
 pub mod server;
+mod states;
 mod subscriptions;
 pub mod watches;
 
@@ -151,6 +152,7 @@ const COMMANDS: &[&[Command]] = &[
     watches::COMMANDS,
     queries::COMMANDS,
     subscriptions::COMMANDS,
+    states::COMMANDS,
     log::COMMANDS,
     server::COMMANDS,
     debug::COMMANDS,

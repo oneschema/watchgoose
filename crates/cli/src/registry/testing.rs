@@ -22,7 +22,10 @@ use std::{env, fs, process::Command, sync::LazyLock, thread, time::Duration};
 use std::{fs::Permissions, os::unix::fs::PermissionsExt};
 use tempfile::TempDir;
 #[cfg(target_os = "linux")]
-use tokio::runtime::{Builder, Runtime};
+use tokio::{
+    runtime::{Builder, Runtime},
+    sync::OwnedSemaphorePermit,
+};
 #[cfg(target_os = "linux")]
 use watchy::RelPath;
 use watchy::SyncMode;
@@ -110,6 +113,15 @@ pub(crate) fn start_registry(
     let socket = PathBuf::from("/unused");
     let environment = Arc::new(Environment::new(config, socket, limits));
     Registry::start(environment, &runtime)
+}
+
+impl Registry {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn hold_lookups(&self) -> OwnedSemaphorePermit {
+        let all = u32::try_from(self.environment.limits.lookups).expect("it is small");
+        let all = self.lookups.clone().try_acquire_many_owned(all);
+        all.expect("nobody looks up a path")
+    }
 }
 
 pub(crate) fn registry_with_config(config: UserConfig) -> Registry {

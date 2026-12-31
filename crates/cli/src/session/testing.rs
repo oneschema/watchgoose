@@ -7,9 +7,10 @@ use crate::{
     query::Query,
     registry::testing::{TestRoot, block, runtime},
     root::{RequestedSync, Root, TimeLimit},
+    states::{Departure, StateId},
 };
 use std::{collections::BTreeSet, fs, iter, path::PathBuf};
-use subscription::{FlushOutcome, NewSubscription};
+use subscription::{FlushOutcome, NewSubscription, Policy, StatePolicy};
 use watchy_sys::CaseSensitivity;
 
 pub(super) struct TestSession {
@@ -31,21 +32,29 @@ impl TestSession {
         Self { session, events, root, test_root }
     }
 
+    pub(super) fn other_session(&self) -> Session {
+        session(&self.test_root, EventSender::new().0)
+    }
+
     pub(super) fn subscribe(
         &mut self,
         expression: Value,
+        defer: &[&str],
+        drop: &[&str],
     ) -> Result<Vec<Object>, CommandError> {
-        self.subscribe_to_fields(&["name"], expression)
+        self.subscribe_to_fields(&["name"], expression, defer, drop)
     }
 
     pub(super) fn subscribe_to_fields(
         &mut self,
         fields: &[&str],
         expression: Value,
+        defer: &[&str],
+        drop: &[&str],
     ) -> Result<Vec<Object>, CommandError> {
         let fields = fields.iter().map(|field| Value::text(*field)).collect();
         let spec = object([("fields", Value::Array(fields)), ("expression", expression)]);
-        self.subscribe_with(&spec, false, false)
+        self.subscribe_with(&spec, false, false, defer, drop)
     }
 
     pub(super) fn subscribe_below(
@@ -58,7 +67,7 @@ impl TestSession {
             ("expression", Value::Array(suffix)),
             ("relative_root", Value::text(relative_root)),
         ]);
-        self.subscribe_with(&spec, false, directory_changes)
+        self.subscribe_with(&spec, false, directory_changes, &[], &["checkout"])
             .expect("the subscription is valid");
     }
 
@@ -67,9 +76,19 @@ impl TestSession {
         spec: &Object,
         defer_vcs: bool,
         directory_changes: bool,
+        defer: &[&str],
+        drop: &[&str],
     ) -> Result<Vec<Object>, CommandError> {
+        let policy = |policy| {
+            move |state: &&str| StatePolicy {
+                state: StateName::new(state).expect("the name is short"),
+                policy,
+            }
+        };
+        let policies = defer.iter().map(policy(Policy::Defer));
         let new = NewSubscription {
             query: Query::parse(spec, CaseSensitivity::Sensitive)?,
+            policies: policies.chain(drop.iter().map(policy(Policy::Drop))).collect(),
             defer_vcs,
             directory_changes,
             spec: Value::Null,
@@ -77,9 +96,9 @@ impl TestSession {
         block(self.session.subscribe(&self.root, sub(), new))
     }
 
-    pub(super) fn subscribe_to_files(&mut self) {
+    pub(super) fn subscribe_to_files(&mut self, defer: &[&str], drop: &[&str]) {
         let files = Value::Array(vec![Value::text("type"), Value::text("f")]);
-        self.subscribe(files).expect("the subscription is valid");
+        self.subscribe(files, defer, drop).expect("the subscription is valid");
     }
 
     pub(super) fn write(&self, name: &str) {
@@ -94,6 +113,20 @@ impl TestSession {
 
     pub(super) fn forget_deleted(&self) {
         block(self.root.forget_deleted(Duration::ZERO)).expect("the root is watched");
+    }
+
+    pub(super) fn enter(&self, state: &str) -> StateId {
+        let name = StateName::new(state).expect("the name is short");
+        block(self.root.inspect(move |actor| {
+            let id = actor.begin_state(&name).expect("the state isn't asserted");
+            actor.finish_begin_state(id, None, || {});
+            id
+        }))
+    }
+
+    pub(super) fn leave(&self, id: StateId) {
+        let departure = Departure::Left { metadata: None };
+        block(self.root.inspect(move |actor| actor.leave_state(id, departure)));
     }
 
     pub(super) fn handle_events(&mut self) -> Vec<Object> {
@@ -134,6 +167,7 @@ impl TestSession {
             FlushOutcome::Synced(message) | FlushOutcome::Failed(message) => {
                 messages.push(message);
             }
+            FlushOutcome::Dropped { earlier } => messages.extend(earlier),
             FlushOutcome::NothingToSend => {}
         }
         messages

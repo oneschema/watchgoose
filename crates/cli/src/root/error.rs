@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{Root, time_limit::TimeLimit};
-use crate::system::is_permanent;
+use crate::{error::CommandError, names::StateName, system::is_permanent};
 use std::{path::PathBuf, time::Duration};
 use thiserror::Error;
 use watchy::{Errno, ErrnoKind, Error as LibraryError};
@@ -47,6 +47,12 @@ pub enum SyncError {
 impl SyncError {
     pub(super) fn unreadable(root: &Root, error: Errno) -> Self {
         Self::RootUnreadable { path: root.path().to_owned(), error }
+    }
+
+    pub(super) fn for_state(&self, name: &StateName) -> CommandError {
+        CommandError::failed(format!(
+            "state {name} isn't asserted, because the synchronization failed: {self}"
+        ))
     }
 
     // <llm-prose>

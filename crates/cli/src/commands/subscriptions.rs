@@ -2,7 +2,7 @@
 
 use super::{
     Command, PathArgument, check_count, parse_freshness, queries::query_object, run,
-    sync_failed,
+    states::parse_state_name, sync_failed,
 };
 use crate::{
     clock::ClockSpec,
@@ -13,7 +13,7 @@ use crate::{
     root::Root,
     session::{
         Reply, Session, response,
-        subscription::{FlushOutcome, NewSubscription},
+        subscription::{FlushOutcome, NewSubscription, Policy, StatePolicy},
     },
     value::{Object, Value, object},
 };
@@ -44,6 +44,16 @@ async fn subscribe(session: &mut Session, args: &[Value]) -> Result<Reply, Comma
             "subscribe does not support a unix timestamp since; use a clock",
         ));
     }
+    let mut policies = Vec::new();
+    for (key, policy) in [("defer", Policy::Defer), ("drop", Policy::Drop)] {
+        let Some(states) = spec.get(key) else { continue };
+        let states = states.as_str_list().ok_or_else(|| {
+            CommandError::failed(format!("{key} field must be an array of strings"))
+        })?;
+        for state in states {
+            policies.push(StatePolicy { state: parse_state_name(state)?, policy });
+        }
+    }
     let flag = |name: &str, default| match spec.get(name) {
         None => Ok(default),
         Some(value) => value
@@ -52,6 +62,7 @@ async fn subscribe(session: &mut Session, args: &[Value]) -> Result<Reply, Comma
     };
     let new = NewSubscription {
         query,
+        policies,
         defer_vcs: flag("defer_vcs", true)?,
         directory_changes: flag("watchy_directory_changes", false)?,
         spec: args[3].clone(),
@@ -112,6 +123,7 @@ async fn flush_subscriptions(
     let mut messages = Vec::new();
     let mut synced = Vec::new();
     let mut no_sync_needed = Vec::new();
+    let mut dropped = Vec::new();
     for (name, outcome) in outcomes {
         let cancelled = ended.as_ref().and_then(|reason| session.cancel(&name, reason));
         let list = match cancelled.map_or(outcome, FlushOutcome::Failed) {
@@ -120,6 +132,10 @@ async fn flush_subscriptions(
                 &mut synced
             }
             FlushOutcome::NothingToSend => &mut no_sync_needed,
+            FlushOutcome::Dropped { earlier } => {
+                messages.extend(earlier);
+                &mut dropped
+            }
             // <llm-prose>
             // Returning an error would drop the other subscriptions' messages, whose
             // changes already count as sent.
@@ -134,6 +150,7 @@ async fn flush_subscriptions(
     answer.extend(object([
         ("synced", Value::Array(synced)),
         ("no_sync_needed", Value::Array(no_sync_needed)),
+        ("dropped", Value::Array(dropped)),
     ]));
     // <llm-prose>
     // The answer goes last so that by the time a client reads it, it has received every

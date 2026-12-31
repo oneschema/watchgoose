@@ -6,6 +6,7 @@ use crate::{
     clock::{Clock, ClockSpec},
     error::CommandError,
     expr::Horizon,
+    held::HeldChanges,
     query::{Baseline, Freshness, Query},
     rows::{Matches, RenderContext},
     runtime::{blocking, blocking_in_time},
@@ -151,7 +152,7 @@ impl Evaluation {
         &self,
         snapshot: Snapshot,
         horizon: Horizon,
-        baseline: Baseline,
+        baseline: Baseline<'_>,
         is_fresh_instance: bool,
     ) -> Result<Evaluated, CommandError> {
         let Self { root, query, scope: _, caller } = self;
@@ -218,7 +219,8 @@ fn has_directory_changed(
 
 #[derive(Debug)]
 pub struct Unsent {
-    pub since: Tick,
+    pub held: HeldChanges,
+    pub since: Option<Tick>,
     pub doubts: Doubts,
     pub forgotten: Tick,
 }
@@ -240,7 +242,7 @@ impl Scope {
         query: &Query,
         view: &View,
         horizon: &Horizon,
-    ) -> Result<Baseline, CommandError> {
+    ) -> Result<Baseline<'_>, CommandError> {
         match self {
             Self::Requested { cursor } => {
                 let baseline = match &query.since {
@@ -270,10 +272,10 @@ impl Scope {
                 Ok(if has_lost_a_clock { Baseline::Fresh } else { baseline })
             }
             Self::Unsent(unsent) => {
-                let Unsent { since, doubts, forgotten } = **unsent;
-                let unsent = Baseline::Unsent { since, doubts };
+                let Unsent { held, since, doubts, forgotten } = &**unsent;
+                let unsent = Baseline::Unsent { held, since: *since, doubts: *doubts };
                 let is_incomplete =
-                    query.needs_complete_list(unsent.oldest(), forgotten, horizon);
+                    query.needs_complete_list(unsent.oldest(), *forgotten, horizon);
                 Ok(if is_incomplete { Baseline::Fresh } else { unsent })
             }
         }

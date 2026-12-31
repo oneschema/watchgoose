@@ -210,6 +210,19 @@ fn a_client_that_doesnt_read_is_disconnected() {
 }
 
 #[test]
+fn a_state_doesnt_keep_an_ended_watch_in_memory() {
+    let (daemon, mut client, root) = start_watching();
+    let answer = client.send(&json!(["state-enter", root, "busy"]));
+    assert_eq!(answer["state-enter"], json!("busy"), "{answer}");
+    let mut log = daemon.connect();
+    let answer = log.send(&json!(["log-level", "debug"]));
+    assert_eq!(answer["log_level"], json!("debug"), "{answer}");
+    let answer = client.send(&json!(["watch-del", root]));
+    assert_eq!(answer["watch-del"], json!(true), "{answer}");
+    wait_for_log(&mut log, &format!("root: final ref on {}", root.display()));
+}
+
+#[test]
 fn a_change_during_a_slow_subscription_query_is_announced() {
     let daemon = Daemon::start();
     let mut client = daemon.connect();
@@ -278,6 +291,47 @@ fn a_subscription_waits_for_a_source_control_command() {
     let message = patient.receive();
     let expected = existence(&[(".git/index.lock", false), ("file", true)]);
     assert_eq!(reported_existence(&message), expected, "{message}");
+}
+
+#[test]
+fn a_new_subscription_hears_once_about_each_state_it_names() {
+    let (daemon, mut client, root) = start_watching();
+    let mut other = daemon.connect();
+    for state in ["busy", "unnamed"] {
+        let answer = other.send(&json!(["state-enter", root, state]));
+        assert_eq!(answer["state-enter"], json!(state), "{answer}");
+    }
+    let query = json!({"defer": ["busy", "busy", "idle"], "drop": ["busy"]});
+    let answer = client.send(&json!(["subscribe", root, "s", query]));
+    assert_eq!(answer["asserted-states"], json!(["busy"]), "{answer}");
+}
+
+#[test]
+fn a_client_can_be_in_states_with_the_same_name_on_several_roots() {
+    let (_daemon, mut client, first) = start_watching();
+    let second = watched_root(&mut client);
+    for command in ["state-enter", "state-leave"] {
+        for root in [&first, &second] {
+            let answer = client.send(&json!([command, root, "busy"]));
+            assert_eq!(answer[command], json!("busy"), "{answer}");
+        }
+    }
+}
+
+#[test]
+fn a_state_ends_when_its_client_disconnects() {
+    let (daemon, mut client, root) = start_watching();
+    client.subscribe(&root, "s", &json!({"fields": ["name"], "defer": ["busy"]}));
+    let mut other = daemon.connect();
+    let answer = other.send(&json!(["state-enter", root, "busy"]));
+    assert_eq!(answer["state-enter"], json!("busy"), "{answer}");
+    assert_eq!(client.receive()["state-enter"], json!("busy"));
+    fs::write(root.join("file"), "").expect("file written");
+    drop(other);
+    let message = client.receive();
+    assert_eq!(message["state-leave"], json!("busy"), "{message}");
+    assert_eq!(message["abandoned"], json!(true), "{message}");
+    client.wait_for_file("file");
 }
 
 #[test]
@@ -388,4 +442,21 @@ fn a_subscription_cant_start_from_a_timestamp() {
     let answer = client.send(&json!(["subscribe", root, "s", {"since": 1}]));
     let error = answer["error"].as_str().expect("the subscription is refused");
     assert!(error.contains("does not support a unix timestamp"), "{error}");
+}
+
+// <llm-prose>
+// This request fits under the 32 MiB limit, but takes more than 64 MiB once decoded.
+// </llm-prose>
+#[test]
+fn a_client_that_reads_gets_a_state_with_much_metadata() {
+    let (daemon, mut subscriber, root) = start_watching();
+    subscriber.subscribe(&root, "s", &json!({"fields": ["name"]}));
+    let metadata: serde_json::Map<String, Value> =
+        (0..900_000).map(|number| (format!("{number:0>20}"), json!(0))).collect();
+    let mut client = daemon.connect();
+    let request = json!(["state-enter", root, {"name": "big", "metadata": metadata}]);
+    assert!(request.to_string().len() < 32 << 20, "the request is allowed");
+    let answer = client.send(&request);
+    assert_eq!(answer["state-enter"], json!("big"), "{answer}");
+    subscriber.receive_until(|message| message.get("state-enter").is_some());
 }

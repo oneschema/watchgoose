@@ -7,12 +7,13 @@
 // </llm-prose>
 
 mod hashes;
+mod states;
 
 use super::{
-    Root, Snapshot, SyncError, WatchEnd,
+    Root, Snapshot, SyncError, TimeLimit, WatchEnd,
     barrier::{BarrierFailures, Losses, describe_loss},
     cursors::Cursors,
-    guards::Registration,
+    guards::{AssertedState, Registration},
     journal::{JournalLog, JournalNews, describe_unusable},
     queries::Queries,
     subscriber::{Subscriber, SubscriberId},
@@ -20,14 +21,17 @@ use super::{
 #[cfg(test)]
 use crate::inspect::Inspect;
 use crate::{
-    names::CursorName,
+    error::CommandError,
+    names::{CursorName, StateName},
     registry::{IdleAnswer, Subscribers},
     runtime::sleep_until_time,
+    states::{Departure, StateId, States},
     value::Value,
 };
 use hashes::HashWarmer;
+use states::StateSync;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt, mem,
     path::PathBuf,
     sync::Arc,
@@ -81,12 +85,30 @@ pub(super) enum Message {
     Subscribe {
         subscriber: Subscriber,
         registration: Registration,
-        reply: Reply<Registration>,
+        reply: Reply<(Registration, BTreeSet<StateName>)>,
     },
     Unsubscribe {
         id: SubscriberId,
     },
     Subscribers {
+        reply: Reply<Vec<Value>>,
+    },
+    EnterState {
+        name: StateName,
+        metadata: Option<Value>,
+        limit: TimeLimit,
+        reply: Reply<Result<AssertedState, CommandError>>,
+    },
+    LeaveState {
+        id: StateId,
+        metadata: Option<Value>,
+        limit: TimeLimit,
+        reply: Reply<Option<SyncError>>,
+    },
+    AbandonState {
+        id: StateId,
+    },
+    States {
         reply: Reply<Vec<Value>>,
     },
     DescribeQueries {
@@ -124,6 +146,7 @@ pub struct RootActor {
     pub(super) root: Arc<Root>,
     inbox: Inbox<Message>,
     status: watch::Sender<RootStatus>,
+    states: States,
     cursors: Cursors,
     queries: Queries,
     subscribers: BTreeMap<SubscriberId, Subscriber>,
@@ -177,6 +200,7 @@ impl RootActor {
             root,
             inbox,
             status,
+            states: States::default(),
             cursors: Cursors::default(),
             queries,
             subscribers: BTreeMap::new(),
@@ -264,7 +288,7 @@ impl RootActor {
                 // If the caller has left, `reply.send` drops `registration`, which
                 // removes the subscriber.
                 // </llm-prose>
-                let _ = reply.send(registration);
+                let _ = reply.send((registration, self.states.announced()));
             }
             Message::Unsubscribe { id } => {
                 if self.subscribers.remove(&id).is_some() {
@@ -274,6 +298,29 @@ impl RootActor {
             Message::Subscribers { reply } => {
                 let infos = self.subscribers.values().map(|s| s.info.clone());
                 let _ = reply.send(infos.collect());
+            }
+            Message::EnterState { name, metadata, limit, reply } => {
+                match self.states.begin(&name) {
+                    Ok(id) => self.sync_for_state(limit, move |result| {
+                        Finished::EnterSynced { id, name, metadata, result, reply }
+                    }),
+                    Err(error) => {
+                        let _ = reply.send(Err(error));
+                    }
+                }
+            }
+            Message::LeaveState { id, metadata, limit, reply } => {
+                self.states.begin_leaving(id);
+                self.sync_for_state(limit, move |result| Finished::LeaveSynced {
+                    id,
+                    metadata,
+                    result,
+                    reply,
+                });
+            }
+            Message::AbandonState { id } => self.leave_state(id, Departure::Abandoned),
+            Message::States { reply } => {
+                let _ = reply.send(self.states.to_values());
             }
             Message::DescribeQueries { reply } => {
                 let not_recorded = self.root.started_queries.not_recorded();
@@ -309,6 +356,36 @@ impl RootActor {
                 Ok(News::Moved(end)) => self.request_end(end),
                 Err(error) => self.handle_failure(Instant::now(), &error),
             },
+            Finished::EnterSynced { id, name, metadata, result, reply } => {
+                match self.note_state_sync(result) {
+                    StateSync::Worked => {
+                        let asserted = AssertedState::new(name, id, &self.root);
+                        // <llm-prose>
+                        // If the client has left, `reply.send` drops `asserted`, which
+                        // ends the state.
+                        // </llm-prose>
+                        let answer = || drop(reply.send(Ok(asserted)));
+                        self.finish_begin_state(id, metadata, answer);
+                    }
+                    StateSync::Failed(error) => {
+                        self.abandon_begin_state(id);
+                        let _ = reply.send(Err(error.for_state(&name)));
+                    }
+                    StateSync::EndsWatch => {}
+                }
+            }
+            Finished::LeaveSynced { id, metadata, result, reply } => {
+                let error = match self.note_state_sync(result) {
+                    StateSync::Worked => None,
+                    StateSync::Failed(error) => {
+                        warn!("state-leave sync failed: {error}");
+                        Some(error)
+                    }
+                    StateSync::EndsWatch => return,
+                };
+                self.leave_state(id, Departure::Left { metadata });
+                let _ = reply.send(error);
+            }
             Finished::Forgotten { result, reply } => {
                 let result = result.and_then(|()| self.note_forgotten());
                 // <llm-prose>
@@ -691,6 +768,19 @@ impl News {
 enum Finished {
     Synced(Result<Snapshot, SyncError>),
     Waited(Result<News, SyncError>),
+    EnterSynced {
+        id: StateId,
+        name: StateName,
+        metadata: Option<Value>,
+        result: Result<Snapshot, SyncError>,
+        reply: Reply<Result<AssertedState, CommandError>>,
+    },
+    LeaveSynced {
+        id: StateId,
+        metadata: Option<Value>,
+        result: Result<Snapshot, SyncError>,
+        reply: Reply<Option<SyncError>>,
+    },
     Forgotten {
         result: Result<(), SyncError>,
         reply: Option<Reply<Result<(), SyncError>>>,

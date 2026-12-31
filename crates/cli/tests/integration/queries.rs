@@ -500,17 +500,24 @@ fn settling_takes_the_requested_time() {
 #[test]
 fn names_that_the_daemon_remembers_have_a_limit() {
     let (_daemon, mut client, root) = start_watching();
-    let mut name_with_len = |len: usize| {
+    let mut name_with_len = |kind: &str, len: usize| {
         let name = format!("n:{}", "x".repeat(len - 2));
-        client.send(&json!(["query", root, {"since": name}]))
+        client.send(&match kind {
+            "cursor" => json!(["query", root, {"since": name}]),
+            "state" => json!(["state-enter", root, name]),
+            other => panic!("{other} is one of the kinds above"),
+        })
     };
-    let answer = name_with_len(4096);
-    assert_eq!(answer.get("error"), None, "{answer}");
-    let answer = name_with_len(4097);
-    let error = answer["error"].as_str().expect("the name is too long");
-    let expected =
-        "the name of a cursor can have at most 4096 bytes, but this one has 4097";
-    assert!(error.ends_with(expected), "{error}");
+    for kind in ["cursor", "state"] {
+        let answer = name_with_len(kind, 4096);
+        assert_eq!(answer.get("error"), None, "{answer}");
+        let answer = name_with_len(kind, 4097);
+        let error = answer["error"].as_str().expect("the name is too long");
+        let expected = format!(
+            "the name of a {kind} can have at most 4096 bytes, but this one has 4097"
+        );
+        assert!(error.ends_with(&expected), "{error}");
+    }
 }
 
 #[test]

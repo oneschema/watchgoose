@@ -8,11 +8,11 @@ impl TestSession {
     /// The window to give `a.c` a doubt is short, so we loop until `a.c` has an unsent
     /// doubt.
     // </llm-prose>
-    fn with_doubt() -> Self {
+    fn with_doubt(defer: &[&str], drop: &[&str]) -> Self {
         let mut test = Self::new();
         test.test_root.create_linked("a.c");
         let suffix = Value::Array(["suffix", "c"].map(Value::text).to_vec());
-        test.subscribe(suffix).expect("the subscription is valid");
+        test.subscribe(suffix, defer, drop).expect("the subscription is valid");
         loop {
             test.write_and_announce("a.c");
             assert_files(&test.handle_events(), &["a.c"]);
@@ -28,13 +28,13 @@ impl TestSession {
 
 #[test]
 fn a_doubt_is_sent_to_a_client_that_asks() {
-    let mut test = TestSession::with_doubt();
+    let mut test = TestSession::with_doubt(&[], &[]);
     assert_files(&test.take_messages(), &["a.c"]);
 }
 
 #[test]
 fn a_query_lists_a_doubt_from_before_its_clock() {
-    let test = TestSession::with_doubt();
+    let test = TestSession::with_doubt(&[], &[]);
     let clock = Value::text(test.root.latest_clock().to_string());
     let term = Value::Array(vec![Value::text("since"), clock.clone()]);
     let unchanged = Value::Array(vec![Value::text("not"), term.clone()]);
@@ -46,5 +46,38 @@ fn a_query_lists_a_doubt_from_before_its_clock() {
         let output = output.expect("the query works");
         let Value::Array(files) = output.files.into() else { panic!("it is a list") };
         assert!(files.contains(&Value::Bytes(b"a.c".to_vec())), "{files:?}");
+    }
+}
+
+#[test]
+fn a_doubt_from_before_a_state_is_sent_after_it() {
+    let mut test = TestSession::with_doubt(&["build"], &["checkout"]);
+    let build = test.enter("build");
+    let checkout = test.enter("checkout");
+    test.leave(checkout);
+    assert_files(&test.handle_events(), &[]);
+    test.leave(build);
+    assert_files(&test.handle_events(), &["a.c"]);
+}
+
+// <llm-prose>
+// The change during `checkout` replaces `a.c`'s doubt, but watchy remembers it may have
+// changed earlier, so the session still sends `a.c` when it hears `checkout` began.
+// </llm-prose>
+#[test]
+fn a_doubt_that_a_change_replaces_is_sent_before_the_state_ends() {
+    for is_deleted in [false, true] {
+        let mut test = TestSession::with_doubt(&[], &["checkout"]);
+        let checkout = test.enter("checkout");
+        if is_deleted {
+            let file = test.root.path().join("a.c");
+            fs::remove_file(file).expect("file removed");
+            block(test.root.sync_fully(None)).expect("the root can be read");
+        } else {
+            test.write("a.c");
+        }
+        assert_files(&test.handle_events(), &["a.c"]);
+        test.leave(checkout);
+        assert_files(&test.handle_events(), &[]);
     }
 }

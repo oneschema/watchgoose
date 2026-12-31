@@ -26,6 +26,11 @@ pub(super) const COMMANDS: &[Command] = &[
     Command::owner("debug-contenthash", PathArgument::Required, run!(debug_contenthash)),
     Command::owner("debug-drop-privs", PathArgument::None, run!(debug_drop_privs)),
     Command::owner(
+        "debug-get-asserted-states",
+        PathArgument::Required,
+        run!(debug_asserted_states),
+    ),
+    Command::owner(
         "debug-get-subscriptions",
         PathArgument::Required,
         run!(debug_subscriptions),
@@ -115,6 +120,15 @@ async fn debug_drop_privs(
 ) -> Result<Reply, CommandError> {
     session.peer.client = Client::OtherUser;
     Ok(response([("owner", Value::Bool(false))]).into())
+}
+
+async fn debug_asserted_states(
+    session: &mut Session,
+    args: &[Value],
+) -> Result<Reply, CommandError> {
+    let root = session.root(args, IfNotWatched::Fail).await?;
+    let states = Value::Array(root.states().await);
+    Ok(response([("root", Value::path(root.path())), ("states", states)]).into())
 }
 
 async fn debug_subscriptions(

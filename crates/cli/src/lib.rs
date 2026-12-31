@@ -34,6 +34,7 @@ mod file;
 mod filename;
 mod glob;
 mod heap;
+mod held;
 #[cfg(test)]
 mod inspect;
 mod json;
@@ -55,6 +56,7 @@ mod runtime;
 mod search;
 mod server;
 mod session;
+mod states;
 #[cfg(test)]
 mod sync_gate;
 mod system;
