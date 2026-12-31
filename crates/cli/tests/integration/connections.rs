@@ -14,7 +14,12 @@ use std::{
     thread,
 };
 #[cfg(unix)]
-use std::{io::BufRead, path::Path, thread::JoinHandle};
+use std::{
+    io::{BufRead, Read},
+    net::Shutdown,
+    path::Path,
+    thread::JoinHandle,
+};
 
 // <llm-prose>
 /// The daemon stops reading from a client that isn't reading its answers, so sending all
@@ -68,8 +73,10 @@ fn a_client_that_reads_no_answers_only_holds_up_itself() {
     let start = not_reading.stream.fill_buf().expect("the first answer arrives");
     assert_ne!(start, b"");
     for number in 0..100 {
-        let answer = client.send(&json!(["log", "debug", number.to_string()]));
-        assert_eq!(answer["logged"], json!(true), "{answer}");
+        let name = FileName(number.to_string());
+        fs::write(root.join(&name.0), "").expect("file written");
+        let answer = client.query(&root, &json!({"fields": ["name"]}));
+        assert!(names(&answer).contains(&name), "{answer}");
     }
     assert!(!sending.is_finished(), "the daemon doesn't read all requests");
     receive_answers(&mut not_reading, ROUNDS);
@@ -94,6 +101,28 @@ fn a_request_can_arrive_in_pieces() {
     let answer = client.receive();
     assert_eq!(answer["logged"], json!(true), "{answer}");
     drop(daemon);
+}
+
+// <llm-prose>
+// `nc -N` shuts down the write side after a request. Because the daemon checks about once
+// a second whether the client has left, `settle_period` is longer than that.
+// </llm-prose>
+#[cfg(unix)]
+#[test]
+fn a_client_that_only_stops_sending_gets_its_answer() {
+    let (daemon, _client, root) = start_watching();
+    let mut client = daemon.connect();
+    let query = json!({"settle_period": 2_500, "settle_timeout": 60_000});
+    let requests = format!("{}\n[\"version\"]\n", json!(["query", root, query]));
+    client.stream.get_mut().write_all(requests.as_bytes()).expect("requests sent");
+    client.stream.get_mut().shutdown(Shutdown::Write).expect("the connection is open");
+    let answer = client.receive();
+    assert!(answer["files"].is_array(), "{answer}");
+    let answer = client.receive();
+    assert!(answer["version"].is_string(), "{answer}");
+    let mut rest = String::new();
+    client.stream.read_to_string(&mut rest).expect("the connection was closed");
+    assert_eq!(rest, "");
 }
 
 // <llm-prose>

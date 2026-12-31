@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use super::{Reason, Search};
+use crate::{error::CommandError, query::generators::Depth};
+use std::collections::BTreeMap;
+use watchy::{
+    FileKind, PathRef, RelPath,
+    view::{View, Which},
+};
+
+impl<'a> Search<'a> {
+    // <llm-prose>
+    /// Visits files selected by `path` generators, from each generator's path (its
+    /// _start_) down to its depth.
+    ///
+    /// - A file start selects that file.
+    /// - A directory start selects its contents, not itself.
+    ///
+    /// Every file is visited at most once even with nested starts, so a few nested starts
+    /// can't make the search take very long.
+    // </llm-prose>
+    pub(super) fn look_below(
+        &mut self,
+        view: &View,
+        starts: &BTreeMap<RelPath, Depth>,
+    ) -> Result<(), CommandError> {
+        let which = if self.is_fresh() { Which::Existing } else { Which::Everything };
+        let mut starts = starts.iter().peekable();
+        while let Some((outermost, depth)) = starts.next() {
+            let mut enclosing = vec![EnclosingStart::new(outermost, *depth, None)];
+            let mut files = view.files(outermost, which);
+            while let Some((path, file)) = files.next() {
+                self.check()?;
+                // <llm-prose>
+                // `enclosing` tracks starts at or above `path`, outermost first. Both
+                // `starts` and `files` are in path order, with directories before their
+                // contents, so taking every start up to `path` finds them all.
+                // </llm-prose>
+                while let Some((start, depth)) =
+                    starts.next_if(|(start, _)| PathRef::from(*start) <= path)
+                {
+                    enclosing.retain(|outer| start.is_at_or_below(outer.path));
+                    let outer = enclosing.last().map(|outer| outer.lists_through);
+                    enclosing.push(EnclosingStart::new(start, *depth, outer));
+                }
+                while enclosing.pop_if(|start| !path.is_at_or_below(start.path)).is_some()
+                {
+                }
+                let Some(start) = enclosing.last() else { continue };
+                let is_dir_start = PathRef::from(start.path) == path
+                    && file.kind() == Some(FileKind::Dir);
+                let listing =
+                    if is_dir_start { enclosing.iter().nth_back(1) } else { Some(start) };
+                if listing.is_some_and(|start| Level::of(path) <= start.lists_through) {
+                    self.visit(path, file, Reason::Chosen)?;
+                }
+                let mut has_start_below = || {
+                    starts
+                        .peek()
+                        .is_some_and(|(next, _)| next.is_at_or_below(&path.to_path()))
+                };
+                if Level::of(path) >= start.lists_through && !has_start_below() {
+                    files.skip_contents();
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct EnclosingStart<'a> {
+    path: &'a RelPath,
+    // <llm-prose>
+    /// Deepest level selected by this start or any enclosing start above it.
+    // </llm-prose>
+    lists_through: Level,
+}
+
+impl<'a> EnclosingStart<'a> {
+    fn new(path: &'a RelPath, depth: Depth, outer: Option<Level>) -> Self {
+        let own = depth.last_level_below(Level::of(path.into()));
+        let lists_through = outer.map_or(own, |outer| outer.max(own));
+        Self { path, lists_through }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Level(usize);
+
+impl Level {
+    fn of(path: PathRef<'_>) -> Self {
+        Self(path.components().count())
+    }
+}
+
+impl Depth {
+    fn last_level_below(self, start: Level) -> Level {
+        match self {
+            Self::Levels(limit) => Level(start.0.saturating_add(limit).saturating_add(1)),
+            Self::Unlimited => Level(usize::MAX),
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests;

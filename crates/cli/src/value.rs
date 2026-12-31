@@ -23,6 +23,11 @@ pub enum Value {
     Bytes(Vec<u8>),
     Text(String),
     Array(Vec<Value>),
+    // <llm-prose>
+    /// An array of objects sharing one set of keys, boxed to keep `Value` small. Decoding
+    /// never produces this variant.
+    // </llm-prose>
+    Table(Box<Table>),
     Object(Object),
 }
 
@@ -62,6 +67,7 @@ impl Value {
             | Self::Int(_)
             | Self::Real(_)
             | Self::Array(_)
+            | Self::Table(_)
             | Self::Object(_) => None,
         }
     }
@@ -82,6 +88,11 @@ impl Value {
         Some(values)
     }
 
+    pub fn as_table(&self) -> Option<&Table> {
+        let Self::Table(table) = self else { return None };
+        Some(table)
+    }
+
     pub fn get(&self, name: &str) -> Option<&Value> {
         self.as_object()?.get(name)
     }
@@ -99,6 +110,13 @@ impl Value {
         self.as_array()?.iter().map(Self::as_str).collect()
     }
 
+    pub fn as_string_or_list(&self) -> Option<Vec<&[u8]>> {
+        match self.as_array() {
+            Some(list) => list.iter().map(Self::as_string).collect(),
+            None => self.as_string().map(|string| vec![string]),
+        }
+    }
+
     pub fn is_utf8(&self) -> bool {
         match self {
             Self::Null | Self::Bool(_) | Self::Int(_) | Self::Real(_) | Self::Text(_) => {
@@ -106,6 +124,7 @@ impl Value {
             }
             Self::Bytes(bytes) => str::from_utf8(bytes).is_ok(),
             Self::Array(values) => values.iter().all(Self::is_utf8),
+            Self::Table(table) => table.cells.iter().all(Self::is_utf8),
             Self::Object(entries) => entries.values().all(Self::is_utf8),
         }
     }
@@ -116,12 +135,29 @@ impl Value {
             Self::Bytes(bytes) => bytes.len(),
             Self::Text(text) => text.len(),
             Self::Array(values) => values.iter().map(Self::memory_size).sum(),
+            Self::Table(table) => table.cells.iter().map(Self::memory_size).sum(),
             Self::Object(entries) => entries
                 .iter()
                 .map(|(key, value)| size_of::<String>() + key.len() + value.memory_size())
                 .sum(),
         };
         size_of::<Self>() + contents
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Table {
+    pub columns: Vec<String>,
+    pub cells: Vec<Value>,
+}
+
+impl Table {
+    // <llm-prose>
+    /// `chunks(0)` panics, so we use `max(1)`. A table without columns has no cells, so
+    /// this still yields no rows.
+    // </llm-prose>
+    pub fn rows(&self) -> impl ExactSizeIterator<Item = &[Value]> {
+        self.cells.chunks(self.columns.len().max(1))
     }
 }
 
@@ -166,7 +202,7 @@ pub(crate) mod testing {
     }
 
     fn draw_value(tc: &TestCase, depth: u32) -> Value {
-        let kinds: u8 = if depth == 0 { 5 } else { 7 };
+        let kinds: u8 = if depth == 0 { 5 } else { 8 };
         match tc.draw(gs::integers::<u8>().max_value(kinds)) {
             0 => Value::Null,
             1 => Value::Bool(tc.draw(gs::booleans())),
@@ -179,6 +215,17 @@ pub(crate) mod testing {
             6 => {
                 let len = tc.draw(gs::integers::<usize>().max_value(4));
                 Value::Array((0..len).map(|_| draw_value(tc, depth - 1)).collect())
+            }
+            7 => {
+                let mut columns = tc.draw(gs::vecs(gs::text().max_size(5)).max_size(3));
+                columns.sort();
+                columns.dedup();
+                let height = tc.draw(gs::integers::<usize>().max_value(3));
+                let columns =
+                    if columns.is_empty() { vec!["name".to_owned()] } else { columns };
+                let cells = 0..height * columns.len();
+                let cells = cells.map(|_| draw_value(tc, depth - 1)).collect();
+                Value::Table(Box::new(Table { columns, cells }))
             }
             _ => {
                 let keys = tc.draw(gs::vecs(gs::text().max_size(5)).max_size(4));
@@ -215,6 +262,13 @@ pub(crate) mod testing {
             },
             Value::Array(values) => {
                 Value::Array(values.into_iter().map(convert).collect())
+            }
+            Value::Table(table) => {
+                let rows = table.rows().map(|row| {
+                    let columns = table.columns.iter().cloned();
+                    Value::Object(columns.zip(row.iter().cloned().map(convert)).collect())
+                });
+                Value::Array(rows.collect())
             }
             Value::Object(entries) => Value::Object(
                 entries.into_iter().map(|(key, value)| (key, convert(value))).collect(),

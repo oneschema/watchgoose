@@ -10,8 +10,16 @@ use std::{
     fs,
     io::{self, Write},
     process::Command,
+    thread,
+    time::Duration,
 };
 use tempfile::TempDir;
+
+// <llm-prose>
+/// Tokio stops idle pool threads after 10 seconds, so waiting 11 seconds leaves only
+/// threads the daemon keeps on purpose.
+// </llm-prose>
+const LONGER_THAN_TOKIO_KEEPS_THREADS: Duration = Duration::from_secs(11);
 
 const CLIENTS: usize = 20;
 
@@ -26,6 +34,42 @@ fn limits_dont_apply() -> bool {
 fn set_thread_limit(daemon: &Daemon, limit: Rlimit) {
     let pid = Pid::from_child(&daemon.child);
     prlimit(Some(pid), Resource::Nproc, limit).expect("the daemon's limit can change");
+}
+
+#[test]
+fn a_daemon_goes_on_while_no_thread_can_be_started() {
+    if limits_dont_apply() {
+        return;
+    }
+    let (daemon, mut client, root) = start_watching();
+    thread::sleep(LONGER_THAN_TOKIO_KEEPS_THREADS);
+    let before = getrlimit(Resource::Nproc);
+    set_thread_limit(&daemon, Rlimit { current: Some(1), ..before });
+
+    fs::write(root.join("during"), "").expect("file written");
+    let query = json!({"fields": ["name"]});
+    assert_eq!(names(&client.query(&root, &query)), set(&["during"]));
+    fs::write(root.join("later"), "").expect("file written");
+    assert_eq!(names(&client.query(&root, &query)), set(&["during", "later"]));
+
+    let mut clients: Vec<Client> = (0..CLIENTS).map(|_| daemon.connect()).collect();
+    let other_root = temp_root();
+    for client in &mut clients {
+        let requests = format!(
+            "{}\n{}\n",
+            json!(["watch", *other_root]),
+            json!(["query", *root, query])
+        );
+        client.stream.get_mut().write_all(requests.as_bytes()).expect("requests sent");
+    }
+    for client in &mut clients {
+        assert_eq!(client.receive()["watch"], json!(*other_root));
+        assert_eq!(names(&client.receive()), set(&["during", "later"]));
+    }
+
+    set_thread_limit(&daemon, before);
+    fs::write(root.join("after"), "").expect("file written");
+    assert_eq!(names(&client.query(&root, &query)), set(&["after", "during", "later"]));
 }
 
 fn start_with_small_pool() -> (Daemon, Client, TempPath) {
@@ -47,9 +91,9 @@ fn hang_all_threads(daemon: &Daemon) -> Vec<(Client, TempPath)> {
         (client, root)
     };
     let waiting = (0..CLIENTS).map(|_| watch_stuck_root()).collect();
-    let clock = json!(["clock", *root, {"sync_timeout": 100}]);
+    let query = json!(["query", *root, {"fields": ["name"], "sync_timeout": 100}]);
     wait_until(RECEIVE_TIMEOUT, "all threads hang", || {
-        client.send(&clock).get("error").is_some()
+        client.send(&query).get("error").is_some()
     });
     waiting
 }
@@ -61,8 +105,8 @@ fn a_daemon_whose_threads_all_hang_answers_and_ends() {
     }
     let (mut daemon, mut client, root) = start_with_small_pool();
     let _waiting = hang_all_threads(&daemon);
-    let clock = json!(["clock", *root, {"sync_timeout": 100}]);
-    let error = client.send(&clock)["error"].to_string();
+    let query = json!(["query", *root, {"fields": ["name"], "sync_timeout": 100}]);
+    let error = client.send(&query)["error"].to_string();
     assert!(error.contains("timed out"), "{error}");
     client.send(&json!(["version"]));
     let listed = client.send(&json!(["watch-list"]));

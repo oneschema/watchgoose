@@ -2,7 +2,9 @@
 
 mod actor;
 mod barrier;
+mod cursors;
 mod error;
+mod evaluation;
 mod journal;
 mod snapshot;
 mod status;
@@ -15,11 +17,14 @@ pub use snapshot::Snapshot;
 pub use time_limit::TimeLimit;
 
 use crate::{
-    clock::{Clock, Era},
+    caller::Caller,
+    clock::{Clock, ClockSpec, Era},
     config::{RootConfig, Settings, WrongType},
     error::CommandError,
-    query::Freshness,
+    names::CursorName,
+    query::{Freshness, Query, Settle},
     registry::{Registry, WatchKey},
+    rows::Files,
     runtime::{FreeOnPool, blocking},
     system::{canonicalize, plain_path},
 };
@@ -29,9 +34,11 @@ use crate::{
     sync_gate::{HeldSyncs, SyncGate},
 };
 use actor::{Message, Reply, RootStatus};
+use evaluation::Evaluation;
 #[cfg(test)]
 use std::sync::{Mutex, MutexGuard};
 use std::{
+    collections::BTreeMap,
     fmt,
     path::Path,
     sync::Arc,
@@ -42,7 +49,7 @@ use tokio::sync::Notify;
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{debug, info, warn};
 use watchy::{
-    LocalRoot, SyncMode,
+    LocalRoot, SyncMode, Wait,
     mailbox::mailbox,
     view::{Tick, View},
     wire::Wire,
@@ -57,7 +64,7 @@ const SYNC_TIMEOUT: Duration = Duration::from_secs(60);
 /// A handle to the task in `actor` that owns a root's mutable state.
 ///
 /// The mailbox is unbounded, but it can't grow without bound because callers wait for
-/// each request's answer.
+/// each request's answer, and other messages are sent at most once per query.
 // </llm-prose>
 pub struct Root {
     era: Era,
@@ -132,6 +139,10 @@ impl Root {
         &self.registry
     }
 
+    pub fn case(&self) -> CaseSensitivity {
+        self.case
+    }
+
     fn sync_mode(&self) -> SyncMode {
         if self.settings.always_crawl { SyncMode::Crawl } else { SyncMode::Normal }
     }
@@ -190,6 +201,13 @@ impl Root {
         self.watched.view().map_err(CommandError::failed)
     }
 
+    pub async fn sync_fully(
+        &self,
+        limit: Option<TimeLimit>,
+    ) -> Result<Snapshot, SyncError> {
+        self.update(self.sync_mode(), limit).await
+    }
+
     // <llm-prose>
     /// Returns a time limit measured from `asked` so anything the caller waits for next
     /// shares the same timeout.
@@ -209,6 +227,8 @@ impl Root {
         };
         let limit = TimeLimit::since(asked, timeout);
         let snapshot = self.update(mode, Some(limit)).await?;
+        #[cfg(test)]
+        self.pause_after_sync().await;
         Ok(RequestedSync { snapshot })
     }
 
@@ -278,6 +298,102 @@ impl Root {
             .map_err(|error| SyncError::from(error).with_limit(limit))
     }
 
+    pub async fn query(
+        self: &Arc<Self>,
+        query: &Arc<Query>,
+        caller: &Caller,
+    ) -> Result<QueryOutput, CommandError> {
+        if let Some(id) = &query.request_id {
+            debug!("request_id = {id}");
+        }
+        // <llm-prose>
+        // Settling uses its own timeout, so we start the sync timeout afterward.
+        // </llm-prose>
+        let asked = match query.settle {
+            Some(settle) => {
+                caller.unless_gone(self.wait_until_settled(settle)).await??;
+                Instant::now()
+            }
+            None => caller.asked,
+        };
+        let sync_failed = |error: SyncError| {
+            CommandError::query_exec(format!("synchronization failed: {error}"))
+        };
+        // <llm-prose>
+        // We read the cursor before syncing so it can't be newer than the view.
+        // </llm-prose>
+        let cursor = match &query.since {
+            Some(ClockSpec::Cursor(name)) => {
+                let name = name.clone();
+                let found = self.ask(|reply| Message::FindCursor { name, reply }).await;
+                found.map_err(sync_failed)?
+            }
+            Some(ClockSpec::Clock(_) | ClockSpec::Timestamp(_)) | None => None,
+        };
+        let synced = caller.unless_gone(self.sync(query.freshness, asked)).await?;
+        let RequestedSync { snapshot } = synced.map_err(sync_failed)?;
+        let evaluation = Evaluation {
+            root: self.clone(),
+            query: query.clone(),
+            cursor,
+            caller: caller.clone(),
+        };
+        let output = evaluation.answer(snapshot).await?;
+        if let Some(ClockSpec::Cursor(name)) = &query.since {
+            #[cfg(test)]
+            self.run_hook(|hooks| &mut hooks.before_cursor_moves);
+            // <llm-prose>
+            // A client that left right after the search won't receive this answer, so we
+            // mustn't advance the cursor.
+            // </llm-prose>
+            caller.check()?;
+            self.send(Message::MoveCursor {
+                name: name.clone(),
+                tick: output.clock.tick,
+            });
+        }
+        Ok(output)
+    }
+
+    async fn wait_until_settled(&self, settle: Settle) -> Result<(), CommandError> {
+        let failed =
+            |error: String| CommandError::query_exec(format!("waitForSettle: {error}"));
+        let timed_out = || {
+            failed(format!(
+                "timed out waiting for settle {}ms in {}ms",
+                settle.period.as_millis(),
+                settle.timeout.as_millis()
+            ))
+        };
+        let sync_failed = |error: SyncError| match error {
+            SyncError::TimedOut(_) => timed_out(),
+            SyncError::Library(_)
+            | SyncError::RootUnreadable { .. }
+            | SyncError::Ended(_) => failed(error.to_string()),
+        };
+        let limit = TimeLimit::new(settle.timeout);
+        loop {
+            if limit.left().is_zero() {
+                return Err(timed_out());
+            }
+            self.sync_fully(Some(limit)).await.map_err(sync_failed)?;
+            let (after, quiet_for) = {
+                let view =
+                    self.watched.view().map_err(|error| failed(error.to_string()))?;
+                (view.clock(), view.last_news_at().elapsed())
+            };
+            if quiet_for >= settle.period {
+                return Ok(());
+            }
+            let rest = settle.period - quiet_for;
+            let timeout = rest.min(limit.left());
+            self.watched
+                .wait(Wait { after, settle: Duration::ZERO, timeout: Some(timeout) })
+                .await
+                .map_err(|error| failed(error.to_string()))?;
+        }
+    }
+
     // <llm-prose>
     /// Returns a `WatchEnd` if the root's path now resolves to a different path.
     ///
@@ -292,6 +408,10 @@ impl Root {
     pub(crate) async fn closed(&self) {
         let mut status = self.status.clone();
         while status.changed().await.is_ok() {}
+    }
+
+    pub async fn cursors(&self) -> BTreeMap<CursorName, Tick> {
+        self.ask(|reply| Message::Cursors { reply }).await.unwrap_or_default()
     }
 
     pub async fn forget_deleted(&self, min_age: Duration) -> Result<(), SyncError> {
@@ -347,6 +467,11 @@ impl Root {
     }
 
     #[cfg(test)]
+    pub(crate) fn snapshot_for_test(&self) -> Snapshot {
+        Snapshot::new(self.view_for_test())
+    }
+
+    #[cfg(test)]
     pub(crate) fn hold_syncs(&self) -> HeldSyncs {
         SyncGate::close(&self.sync_gate)
     }
@@ -354,6 +479,32 @@ impl Root {
     #[cfg(test)]
     pub(crate) fn hooks(&self) -> MutexGuard<'_, TestHooks> {
         self.hooks.lock().expect("no thread panicked with this lock")
+    }
+
+    #[cfg(test)]
+    async fn pause_after_sync(&self) {
+        let hook = {
+            let mut hooks = self.hooks();
+            hooks.syncs_of_requests += 1;
+            hooks.after_sync.take()
+        };
+        if let Some(run) = hook {
+            blocking(run).await;
+        }
+    }
+
+    // <llm-prose>
+    /// A hook can set another hook, so we drop the lock before running it.
+    // </llm-prose>
+    #[cfg(test)]
+    pub(crate) fn run_hook<F>(&self, select: F)
+    where
+        F: FnOnce(&mut TestHooks) -> &mut Option<TestHook>,
+    {
+        let hook = select(&mut self.hooks()).take();
+        if let Some(run) = hook {
+            run();
+        }
     }
 
     #[cfg(test)]
@@ -404,16 +555,43 @@ pub fn moved(root: &Path) -> Option<WatchEnd> {
 }
 
 #[cfg(test)]
+pub(crate) type TestHook = Box<dyn FnOnce() + Send>;
+
+#[cfg(test)]
 #[derive(Default)]
 pub(crate) struct TestHooks {
     pub(crate) requested_modes: Vec<SyncMode>,
     pub(crate) sync_requested: Arc<Notify>,
     pub(crate) next_failure: Option<SyncError>,
+    // <llm-prose>
+    /// Runs after a command's sync succeeds, and again each time a query syncs again.
+    // </llm-prose>
+    pub(crate) after_sync: Option<TestHook>,
+    pub(crate) syncs_of_requests: usize,
+    // <llm-prose>
+    /// Runs after the query syncs and finishes any comparison, and is skipped for queries
+    /// that need no job.
+    // </llm-prose>
+    pub(crate) before_search: Option<TestHook>,
+    // <llm-prose>
+    /// Runs after the search drops the snapshot and before the query reads any file
+    /// contents.
+    // </llm-prose>
+    pub(crate) after_search: Option<TestHook>,
+    pub(crate) before_cursor_moves: Option<TestHook>,
 }
 
 #[derive(Clone, Debug)]
 pub struct RequestedSync {
     pub snapshot: Snapshot,
+}
+
+#[derive(Clone, Debug)]
+pub struct QueryOutput {
+    pub clock: Clock,
+    pub is_fresh_instance: bool,
+    pub files: Files,
+    pub warning: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

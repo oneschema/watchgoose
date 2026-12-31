@@ -67,8 +67,9 @@ pub fn encode(value: &Value, version: Version) -> Vec<u8> {
 }
 
 // <llm-prose>
-/// Arrays directly in the top-level object can be very long, so we encode them in batches
-/// to save memory.
+/// Arrays and tables directly in the top-level object can be very long, so we encode them
+/// in batches to save memory. This is also the only place that writes a template. A
+/// nested `Table` becomes an ordinary array of objects.
 // </llm-prose>
 fn encode_body(body: &mut Vec<u8>, value: &Value, strings: StringForm) {
     let Some(entries) = value.as_object() else {
@@ -79,7 +80,14 @@ fn encode_body(body: &mut Vec<u8>, value: &Value, strings: StringForm) {
     body.append(&mut to_bser(&entries.len()));
     for (key, value) in entries {
         body.append(&mut to_bser(&ByteString(key.as_bytes())));
-        if let Some(values) = value.as_array() {
+        if let Some(table) = value.as_table() {
+            let columns =
+                table.columns.iter().map(|column| ByteString(column.as_bytes()));
+            body.push(TAG_TEMPLATE);
+            body.append(&mut to_bser(&columns.collect::<Vec<_>>()));
+            body.append(&mut to_bser(&table.rows().len()));
+            append_items(body, &table.cells, strings);
+        } else if let Some(values) = value.as_array() {
             body.push(TAG_ARRAY);
             body.append(&mut to_bser(&values.len()));
             append_items(body, values, strings);
@@ -280,7 +288,10 @@ impl<'de> DeRead<'de> for BodyRead<'de> {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use crate::value::testing::{Strings, untabled, values};
+    use crate::value::{
+        Table,
+        testing::{Strings, untabled, values},
+    };
     use hegel::{TestCase, generators as gs};
 
     const V2: Version = Version::V2 { capabilities: 0 };
@@ -314,6 +325,22 @@ mod tests {
             encode(&Value::text("Tom"), V2_WITHOUT_UNICODE),
             [&MAGIC_V2[..], &1u32.to_ne_bytes(), b"\x03\x06\x02\x03\x03Tom"].concat(),
         );
+
+        let table = Table {
+            columns: vec!["name".to_owned(), "age".to_owned()],
+            cells: vec![
+                Value::text("fred"),
+                Value::Int(20),
+                Value::text("pete"),
+                Value::Int(30),
+            ],
+        };
+        let value = Value::object([("people", Value::Table(Box::new(table)))]);
+        let expected: &[u8] = b"\x01\x03\x01\x02\x03\x06people\
+            \x0b\x00\x03\x02\x02\x03\x04name\x02\x03\x03age\x03\x02\
+            \x02\x03\x04fred\x03\x14\x02\x03\x04pete\x03\x1e";
+        let message = encode(&value, Version::V1);
+        assert_eq!(body(&message, Version::V1), expected);
     }
 
     // <llm-prose>
@@ -325,7 +352,12 @@ mod tests {
     fn long_lists_are_complete() {
         for len in [1023, 1024, 1025, 5000] {
             let cells: Vec<Value> = (0..len * 2).map(Value::Int).collect();
-            let value = Value::object([("list", Value::Array(cells))]);
+            let columns = vec!["a".to_owned(), "b".to_owned()];
+            let table = Table { columns, cells: cells.clone() };
+            let value = Value::object([
+                ("list", Value::Array(cells)),
+                ("table", Value::Table(Box::new(table))),
+            ]);
             let message = encode(&value, V2);
             let decoded = decode(body(&message, V2), Sender::Daemon);
             let decoded = decoded.expect("the message is valid");
@@ -365,6 +397,9 @@ mod tests {
     fn values_round_trip(tc: TestCase) {
         let value = tc.draw(values());
         let version = tc.draw(versions());
+        // <llm-prose>
+        // Only a `Table` directly in the top-level object is encoded as a template.
+        // </llm-prose>
         let value = Value::object([("files", value)]);
         let message = encode(&value, version);
         let strings = match version.strings() {

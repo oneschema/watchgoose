@@ -8,11 +8,13 @@ use rustix::{
     fs::{CWD, FileType, Mode, mknodat},
     process::{Pid, Signal, kill_process},
 };
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer, de::DeserializeOwned};
+use serde_bser::bytestring::ByteString;
 use serde_json::{Value, json};
 #[cfg(unix)]
 use std::os::unix::{fs::PermissionsExt, net::UnixStream};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     env, fs,
     io::{self, BufRead, BufReader, Write},
     mem,
@@ -46,6 +48,16 @@ pub struct Daemon {
 impl Daemon {
     pub fn start() -> Self {
         Self::start_in(TempDir::new().expect("directory created"))
+    }
+
+    // <llm-prose>
+    /// Unlike `start`, this skips the config file so the daemon relies on events on every
+    /// operating system.
+    // </llm-prose>
+    pub fn start_with_events() -> Self {
+        let dir = TempDir::new().expect("directory created");
+        let command = command(dir.path());
+        Self::spawn(dir, command)
     }
 
     pub fn start_in(dir: TempDir) -> Self {
@@ -374,10 +386,53 @@ impl Client {
         answer
     }
 
+    pub fn send_bser<S, D>(&mut self, request: &S) -> D
+    where
+        S: Serialize,
+        D: DeserializeOwned,
+    {
+        let request =
+            serde_bser::ser::serialize(Vec::new(), request).expect("request encoded");
+        self.stream.get_mut().write_all(&request).expect("request sent");
+        self.receive_bser()
+    }
+
+    pub fn receive_bser<D: DeserializeOwned>(&mut self) -> D {
+        serde_bser::from_reader(&mut self.stream).expect("message is BSER")
+    }
+
     pub fn receive(&mut self) -> Value {
         let mut line = String::new();
         self.stream.read_line(&mut line).expect("message received");
         serde_json::from_str(&line).expect("message is JSON")
+    }
+
+    // <llm-prose>
+    /// Reads the daemon's log until `command` runs for any client, so send
+    /// `["log-level", "debug"]` first.
+    // </llm-prose>
+    pub fn wait_for_command(&mut self, command: &str) {
+        wait_for_log(self, &format!("dispatch_command: {command}"));
+    }
+
+    pub fn receive_until<F>(&mut self, mut is_wanted: F) -> Value
+    where
+        F: FnMut(&Value) -> bool,
+    {
+        let deadline = Instant::now() + RECEIVE_TIMEOUT;
+        loop {
+            let message = self.receive();
+            if is_wanted(&message) {
+                return message;
+            }
+            assert!(Instant::now() < deadline, "the message comes: {message}");
+        }
+    }
+
+    pub fn query(&mut self, root: &Path, query: &Value) -> Value {
+        let answer = self.send(&json!(["query", root, query]));
+        assert_eq!(answer.get("error"), None, "{answer}");
+        answer
     }
 }
 
@@ -408,10 +463,16 @@ pub fn read_message<R: BufRead>(stream: &mut R) -> Option<Vec<u8>> {
     Some(message)
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct BserFiles {
+    pub files: Vec<ByteString>,
+    pub warning: Option<String>,
+}
+
 #[must_use = "dropping it deletes the directory"]
 pub struct TempPath {
     pub path: PathBuf,
-    _dir: TempDir,
+    pub dir: TempDir,
 }
 
 impl Deref for TempPath {
@@ -441,7 +502,7 @@ pub fn temp_root() -> TempPath {
     // sent. On macOS, temporary directories live under a symlink.
     // </llm-prose>
     let path = dir.path().canonicalize().expect("directory exists");
-    TempPath { path: as_shown(&path), _dir: dir }
+    TempPath { path: as_shown(&path), dir }
 }
 
 pub fn as_shown(path: &Path) -> PathBuf {
@@ -492,9 +553,46 @@ pub fn configured_root(client: &mut Client, config: &Value) -> TempPath {
     root
 }
 
+pub fn is_fresh(answer: &Value) -> bool {
+    answer["is_fresh_instance"].as_bool().expect("is_fresh_instance is a boolean")
+}
+
 #[cfg(unix)]
 pub fn set_mode(path: &Path, mode: u32) {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("mode set");
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FileName(pub String);
+
+impl From<&str> for FileName {
+    fn from(name: &str) -> Self {
+        Self(name.to_owned())
+    }
+}
+
+pub fn names(answer: &Value) -> BTreeSet<FileName> {
+    let files = answer["files"].as_array().expect("files is a list");
+    let names = files.iter().map(|name| name.as_str().expect("name is a string"));
+    names.map(FileName::from).collect()
+}
+
+pub fn set(names: &[&str]) -> BTreeSet<FileName> {
+    names.iter().map(|name| FileName::from(*name)).collect()
+}
+
+pub fn existence(files: &[(&str, bool)]) -> BTreeMap<FileName, bool> {
+    files.iter().map(|(name, exists)| (FileName::from(*name), *exists)).collect()
+}
+
+pub fn reported_existence(answer: &Value) -> BTreeMap<FileName, bool> {
+    let files = answer["files"].as_array().expect("files is a list");
+    let existence = files.iter().map(|file| {
+        let name = file["name"].as_str().expect("name is a string");
+        let exists = file["exists"].as_bool().expect("exists is a boolean");
+        (FileName::from(name), exists)
+    });
+    existence.collect()
 }
 
 // <llm-prose>
@@ -520,5 +618,12 @@ pub fn named_pipe() -> TempPath {
     let path = dir.path().join("pipe");
     mknodat(CWD, &path, FileType::Fifo, Mode::RUSR | Mode::WUSR, 0)
         .expect("pipe created");
-    TempPath { path, _dir: dir }
+    TempPath { path, dir }
+}
+
+pub fn wait_for_log(log: &mut Client, expected: &str) -> String {
+    let line = |message: &Value| message["log"].as_str().map(str::to_owned);
+    let is_expected =
+        |message: &Value| line(message).is_some_and(|it| it.contains(expected));
+    line(&log.receive_until(is_expected)).expect("it is a log line")
 }

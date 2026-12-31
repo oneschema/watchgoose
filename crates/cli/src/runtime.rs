@@ -11,8 +11,9 @@ use std::{
 };
 use tokio::{
     runtime::{Builder, Handle},
+    sync::oneshot,
     task::spawn_blocking,
-    time::sleep_until,
+    time::{sleep_until, timeout},
 };
 use tracing::Span;
 
@@ -112,6 +113,32 @@ where
 }
 
 // <llm-prose>
+/// Returns `None` without calling `run` if no pool thread starts it within `limit`. Once
+/// `run` starts, `limit` doesn't bound how long it runs.
+// </llm-prose>
+pub async fn blocking_in_time<T, F>(limit: Duration, run: F) -> Option<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    let span = Span::current();
+    let (starts, mut has_started) = oneshot::channel();
+    let job = spawn_blocking(move || {
+        starts.send(()).ok()?;
+        Some(span.in_scope(run))
+    });
+    if timeout(limit, &mut has_started).await.is_err() {
+        // <llm-prose>
+        // `close` makes a later job fail to send and bail out. If one sent just before
+        // `close`, `try_recv` succeeds and we wait for it.
+        // </llm-prose>
+        has_started.close();
+        has_started.try_recv().ok()?;
+    }
+    job.await.expect("the runtime runs until the process exits")
+}
+
+// <llm-prose>
 /// Frees large values such as a view on the blocking pool inside a Tokio runtime, because
 /// dropping them can be slow.
 // </llm-prose>
@@ -185,6 +212,25 @@ mod tests {
         task::{JoinSet, block_in_place},
         time::sleep,
     };
+
+    #[test]
+    fn a_job_that_cant_start_in_time_never_runs() {
+        let mut builder = Builder::new_multi_thread();
+        let runtime = builder.worker_threads(1).max_blocking_threads(1).enable_all();
+        let runtime = runtime.build().expect("the runtime can start");
+        let (release, released) = mpsc::channel::<()>();
+        let busy = runtime.spawn_blocking(move || released.recv());
+        let (runs, has_run) = mpsc::channel();
+        let job = move || runs.send(()).expect("the test waits for this");
+        let limit = Duration::from_millis(1);
+        assert_eq!(runtime.block_on(blocking_in_time(limit, job)), None);
+        drop(release);
+        let busy = runtime.block_on(busy).expect("the job doesn't panic");
+        busy.expect_err("nothing is sent");
+        has_run.recv().expect_err("the job was dropped");
+        let limit = Duration::from_secs(60);
+        assert_eq!(runtime.block_on(blocking_in_time(limit, || 1)), Some(1));
+    }
 
     #[test]
     fn a_full_pool_takes_jobs_and_blocks_in_place_without_new_threads() {

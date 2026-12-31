@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Tracks a request's caller so long waits can stop early once nobody wants the answer.
+//! Tracks a request's caller so long queries can stop early once nobody wants the answer.
+//! Blocking code calls `Caller::check` periodically, and async waits use
+//! `Caller::unless_gone`.
 // </llm-prose>
 
 use crate::{error::CommandError, utf8::AcceptedStrings};
@@ -35,6 +37,10 @@ impl Caller {
 
     pub fn internal() -> Self {
         Self::client(CancellationToken::new(), AcceptedStrings::Any)
+    }
+
+    pub fn check(&self) -> Result<(), CommandError> {
+        if self.gone.is_cancelled() { Err(self.gone_error()) } else { Ok(()) }
     }
 
     pub async fn unless_gone<F: Future>(

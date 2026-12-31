@@ -11,12 +11,17 @@ mod config;
 mod connections;
 #[cfg(target_os = "linux")]
 mod containers;
+mod events;
 #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
 mod harness;
 #[cfg(unix)]
 mod lifecycle;
 #[cfg(target_os = "linux")]
+mod promises;
+#[cfg(target_os = "linux")]
 mod protocol;
+#[cfg(target_os = "linux")]
+mod queries;
 #[cfg(unix)]
 mod roots;
 #[cfg(target_os = "linux")]

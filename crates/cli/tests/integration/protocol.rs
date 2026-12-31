@@ -19,13 +19,13 @@ fn only_a_missing_required_capability_is_an_error() {
     let daemon = Daemon::start();
     let mut client = daemon.connect();
     let checked =
-        json!({"optional": ["no-such"], "required": ["cmd-watch", "z", "a", "z"]});
+        json!({"optional": ["no-such"], "required": ["cmd-query", "z", "a", "z"]});
     let answer = client.send(&json!(["version", checked]));
-    let expected = json!({"a": false, "cmd-watch": true, "no-such": false, "z": false});
+    let expected = json!({"a": false, "cmd-query": true, "no-such": false, "z": false});
     assert_eq!(answer["capabilities"], expected);
     let expected = "client required capabilities [a, z] not supported by this server";
     assert_eq!(error_in(&answer), expected);
-    let checked = json!({"optional": ["no-such"], "required": ["cmd-watch"]});
+    let checked = json!({"optional": ["no-such"], "required": ["cmd-query"]});
     let answer = client.send(&json!(["version", checked]));
     assert_eq!(answer.get("error"), None, "{answer}");
 }

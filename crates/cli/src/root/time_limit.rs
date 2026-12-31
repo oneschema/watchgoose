@@ -23,6 +23,14 @@ pub struct TimeLimit {
 }
 
 impl TimeLimit {
+    // <llm-prose>
+    /// A command's timeout runs from when its request arrived (see `Caller::asked`), so
+    /// use this only for waits with their own timeout.
+    // </llm-prose>
+    pub(super) fn new(timeout: Duration) -> Self {
+        Self::since(Instant::now(), timeout)
+    }
+
     pub fn since(started: Instant, timeout: Duration) -> Self {
         Self {
             started,

@@ -9,7 +9,7 @@ use crate::{
     session::{Mode, Reply, Session, response},
     system::bytes_of,
     utf8::LeftOut,
-    value::{Value, add_warning},
+    value::{Object, Value, add_warning},
 };
 use std::{path::Path, time::Duration};
 use watchy_types::{daemon_status::ProcessMemory, units::ByteSize};
@@ -17,6 +17,11 @@ use watchy_types::{daemon_status::ProcessMemory, units::ByteSize};
 pub(super) const COMMANDS: &[Command] = &[
     Command::owner("debug-recrawl", PathArgument::Required, run!(debug_recrawl)),
     Command::owner("debug-ageout", PathArgument::Required, run!(debug_ageout)),
+    Command::owner(
+        "debug-show-cursors",
+        PathArgument::Required,
+        run!(debug_show_cursors),
+    ),
     Command::owner("debug-drop-privs", PathArgument::None, run!(debug_drop_privs)),
     Command::anyone("debug-status", PathArgument::None, run!(debug_status)),
     Command::owner(
@@ -55,6 +60,20 @@ async fn debug_ageout(
         .await
         .map_err(CommandError::failed)?;
     Ok(response([("ageout", Value::Bool(true))]).into())
+}
+
+async fn debug_show_cursors(
+    session: &mut Session,
+    args: &[Value],
+) -> Result<Reply, CommandError> {
+    check_count(args, 2)?;
+    let root = session.root(args, IfNotWatched::Fail).await?;
+    let cursors = root.cursors().await;
+    let cursors: Object = cursors
+        .into_iter()
+        .map(|(name, tick)| (name.to_string(), Value::Int(tick.0.cast_signed())))
+        .collect();
+    Ok(response([("cursors", Value::Object(cursors))]).into())
 }
 
 async fn debug_drop_privs(

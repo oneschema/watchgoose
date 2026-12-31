@@ -97,7 +97,6 @@ pub(super) fn describe_loss(reason: &LossReason) -> String {
 mod tests {
     use super::*;
     use crate::registry::testing::{TestRoot, block, write_unnoticed};
-    use watchy::SyncMode;
 
     fn library_clock(tick: u64) -> LibraryClock {
         format!("c:00000000000000ab:{tick}").parse().expect("clock is valid")
@@ -140,7 +139,7 @@ mod tests {
         write_unnoticed(&test.root);
         let reason = describe_loss(&LossReason::EventsDropped);
         assert_eq!(note(), [format!("the whole tree has to be read again: {reason}")]);
-        block(test.root.update(SyncMode::Normal, None)).expect("the root can be read");
+        block(test.root.sync_fully(None)).expect("the root can be read");
         assert_eq!(note(), ["the whole tree has been read again"]);
 
         // <llm-prose>

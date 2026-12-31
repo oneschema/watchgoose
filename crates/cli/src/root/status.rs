@@ -212,9 +212,12 @@ fn name_of(reason: &Uncovered) -> &str {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use crate::registry::testing::{TestRoot, block, write_unnoticed};
+    use crate::{
+        caller::Caller,
+        registry::testing::{TestRoot, block, parse_query, write_unnoticed},
+    };
     use std::fs;
-    use watchy::{Errno, ErrnoKind, LossReason, SyncMode, stats::SyncStats};
+    use watchy::{Errno, ErrnoKind, LossReason, stats::SyncStats};
 
     fn field<'a>(value: &'a Value, path: &[&str]) -> &'a Value {
         path.iter().fold(value, |value, key| {
@@ -235,7 +238,7 @@ mod tests {
         for name in ["dir/kept", "dir/removed"] {
             fs::write(root.path().join(name), "").expect("file written");
         }
-        block(root.update(SyncMode::Normal, None)).expect("the root can be read");
+        block(root.sync_fully(None)).expect("the root can be read");
         let before = block(root.status());
         assert_eq!(int(&before, &["watchy_view", "files"]), 2);
         assert_eq!(int(&before, &["watchy_view", "directories"]), 2);
@@ -245,7 +248,8 @@ mod tests {
         assert_eq!(field(&before, rereads), &first);
 
         fs::remove_file(root.path().join("dir/removed")).expect("file removed");
-        block(root.update(SyncMode::Normal, None)).expect("the root can be read");
+        let output = block(root.query(&parse_query(&[]), &Caller::internal()));
+        output.expect("the query is valid");
         block(root.recrawl()).expect("the root can be read");
         let after = block(root.status());
         assert_eq!(int(&after, &["watchy_view", "files"]), 1);
@@ -283,7 +287,7 @@ mod tests {
     fn lost_events_are_counted() {
         let test = TestRoot::new();
         write_unnoticed(&test.root);
-        block(test.root.update(SyncMode::Normal, None)).expect("the root can be read");
+        block(test.root.sync_fully(None)).expect("the root can be read");
         let info = block(test.root.watcher_info());
         assert_eq!(int(&info, &["watcher", "watchy_lost_events"]), 1);
     }

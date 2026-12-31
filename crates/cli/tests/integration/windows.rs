@@ -3,9 +3,10 @@
 use crate::harness::*;
 use serde_json::{Value, json};
 use std::{
+    ffi::OsString,
     fs,
     io::{self, BufRead, Read, Write},
-    os::windows::io::AsRawHandle,
+    os::windows::{ffi::OsStringExt, io::AsRawHandle},
     path::{Path, PathBuf},
 };
 use tempfile::TempDir;
@@ -32,7 +33,7 @@ fn a_daemon_answers_and_stops() {
 
     let capabilities = run_tool(&daemon, &["list-capabilities"])["capabilities"].take();
     let capabilities = capabilities.as_array().expect("it is a list");
-    assert!(capabilities.contains(&json!("cmd-watch")), "{capabilities:?}");
+    assert!(capabilities.contains(&json!("cmd-query")), "{capabilities:?}");
     daemon.stop();
 }
 
@@ -118,6 +119,8 @@ fn a_root_has_one_name_however_a_client_writes_it() {
         root.join(r"dir\.."),
     ] {
         watch_as(&mut client, &path, shown);
+        let answer = client.query(&path, &json!({"fields": ["name"]}));
+        assert_eq!(names(&answer), set(&["dir", "dir/file"]), "{}", path.display());
     }
     assert_eq!(client.send(&json!(["watch-list"]))["roots"], json!([shown]));
     let answer = client.send(&json!(["watch-del", native(&root)]));
@@ -166,6 +169,58 @@ fn a_project_is_found_from_a_directory_in_it() {
 }
 
 #[test]
+fn queries_take_both_separators() {
+    let files = ["a/b/file", "a/other"];
+    let (_daemon, mut client, root) = start_watching_files(&files);
+    for (query, expected) in [
+        (json!({"relative_root": r"a\b"}), &["file"][..]),
+        (json!({"path": [r"a\b"]}), &["a/b/file"]),
+        (json!({"expression": ["dirname", r"a\b"]}), &["a/b/file"]),
+        (json!({"expression": ["name", r"a\b\file", "wholename"]}), &["a/b/file"]),
+    ] {
+        let mut query = query;
+        query["fields"] = json!(["name"]);
+        let answer = client.query(&root, &query);
+        assert_eq!(names(&answer), set(expected), "{query}");
+    }
+}
+
+// <llm-prose>
+// ReFS doesn't report every deletion, so this test relies on the daemon crawling. See
+// `write_config` in `harness.rs`, which sets `always-crawl` to true except on Linux.
+// </llm-prose>
+#[test]
+fn a_deletion_reaches_a_later_query() {
+    let (_daemon, mut client, root) = start_watching_files(&["dir/file"]);
+    let answer = client.query(&root, &json!({"fields": ["name"]}));
+    fs::remove_file(root.join(r"dir\file")).expect("file deleted");
+    let since = json!({"since": answer["clock"], "fields": ["name", "exists"]});
+    let answer = client.query(&root, &since);
+    assert_eq!(reported_existence(&answer).get(&"dir/file".into()), Some(&false));
+}
+
+#[test]
+fn directories_in_the_config_file_take_both_separators() {
+    let dir = TempDir::new().expect("directory created");
+    write_config(dir.path(), r#"ignore-dirs = ['a\b', "c/d"]"#);
+    let daemon = Daemon::start_in(dir);
+    let mut client = daemon.connect();
+    let root = temp_root();
+    for file in ["a/b/file", "a/file", "c/d/file"] {
+        let path = root.join(file);
+        fs::create_dir_all(path.parent().expect("it has one")).expect("created");
+        fs::write(path, "").expect("file written");
+    }
+    let config = json!({"ignore_dirs": [r"x\y"]}).to_string();
+    fs::write(root.join(".watchmanconfig"), config).expect("file written");
+    fs::create_dir_all(root.join("x/y/z")).expect("directory created");
+    watch(&mut client, &root);
+    let answer = client.query(&root, &json!({"fields": ["name"]}));
+    let expected = [".watchmanconfig", "a", "a/file", "c", "x"];
+    assert_eq!(names(&answer), set(&expected));
+}
+
+#[test]
 fn settings_refuse_absolute_paths() {
     for path in [r"C:\src", "C:/src", r"\src", "/src", "C:src"] {
         for setting in ["ignore-dirs", "only-watch-directories-with"] {
@@ -199,6 +254,30 @@ fn only_marked_directories_can_be_watched_if_the_user_wants_that() {
 }
 
 #[test]
+fn a_name_that_isnt_unicode_only_reaches_clients_with_bser() {
+    let daemon = Daemon::start();
+    let mut client = daemon.connect();
+    let root = temp_root();
+    let odd = OsString::from_wide(&[u16::from(b'x'), 0xD800]);
+    fs::write(root.join(&odd), "").expect("file written");
+    fs::write(root.join("plain"), "").expect("file written");
+    watch(&mut client, &root);
+    let query = json!({"fields": ["name"]});
+    let answer = client.query(&root, &query);
+    assert_eq!(names(&answer), set(&["plain"]), "{answer}");
+    assert!(answer["warning"].is_string(), "{answer}");
+    let answer: BserFiles = daemon.connect().send_bser(&(
+        "query",
+        root.to_str(),
+        json!({"fields": ["name"]}),
+    ));
+    let mut files: Vec<Vec<u8>> =
+        answer.files.into_iter().map(|name| name.into_bytes()).collect();
+    files.sort();
+    assert_eq!(files, [b"plain".to_vec(), b"x\xED\xA0\x80".to_vec()]);
+}
+
+#[test]
 fn a_root_can_be_a_whole_name_that_needs_a_prefix() {
     let (_daemon, mut client, _root) = start_watching();
     let dir = temp_root();
@@ -207,9 +286,26 @@ fn a_root_can_be_a_whole_name_that_needs_a_prefix() {
     fs::create_dir(&path).expect("directory created");
     let answer = client.send(&json!(["watch", path]));
     assert_eq!(answer["watch"], json!(path), "{answer}");
+    fs::write(format!(r"{path}\file"), "").expect("file written");
+    let answer = client.query(Path::new(&path), &json!({"fields": ["name"]}));
+    assert_eq!(names(&answer), set(&["file"]));
     let answer = client.send(&json!(["watch-del", path]));
     assert_eq!(answer["watch-del"], json!(true), "{answer}");
     fs::remove_dir_all(&path).expect("directory deleted");
+}
+
+// <llm-prose>
+// Windows doesn't allow renaming directories above a watched root as `roots.rs` does (see
+// "Known limits" in `docs/design.md`).
+// </llm-prose>
+#[test]
+fn a_query_fails_once_the_root_is_gone() {
+    let (_daemon, mut client, root) = start_watching();
+    let TempPath { path: root, dir } = root;
+    dir.close().expect("directory deleted");
+    let answer = client.send(&json!(["query", root, {}]));
+    assert!(answer["error"].is_string(), "{answer}");
+    assert_eq!(client.send(&json!(["watch-list"]))["roots"], json!([]));
 }
 
 #[test]
@@ -219,8 +315,7 @@ fn garbage_ends_only_its_own_connection() {
     broken.stream.get_mut().write_all(b"\x01\x02\x03\n").expect("sent");
     let mut rest = Vec::new();
     broken.stream.read_to_end(&mut rest).expect("it is closed");
-    let answer = client.send(&json!(["clock", root]));
-    assert!(answer["clock"].is_string(), "{answer}");
+    client.query(&root, &json!({}));
 }
 
 // <llm-prose>
@@ -245,7 +340,7 @@ fn a_client_that_never_reads_doesnt_keep_the_daemon_alive() {
 #[test]
 fn the_state_of_the_change_journal_is_shown() {
     let (daemon, mut client, root) = start_watching_files(&["file"]);
-    client.send(&json!(["clock", root, {"sync_timeout": 60_000}]));
+    client.query(&root, &json!({"fields": ["name"]}));
     let answer = client.send(&json!(["debug-watcher-info", root]));
     let info = &answer["watcher-debug-info"]["watcher"];
     let file_system = info["watchy_volume"]["file_system"].as_str();

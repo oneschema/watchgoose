@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
+
+mod failed_syncs;
 mod losses;
 
 use super::{actor::Look, *};
 use crate::{
     registry::{
         IdleAnswer, IfNotWatched,
-        testing::{TestRoot, block, watched_paths},
+        testing::{
+            TestRoot, block, parse_query, rename_during_failing_sync, wait_until,
+            watched_paths,
+        },
     },
+    utf8::AcceptedStrings,
     value::Value,
 };
 use rustix::io::Errno as RawErrno;
@@ -16,9 +22,13 @@ use std::{
     mem,
     path::PathBuf,
     pin::pin,
+    sync::mpsc,
+    thread,
+    time::UNIX_EPOCH,
 };
 use tokio::{select, time::timeout};
-use watchy::{Errno, ErrnoKind, Error as LibraryError, Wait};
+use tokio_util::sync::CancellationToken;
+use watchy::{Errno, ErrnoKind, Error as LibraryError, RelPath};
 
 #[test]
 fn a_timeout_covers_waiting_for_the_library() {
@@ -26,14 +36,11 @@ fn a_timeout_covers_waiting_for_the_library() {
     let timeout = Duration::from_millis(50);
     let held = test.root.hold_syncs();
     fs::write(test.root.path().join("file"), "").expect("file written");
-    let result = block(
-        test.root
-            .update(SyncMode::Events, Some(TimeLimit::since(Instant::now(), timeout))),
-    );
+    let result = block(test.root.update(SyncMode::Events, Some(TimeLimit::new(timeout))));
     let error = result.expect_err("the sync has to wait");
     assert_eq!(error.to_string(), SyncError::TimedOut(timeout).to_string());
     drop(held);
-    block(test.root.update(SyncMode::Normal, None)).expect("syncs go on");
+    block(test.root.sync_fully(None)).expect("syncs go on");
 }
 
 #[test]
@@ -42,10 +49,12 @@ fn an_answer_never_has_a_newer_clock_than_its_files() {
     let root = &test.root;
     let snapshot = root.view_for_test();
     fs::write(root.path().join("file"), "").expect("file written");
-    block(root.update(SyncMode::Normal, None)).expect("the root is there");
+    block(root.sync_fully(None)).expect("the root is there");
     assert!(root.now(&snapshot) <= snapshot.clock().tick());
     assert!(root.now(&root.view_for_test()) > snapshot.clock().tick());
 }
+
+const FAILED_SYNC: SyncError = SyncError::TimedOut(Duration::from_secs(1));
 
 // <llm-prose>
 /// The sync with the returned mode may still be running when this returns.
@@ -77,7 +86,7 @@ impl LinkedFile {
         let link = outside.path().join("link");
         fs::write(&link, "old").expect("file written");
         fs::hard_link(&link, root.path().join("file")).expect("link created");
-        block(root.update(SyncMode::Normal, None)).expect("the root can be read");
+        block(root.sync_fully(None)).expect("the root can be read");
         Self { _outside: outside }
     }
 }
@@ -109,6 +118,126 @@ fn the_status_says_when_the_next_check_is_due() {
     }
 }
 
+fn files_since(since: Value, field: &str) -> Arc<Query> {
+    parse_query(&[
+        ("since", since),
+        ("expression", Value::Array(["type", "f"].map(Value::text).to_vec())),
+        ("fields", Value::Array(vec![Value::text(field)])),
+    ])
+}
+
+fn listed(output: QueryOutput) -> Vec<String> {
+    let Value::Array(files) = output.files.into() else { panic!("it is a list") };
+    let name = |file: &Value| {
+        let name = file.as_string().expect("the row is a name");
+        String::from_utf8(name.to_vec()).expect("the name is UTF-8")
+    };
+    let mut names: Vec<String> = files.iter().map(name).collect();
+    names.sort_unstable();
+    names
+}
+
+#[test]
+fn an_answer_with_only_doubts_needs_a_job() {
+    let test = TestRoot::new();
+    test.create_linked("a.c");
+    let evaluation = |since: Tick| {
+        let clock = Clock { era: test.root.era, tick: since };
+        Evaluation {
+            root: Arc::clone(&test.root),
+            query: files_since(Value::text(clock.to_string()), "name"),
+            cursor: None,
+            caller: Caller::internal(),
+        }
+    };
+    while !test.has_doubt("a.c") {
+        fs::write(test.root.path().join("a.c"), "").expect("file written");
+        for _ in 0..2 {
+            block(test.root.sync_fully(None)).expect("the root can be read");
+        }
+    }
+    let now = test.root.latest_clock().tick;
+    let answer = evaluation(now)
+        .answer_without_changes(&test.root.snapshot_for_test())
+        .expect("the query works");
+    assert!(answer.is_none());
+}
+
+#[test]
+fn a_query_whose_client_leaves_moves_no_cursor() {
+    let test = TestRoot::new();
+    let root = &test.root;
+    let gone = CancellationToken::new();
+    let caller = Caller::client(gone.clone(), AcceptedStrings::Any);
+    root.hooks().before_cursor_moves = Some(Box::new(move || gone.cancel()));
+    let query = files_since(Value::text("n:c"), "name");
+    let output = block(root.query(&query, &caller)).map(drop);
+    assert_eq!(output, Err(CommandError::query_exec("the client has left")));
+    assert!(block(root.cursors()).is_empty());
+}
+
+#[test]
+fn a_settle_that_runs_out_of_time_during_a_sync_says_so() {
+    let test = TestRoot::new();
+    let settle =
+        Settle { period: Duration::from_millis(20), timeout: Duration::from_secs(60) };
+    test.root.hooks().next_failure = Some(FAILED_SYNC);
+    let error = block(test.root.wait_until_settled(settle));
+    let error = error.expect_err("the sync fails");
+    let expected = "timed out waiting for settle 20ms in 60000ms";
+    assert!(error.to_string().ends_with(expected), "{error}");
+}
+
+#[test]
+fn a_query_ends_when_its_client_leaves() {
+    let test = TestRoot::new();
+    let root = &test.root;
+    // <llm-prose>
+    // Watchy distrusts timestamps under two seconds old, so a new root can be reported as
+    // changed again during that window. That would wake the query below and hide a bug
+    // where a sleeping query ignores its client leaving.
+    // </llm-prose>
+    let quiet =
+        Settle { period: Duration::from_secs(3), timeout: Duration::from_secs(60) };
+    block(root.wait_until_settled(quiet)).expect("nothing changes");
+    root.hooks().requested_modes.clear();
+    let left = Err(CommandError::query_exec("the client has left"));
+    let week = Value::Int(7 * 24 * 60 * 60 * 1000);
+    let settle = [("settle_period", week.clone()), ("settle_timeout", week)];
+    let gone = CancellationToken::new();
+    let caller = Caller::client(gone.clone(), AcceptedStrings::Any);
+    thread::scope(|scope| {
+        let query = parse_query(&settle);
+        let waiting = scope.spawn(move || block(root.query(&query, &caller)).map(drop));
+        while wait_for_mode(root) != SyncMode::Normal {}
+        gone.cancel();
+        assert_eq!(waiting.join().expect("the query doesn't panic"), left);
+    });
+}
+
+#[test]
+fn a_slow_query_doesnt_hold_up_syncs() {
+    let test = TestRoot::new();
+    let root = &test.root;
+    let (search, is_searching) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    root.hooks().after_search = Some(Box::new(move || {
+        search.send(()).expect("the test waits for this");
+        released.recv().expect_err("nothing is sent");
+    }));
+    thread::scope(|scope| {
+        let slow =
+            scope.spawn(|| block(root.query(&parse_query(&[]), &Caller::internal())));
+        is_searching.recv_timeout(Duration::from_secs(60)).expect("it searches");
+        fs::write(root.path().join("file"), "").expect("file written");
+        let limit = TimeLimit::new(Duration::from_secs(60));
+        let synced = block(root.sync_fully(Some(limit)));
+        drop(release);
+        synced.map(drop).expect("the root can be read");
+        slow.join().expect("no panic").expect("the query is valid");
+    });
+}
+
 #[test]
 fn a_daemon_that_exits_unwatches_its_roots() {
     let test = TestRoot::new();
@@ -135,6 +264,10 @@ fn a_setting_makes_every_query_crawl() {
         assert_eq!(take_modes(), [SyncMode::None]);
         block(root.recrawl()).expect("the root can be read");
         assert_eq!(take_modes(), [SyncMode::Crawl]);
+        let settle = Settle { period: Duration::ZERO, timeout: Duration::from_secs(60) };
+        block(root.wait_until_settled(settle)).expect("nothing changes");
+        assert_eq!(take_modes(), [chosen]);
+
         block(root.inspect(|actor| actor.look = Look::SyncAt(Instant::now())));
         assert_eq!(wait_for_mode(root), SyncMode::Events, "nobody asks for this one");
     }

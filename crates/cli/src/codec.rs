@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use crate::value::{Object, Value};
+use crate::value::{Object, Table, Value};
 use serde::{
     Serialize, Serializer,
     de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor},
@@ -58,6 +58,13 @@ impl Serialize for Encoded<'_> {
                 }
                 seq.end()
             }
+            Value::Table(table) => {
+                let mut seq = serializer.serialize_seq(Some(table.rows().len()))?;
+                for row in table.rows() {
+                    seq.serialize_element(&EncodedRow { table, row, strings })?;
+                }
+                seq.end()
+            }
             Value::Object(entries) => {
                 let mut map = serializer.serialize_map(Some(entries.len()))?;
                 for (key, value) in entries {
@@ -66,6 +73,24 @@ impl Serialize for Encoded<'_> {
                 map.end()
             }
         }
+    }
+}
+
+struct EncodedRow<'a> {
+    table: &'a Table,
+    row: &'a [Value],
+    strings: StringForm,
+}
+
+impl Serialize for EncodedRow<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self { table, row, strings } = *self;
+        let mut map = serializer.serialize_map(Some(row.len()))?;
+        for (column, value) in table.columns.iter().zip(row) {
+            let key = EncodedKey { key: column, strings };
+            map.serialize_entry(&key, &Encoded { value, strings })?;
+        }
+        map.end()
     }
 }
 

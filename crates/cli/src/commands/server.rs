@@ -4,6 +4,8 @@ use super::{Command, PathArgument, run};
 use crate::{
     build::VERSION,
     error::CommandError,
+    expr::TERMS,
+    fields::ALL_FIELDS,
     session::{Mode, Reply, Session, response},
     system::{ADDRESS_FIELD, WATCHER, vantage_fields},
     value::Value,
@@ -21,7 +23,8 @@ pub(super) const COMMANDS: &[Command] = &[
     Command::owner("shutdown-server", PathArgument::None, run!(shutdown_server)),
 ];
 
-const OTHER_CAPABILITIES: &[&str] = &["bser-v2", "clock-sync-timeout"];
+const OTHER_CAPABILITIES: &[&str] =
+    &["bser-v2", "clock-sync-timeout", "dedup_results", "relative_root"];
 pub const CONFIG_FIELD: &str = "watchy_config";
 
 async fn version(_: &mut Session, args: &[Value]) -> Result<Reply, CommandError> {
@@ -75,8 +78,15 @@ async fn list_capabilities(_: &mut Session, _: &[Value]) -> Result<Reply, Comman
 
 fn capabilities() -> Vec<String> {
     let commands = Command::all().map(|command| format!("cmd-{}", command.name));
+    let fields = ALL_FIELDS.iter().map(|(name, _)| format!("field-{name}"));
+    let terms = TERMS.iter().map(|name| format!("term-{name}"));
     let others = OTHER_CAPABILITIES.iter().map(|name| (*name).to_owned());
-    commands.chain(others).chain([format!("watcher-{WATCHER}")]).collect()
+    commands
+        .chain(fields)
+        .chain(terms)
+        .chain(others)
+        .chain([format!("watcher-{WATCHER}")])
+        .collect()
 }
 
 async fn get_sockname(session: &mut Session, _: &[Value]) -> Result<Reply, CommandError> {

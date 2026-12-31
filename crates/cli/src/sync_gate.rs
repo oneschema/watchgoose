@@ -73,6 +73,18 @@ impl HeldSyncs {
                 self.0.changed.wait(state).expect("no thread panicked with this lock");
         }
     }
+
+    // <llm-prose>
+    /// Resumes the paused sync and waits until another new path blocks a sync.
+    // </llm-prose>
+    pub(crate) fn wait_for_next_sync(&self) {
+        let mut state = self.0.state();
+        state.is_sync_waiting = false;
+        state.lets_one_through = true;
+        drop(state);
+        self.0.changed.notify_all();
+        self.wait_for_sync();
+    }
 }
 
 impl Drop for HeldSyncs {

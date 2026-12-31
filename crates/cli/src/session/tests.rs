@@ -10,7 +10,6 @@ use std::{
     path::Path, thread,
 };
 use tokio_util::sync::CancellationToken;
-use watchy::SyncMode;
 
 // --- Debug commands ---
 
@@ -34,12 +33,12 @@ fn debug_status_answers_while_a_root_is_stuck() {
     let dir = tempfile::tempdir().expect("directory created");
     let watching = test.test_root.registry.resolve(dir.path(), IfNotWatched::Watch);
     let other = block(watching).expect("the root can be watched");
-    block(other.update(SyncMode::Normal, None)).expect("the root can be read");
+    block(other.sync_fully(None)).expect("the root can be read");
     let root = test.root.clone();
     let held = root.hold_syncs();
     fs::write(root.path().join("file"), "").expect("file written");
     thread::scope(|scope| {
-        let stuck = scope.spawn(|| block(root.update(SyncMode::Normal, None)));
+        let stuck = scope.spawn(|| block(root.sync_fully(None)));
         held.wait_for_sync();
         let answer = block(test.debug("debug-status"));
         let roots = answer["roots"].as_array().expect("roots is a list");
@@ -111,6 +110,8 @@ fn a_root_that_isnt_utf8_doesnt_hide_the_others() {
     let warning = answer["warning"].as_str().expect("it is a string");
     assert!(warning.contains("UTF-8"), "{warning}");
 }
+
+// --- Names that aren't UTF-8 ---
 
 // --- A daemon that is exiting ---
 

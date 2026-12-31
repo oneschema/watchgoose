@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use crate::{
+    clock::{Clock, Era},
+    fields::{Field, FieldList},
+    file::Found,
+    filename::FileName,
+    utf8::{AcceptedStrings, LeftOut},
+    value::{Object, Table, Value},
+};
+use std::cmp::Reverse;
+use watchy::{
+    FileKind, Stat,
+    view::{Stamp, Tick},
+};
+
+const S_IFSOCK: u32 = 0o140_000;
+const S_IFLNK: u32 = 0o120_000;
+const S_IFREG: u32 = 0o100_000;
+const S_IFBLK: u32 = 0o060_000;
+const S_IFDIR: u32 = 0o040_000;
+const S_IFCHR: u32 = 0o020_000;
+const S_IFIFO: u32 = 0o010_000;
+
+#[derive(Debug)]
+pub struct Rows<'a> {
+    fields: &'a [(&'static str, Field)],
+    // <llm-prose>
+    /// Stores all rows back to back. When `fields` is empty, each row is an empty object
+    /// so there is still one item per file.
+    // </llm-prose>
+    cells: Vec<Value>,
+    changed: Vec<Tick>,
+    accepted: AcceptedStrings,
+    left_out: LeftOut,
+}
+
+impl<'a> Rows<'a> {
+    pub fn new(fields: &'a FieldList, accepted: AcceptedStrings) -> Self {
+        Self {
+            fields: &fields.fields,
+            cells: Vec::new(),
+            changed: Vec::new(),
+            accepted,
+            left_out: LeftOut::default(),
+        }
+    }
+
+    // <llm-prose>
+    /// Pre-allocating saves memory on large answers, because a growing `Vec` can need
+    /// three times its old memory while moving its items.
+    // </llm-prose>
+    pub fn reserve(&mut self, rows: usize) {
+        self.cells.reserve_exact(rows * self.fields.len().max(1));
+        self.changed.reserve_exact(rows);
+    }
+
+    pub fn push(
+        &mut self,
+        name: FileName<'_>,
+        file: Found<'_>,
+        is_new: bool,
+        context: &RenderContext,
+    ) {
+        let changed = file.changed().tick;
+        // <llm-prose>
+        // We leave the file out regardless of the requested fields, so every answer lists
+        // the same files.
+        // </llm-prose>
+        if !self.accepted.include(name.as_bytes()) {
+            self.left_out.files += 1;
+            return;
+        }
+        if self.fields.is_empty() {
+            self.cells.push(Value::Object(Object::new()));
+        }
+        let stat = file.stat();
+        let cells = self
+            .fields
+            .iter()
+            .map(|(_, field)| context.render(name, file, stat.as_ref(), is_new, *field));
+        self.cells.extend(cells);
+        self.changed.push(changed);
+    }
+
+    // <llm-prose>
+    /// Sorts rows with the latest changes first to match `View::changed_since`. Callers
+    /// must push rows in path order beforehand, because ties are broken by row index
+    /// rather than path.
+    // </llm-prose>
+    pub fn sort_by_change(&mut self) {
+        let mut order: Vec<usize> = (0..self.changed.len()).collect();
+        order.sort_unstable_by_key(|row| (Reverse(self.changed[*row]), Reverse(*row)));
+        reorder(&mut self.cells, self.fields.len().max(1), &order);
+        reorder(&mut self.changed, 1, &order);
+    }
+
+    pub fn into_matches(self) -> Matches {
+        let files = match self.fields {
+            [] | [_] => Files::List(self.cells),
+            fields => {
+                let columns = fields.iter().map(|(name, _)| (*name).to_owned()).collect();
+                Files::Table(Box::new(Table { columns, cells: self.cells }))
+            }
+        };
+        Matches { files, left_out: self.left_out }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Matches {
+    pub files: Files,
+    pub left_out: LeftOut,
+}
+
+// <llm-prose>
+/// Moves each row `order[i]` to `i` in place to avoid a second copy of the rows, which
+/// would take a lot of memory for a large answer.
+///
+/// Each row is `width` consecutive items, and `order` must contain every row index once.
+// </llm-prose>
+fn reorder<T>(cells: &mut [T], width: usize, order: &[usize]) {
+    let mut is_done = vec![false; order.len()];
+    for first in 0..order.len() {
+        let mut to = first;
+        while !is_done[to] {
+            is_done[to] = true;
+            let from = order[to];
+            if !is_done[from] {
+                for column in 0..width {
+                    cells.swap(to * width + column, from * width + column);
+                }
+                to = from;
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Files {
+    List(Vec<Value>),
+    Table(Box<Table>),
+}
+
+impl From<Files> for Value {
+    fn from(files: Files) -> Self {
+        match files {
+            Files::List(files) => Self::Array(files),
+            Files::Table(table) => Self::Table(table),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RenderContext {
+    pub era: Era,
+}
+
+impl RenderContext {
+    fn render(
+        &self,
+        name: FileName<'_>,
+        file: Found<'_>,
+        stat: Option<&Stat>,
+        is_new: bool,
+        field: Field,
+    ) -> Value {
+        let from_stat = |read: fn(&Stat) -> u64| {
+            stat.map_or(Value::Null, |stat| Value::Int(read(stat).cast_signed()))
+        };
+        match field {
+            Field::Name => Value::Bytes(name.as_bytes().to_vec()),
+            Field::Exists => Value::Bool(file.exists()),
+            Field::New => Value::Bool(is_new),
+            Field::Size => from_stat(|stat| stat.size),
+            Field::Mode => from_stat(|stat| {
+                u64::from(stat.permissions.bits() | type_bits(stat.kind))
+            }),
+            Field::Uid => from_stat(|stat| stat.uid.0.into()),
+            Field::Gid => from_stat(|stat| stat.gid.0.into()),
+            Field::Ino => from_stat(|stat| stat.id.ino.0),
+            Field::Dev => from_stat(|stat| stat.id.dev.0),
+            Field::Nlink => from_stat(|stat| stat.nlink),
+            Field::Type => Value::text(type_letter(file.kind())),
+            Field::CreatedClock => self.clock(file.created()),
+            Field::ObservedClock => self.clock(file.changed()),
+            Field::Time(time, unit) => {
+                stat.map_or(Value::Null, |stat| unit.convert(time.of(stat)))
+            }
+        }
+    }
+
+    fn clock(&self, stamp: Stamp) -> Value {
+        Value::text(Clock { era: self.era, tick: stamp.tick }.to_string())
+    }
+}
+
+fn type_bits(kind: FileKind) -> u32 {
+    match kind {
+        FileKind::File => S_IFREG,
+        FileKind::Dir => S_IFDIR,
+        FileKind::Symlink => S_IFLNK,
+        FileKind::Fifo => S_IFIFO,
+        FileKind::Socket => S_IFSOCK,
+        FileKind::CharDevice => S_IFCHR,
+        FileKind::BlockDevice => S_IFBLK,
+        FileKind::Unknown => 0,
+    }
+}
+
+fn type_letter(kind: Option<FileKind>) -> &'static str {
+    match kind {
+        Some(FileKind::File) => "f",
+        Some(FileKind::Dir) => "d",
+        Some(FileKind::Symlink) => "l",
+        Some(FileKind::Fifo) => "p",
+        Some(FileKind::Socket) => "s",
+        Some(FileKind::CharDevice) => "c",
+        Some(FileKind::BlockDevice) => "b",
+        Some(FileKind::Unknown) | None => "?",
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use hegel::{TestCase, generators as gs};
+
+    #[hegel::test(test_cases = 1000)]
+    fn reordering_moves_whole_rows(tc: TestCase) {
+        let keys = tc.draw(gs::vecs(gs::integers::<u8>()).max_size(30));
+        let mut order: Vec<usize> = (0..keys.len()).collect();
+        order.sort_by_key(|row| keys[*row]);
+        for width in 1..4 {
+            let mut cells: Vec<_> = (0..keys.len() * width).collect();
+            reorder(&mut cells, width, &order);
+            let expected = order.iter().flat_map(|row| row * width..(row + 1) * width);
+            assert_eq!(cells, expected.collect::<Vec<_>>());
+        }
+    }
+}

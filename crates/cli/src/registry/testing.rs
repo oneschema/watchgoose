@@ -2,7 +2,7 @@
 
 use super::*;
 #[cfg(target_os = "linux")]
-use crate::clock::Clock;
+use crate::{clock::Clock, query::Query, value::Value};
 use crate::{
     environment::Limits,
     paths::LogTarget,
@@ -11,11 +11,18 @@ use crate::{
     system::raise_file_limit,
 };
 #[cfg(target_os = "linux")]
+use rustix::{
+    fs::{AtFlags, CWD, Timespec, Timestamps, UTIME_NOW, utimensat},
+    process::{Resource, Rlimit, getrlimit, setrlimit},
+};
+#[cfg(target_os = "linux")]
 use std::sync::mpsc as std_mpsc;
 use std::{fs, sync::LazyLock, thread, time::Duration};
 use tempfile::TempDir;
 #[cfg(target_os = "linux")]
 use tokio::runtime::{Builder, Runtime};
+#[cfg(target_os = "linux")]
+use watchy::RelPath;
 use watchy::SyncMode;
 
 #[cfg(target_os = "linux")]
@@ -56,6 +63,13 @@ pub(crate) fn block<F: Future>(future: F) -> F::Output {
 
 pub(crate) fn watched_paths(registry: &Registry) -> Vec<PathBuf> {
     block(registry.paths()).expect("the registry is running")
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn parse_query(entries: &[(&str, Value)]) -> Arc<Query> {
+    let spec = entries.iter().map(|(key, value)| ((*key).to_owned(), value.clone()));
+    let query = Query::parse(&spec.collect(), CaseSensitivity::Sensitive);
+    Arc::new(query.expect("the query is valid"))
 }
 
 pub(crate) fn wait_until<F: FnMut() -> bool>(what: &str, mut is_done: F) {
@@ -111,6 +125,88 @@ impl Drop for MovedAway {
     }
 }
 
+#[cfg(target_os = "linux")]
+struct NoMoreFiles(Rlimit);
+
+#[cfg(target_os = "linux")]
+impl NoMoreFiles {
+    fn new() -> Self {
+        let limits = getrlimit(Resource::Nofile);
+        // <llm-prose>
+        // The runtime already uses descriptors below 4, and a lower limit would make
+        // duplicating a descriptor fail with a different error.
+        // </llm-prose>
+        setrlimit(Resource::Nofile, Rlimit { current: Some(4), ..limits })
+            .expect("limit lowered");
+        Self(limits)
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for NoMoreFiles {
+    fn drop(&mut self) {
+        setrlimit(Resource::Nofile, self.0).expect("limit raised");
+    }
+}
+
+// <llm-prose>
+/// Leaves neither `from` nor `to` in the newest view, and creates the files `one` and
+/// `two` in the root.
+// </llm-prose>
+#[cfg(target_os = "linux")]
+pub(crate) fn rename_during_failing_sync(root: &Arc<Root>, from: &str, to: &str) {
+    rename_with_gates(root, from, to, ["one", "two"]);
+    let view = root.view_for_test();
+    let is_known = |name: &str| {
+        let path = RelPath::new(name.as_bytes()).expect("path is valid");
+        view.file(&path).is_some_and(|file| file.exists())
+    };
+    assert_eq!([from, to, "two"].map(is_known), [false, false, true]);
+}
+
+// <llm-prose>
+/// Renames `from` to `to` during a failing sync. `from` must be directly in the root, and
+/// `one` and `two` must never have been used.
+///
+/// 1. The first sync stops at `one` while we touch `from` to generate an event and create
+///    `two`.
+/// 2. The second sync lists the root and stops at `two`, and we rename `from`.
+/// 3. The second sync doesn't find `from` and tries to list the root again, which fails
+///    because the process can't open more files.
+// </llm-prose>
+#[cfg(target_os = "linux")]
+pub(crate) fn rename_with_gates(
+    root: &Arc<Root>,
+    from: &str,
+    to: &str,
+    [one, two]: [&str; 2],
+) {
+    let at = |name: &str| root.path().join(name);
+    let sync = || {
+        let root = root.clone();
+        let sync = async move { root.sync_library(SyncMode::Events, None).await };
+        runtime().spawn(sync)
+    };
+    let held = root.hold_syncs();
+    fs::write(at(one), "").expect("file written");
+    let first = sync();
+    held.wait_for_sync();
+    let now = Timespec { tv_sec: 0, tv_nsec: UTIME_NOW };
+    let now = Timestamps { last_access: now, last_modification: now };
+    utimensat(CWD, at(from), &now, AtFlags::SYMLINK_NOFOLLOW).expect("times set");
+    fs::write(at(two), "").expect("file written");
+    let second = sync();
+    held.wait_for_next_sync();
+    fs::rename(at(from), at(to)).expect("file renamed");
+    let no_files = NoMoreFiles::new();
+    drop(held);
+    let (_, second) = block(async { (first.await, second.await) });
+    drop(no_files);
+    let second = second.expect("the sync doesn't panic");
+    let error = second.map(drop).expect_err("the root can't be listed again");
+    assert!(error.to_string().contains("Too many open files"), "{error}");
+}
+
 pub(crate) fn watch_quietly(
     registry: &Registry,
     path: &Path,
@@ -150,9 +246,7 @@ impl TestRoot {
         let config = Arc::new(UserConfig::default());
         let registry = start_registry(config, Limits::default(), runtime.clone());
         let root = watch(&registry, &path, &runtime);
-        runtime
-            .block_on(root.update(SyncMode::Normal, None))
-            .expect("the root can be read");
+        runtime.block_on(root.sync_fully(None)).expect("the root can be read");
         Self { registry, root, _dir: dir }
     }
 
@@ -166,6 +260,26 @@ impl TestRoot {
         let reason = "the test ends it";
         let answer = self.registry.end_if_idle(&self.root, now, reason);
         block(answer)
+    }
+
+    // <llm-prose>
+    /// Linking the file outside the root makes queries report it for about two seconds
+    /// after each write, even if it looks unchanged.
+    // </llm-prose>
+    #[cfg(target_os = "linux")]
+    pub(crate) fn create_linked(&self, name: &str) {
+        let file = self.root.path().join(name);
+        fs::write(&file, "").expect("file written");
+        let above = self.root.path().parent().expect("the root is in a directory");
+        fs::hard_link(&file, above.join(name)).expect("link created");
+        block(self.root.sync_fully(None)).expect("the root can be read");
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn has_doubt(&self, name: &str) -> bool {
+        let path = RelPath::new(name.as_bytes()).expect("path is valid");
+        let view = self.root.view_for_test();
+        view.file(&path).expect("the file is there").has_doubt()
     }
 
     pub(crate) fn begin_command(&self) -> RootInUse {
@@ -187,7 +301,7 @@ pub(crate) fn write_unnoticed(root: &Root) -> Clock {
     let file = dir.join("file");
     fs::create_dir_all(&dir).expect("directory created");
     fs::write(&file, "").expect("file written");
-    block(root.update(SyncMode::Normal, None)).expect("the root can be read");
+    block(root.sync_fully(None)).expect("the root can be read");
     let before = root.latest_clock();
     let loss = || root.view_for_test().last_loss().map(|loss| loss.noticed);
     let earlier = loss();

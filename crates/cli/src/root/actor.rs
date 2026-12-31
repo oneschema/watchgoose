@@ -9,12 +9,14 @@
 use super::{
     Root, Snapshot, SyncError, WatchEnd,
     barrier::{BarrierFailures, Losses, describe_loss},
+    cursors::Cursors,
     journal::{JournalLog, JournalNews, describe_unusable},
 };
 #[cfg(test)]
 use crate::inspect::Inspect;
-use crate::{registry::IdleAnswer, runtime::sleep_until_time};
+use crate::{names::CursorName, registry::IdleAnswer, runtime::sleep_until_time};
 use std::{
+    collections::BTreeMap,
     fmt, mem,
     path::PathBuf,
     sync::Arc,
@@ -48,6 +50,17 @@ pub(super) enum Message {
     CountRecrawl {
         reply: Reply<()>,
     },
+    FindCursor {
+        name: CursorName,
+        reply: Reply<Option<Tick>>,
+    },
+    MoveCursor {
+        name: CursorName,
+        tick: Tick,
+    },
+    Cursors {
+        reply: Reply<BTreeMap<CursorName, Tick>>,
+    },
     ForgetDeleted {
         min_age: Duration,
         reply: Reply<Result<(), SyncError>>,
@@ -77,6 +90,7 @@ pub struct RootActor {
     pub(super) root: Arc<Root>,
     inbox: Inbox<Message>,
     status: watch::Sender<RootStatus>,
+    cursors: Cursors,
     barrier_failures: BarrierFailures,
     pub(super) losses: Losses,
     journal: JournalLog,
@@ -107,6 +121,7 @@ impl RootActor {
             root,
             inbox,
             status,
+            cursors: Cursors::default(),
             barrier_failures: BarrierFailures::default(),
             losses: Losses::default(),
             journal: JournalLog::default(),
@@ -158,6 +173,13 @@ impl RootActor {
             Message::CountRecrawl { reply } => {
                 self.status.send_modify(|status| status.recrawls += 1);
                 let _ = reply.send(());
+            }
+            Message::FindCursor { name, reply } => {
+                let _ = reply.send(self.cursors.get(&name));
+            }
+            Message::MoveCursor { name, tick } => self.cursors.advance(&name, tick),
+            Message::Cursors { reply } => {
+                let _ = reply.send(self.cursors.ticks());
             }
             Message::ForgetDeleted { min_age, reply } => {
                 self.start_forgetting(min_age, Some(reply));
@@ -361,6 +383,7 @@ impl RootActor {
     fn note_forgotten(&mut self) -> Result<(), SyncError> {
         let view = self.root.watched.view()?;
         let forgotten = view.forgotten().through.tick;
+        self.cursors.forget_before(forgotten);
         if mem::replace(&mut self.forgotten, forgotten) != forgotten {
             // <llm-prose>
             // Forgetting deletions can force a client to get a complete list. That

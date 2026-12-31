@@ -130,8 +130,8 @@ fn durations_in_a_config_file_can_be_huge() {
         // `gc_age_seconds` isn't used for a day, so for it this checks only that the
         // watch works.
         // </llm-prose>
-        let answer = client.send(&json!(["clock", root, {"sync_timeout": 60_000}]));
-        assert!(answer["clock"].is_string(), "{answer}");
+        let answer = client.query(&root, &json!({"fields": ["name"]}));
+        assert!(names(&answer).contains(&"file".into()));
     }
 }
 
@@ -149,6 +149,7 @@ fn roots_share_the_configured_limit_on_directories() {
         let root = temp_root();
         fs::create_dir_all(root.join("a/b")).expect("directories created");
         watch(&mut client, &root);
+        client.query(&root, &json!({"fields": ["name"]}));
         root
     });
     let counts = roots.each_ref().map(|root| {
@@ -368,6 +369,39 @@ fn a_new_command_never_reaches_a_daemon_that_was_told_to_stop() {
     assert_eq!(error.kind(), io::ErrorKind::NotFound);
 }
 
+// <llm-prose>
+// `not_reading`'s answer echoes the 20 MiB name, which won't fit in the socket buffer.
+// </llm-prose>
+#[test]
+fn busy_clients_dont_keep_the_daemon_from_exiting() {
+    let (mut daemon, mut client, root) = start_watching();
+    let mut log = daemon.connect();
+    let answer = log.send(&json!(["log-level", "debug"]));
+    assert_eq!(answer["log_level"], json!("debug"), "{answer}");
+    let send = |request: String| {
+        let mut other = daemon.connect();
+        other.stream.get_mut().write_all(request.as_bytes()).expect("request sent");
+        other
+    };
+    let half = send("[\"ver".to_owned());
+    let week = 7 * 24 * 60 * 60 * 1000_u64;
+    let settle = json!({"settle_period": week, "settle_timeout": week});
+    let waiting = send(json!(["query", root, settle]).to_string() + "\n");
+    log.wait_for_command("query");
+    let mut not_reading = send(json!(["x".repeat(20 << 20)]).to_string() + "\n");
+    let start = not_reading.stream.fill_buf().expect("the answer starts to arrive");
+    assert_ne!(start, b"");
+
+    let answer = client.send(&json!(["shutdown-server"]));
+    assert_eq!(answer["shutdown-server"], json!(true), "{answer}");
+    // <llm-prose>
+    // The daemon must exit without a signal, whereas `stop` would send one.
+    // </llm-prose>
+    let status = daemon.child.wait().expect("the daemon is a child");
+    assert!(status.success(), "{status}");
+    drop((half, waiting, not_reading));
+}
+
 #[test]
 fn a_daemon_starts_although_the_tool_is_gone() {
     let dir = TempDir::new().expect("directory created");
@@ -437,6 +471,7 @@ fn other_users_can_look_but_not_change_anything() {
         "get-sockname",
         "list-capabilities",
         "log",
+        "query",
         "version",
         "watch",
         "watch-list",
@@ -452,6 +487,7 @@ fn other_users_can_look_but_not_change_anything() {
         let answer = other.send(&json!([command, root]));
         assert_eq!(answer["watch"], json!(root), "{answer}");
     }
+    other.query(&root, &json!({}));
     assert_eq!(owner.send(&json!(["watch-list"]))["roots"], json!([root]));
 }
 

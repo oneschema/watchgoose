@@ -229,7 +229,7 @@ fn a_project_and_the_user_can_both_ignore_directories() {
     });
     let root = block(registry.resolve(dir.path(), IfNotWatched::Watch));
     let root = root.expect("the root can be watched");
-    block(root.update(SyncMode::Normal, None)).expect("the root can be read");
+    block(root.sync_fully(None)).expect("the root can be read");
     let view = root.view_for_test();
     let is_known = |name: &str| {
         let path = RelPath::new(name.as_bytes()).expect("path is valid");
@@ -241,7 +241,7 @@ fn a_project_and_the_user_can_both_ignore_directories() {
     assert_eq!(block(registry.end_watch(&root, "the test ends it")), Ok(true));
     let root = block(registry.resolve(dir.path(), IfNotWatched::Watch));
     let root = root.expect("the root can be watched again");
-    block(root.update(SyncMode::Normal, None)).expect("the root can be read");
+    block(root.sync_fully(None)).expect("the root can be read");
     let project = RelPath::new(b"project").expect("path is valid");
     assert!(root.view_for_test().file(&project).is_some());
     block(registry.shut_down());
@@ -376,7 +376,7 @@ fn lookups_that_hang_leave_threads_for_roots() {
     fs::write(path.join("file"), "").expect("file written");
     runtime.block_on(async {
         let limit = Some(TimeLimit::since(Instant::now(), Duration::from_secs(30)));
-        root.update(SyncMode::Normal, limit).await.expect("the root can be read");
+        root.sync_fully(limit).await.expect("the root can be read");
         // <llm-prose>
         // `is_known_to_be_canonical` can return `false` while any process mounts or
         // unmounts something, making `resolve` wait for a lookup permit that the blocked
@@ -469,7 +469,7 @@ fn a_root_whose_sync_hangs_can_be_deleted() {
     for (number, delete) in deletions.into_iter().enumerate() {
         let root = block(registry.resolve(dir.path(), IfNotWatched::Watch));
         let root = root.expect("the root can be watched");
-        block(root.update(SyncMode::Normal, None)).expect("the root can be read");
+        block(root.sync_fully(None)).expect("the root can be read");
         let held = root.hold_syncs();
         let file = root.path().join(number.to_string());
         fs::write(file, "").expect("file written");
@@ -508,7 +508,7 @@ fn the_status_shows_a_first_crawl_that_hangs() {
     assert!(crawl.starts_with("crawling for "), "{crawl}");
     drop(held);
 
-    block(root.update(SyncMode::Normal, None)).expect("the root can be read");
+    block(root.sync_fully(None)).expect("the root can be read");
     let (is_done, crawl) = look();
     assert_eq!(is_done, Some(true));
     assert!(crawl.starts_with("crawl completed "), "{crawl}");

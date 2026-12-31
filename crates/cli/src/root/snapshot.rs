@@ -17,6 +17,10 @@ impl Snapshot {
     pub(super) fn new(view: Arc<View>) -> Self {
         Self(view)
     }
+
+    pub(super) fn into_view(self) -> Arc<View> {
+        self.0
+    }
 }
 
 impl Deref for Snapshot {

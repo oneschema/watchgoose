@@ -5,6 +5,7 @@ use crate::harness::{
     *,
 };
 use rustix::termios::{Winsize, tcsetwinsize};
+use serde_json::json;
 use std::{
     collections::HashMap,
     fs,
@@ -78,7 +79,8 @@ fn assert_same_everywhere<F: FnMut() -> Command>(mut command: F) {
 
 #[test]
 fn a_terminal_changes_only_the_style() {
-    let (daemon, _client, root) = start_watching_files(&["src/a", "b"]);
+    let (daemon, mut client, root) = start_watching_files(&["src/a", "b"]);
+    client.query(&root, &json!({}));
     let recorder = Recorder::start(&daemon);
     let stopped = ToolDir::new();
     let commands: [&[&str]; 7] = [

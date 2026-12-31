@@ -19,6 +19,8 @@ pub enum CommandError {
     Failed(String),
     #[error("watchman::CommandValidationError: failed to validate command: {0}")]
     Validation(String),
+    #[error("watchman::QueryParseError: failed to parse query: {0}")]
+    QueryParse(String),
     #[error("watchman::QueryExecError: query failed: {0}")]
     QueryExec(String),
     #[error("watchman::RootResolveError: failed to resolve root: {0}")]
@@ -36,6 +38,10 @@ impl CommandError {
 
     pub fn duplicate_key(key: &str) -> Self {
         Self::validation(format!("the key `{key}` is there twice"))
+    }
+
+    pub fn query_parse<M: Display>(message: M) -> Self {
+        Self::QueryParse(message.to_string())
     }
 
     pub fn query_exec<M: Display>(message: M) -> Self {
