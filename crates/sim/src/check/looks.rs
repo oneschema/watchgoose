@@ -7,17 +7,18 @@ use crate::{
         seen::{Seen, everything},
     },
     hidden::Hidden,
+    platform::SimPlatform,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use watchy_core::{
     engine::SyncMode,
     path::RelPath,
-    platform::{Platform, Scope},
+    platform::Scope,
     stat::{FileId, FileKind},
     store::{Evidence, State},
 };
 
-impl<P: Platform> Checker<P> {
+impl<P: SimPlatform> Checker<P> {
     pub(super) fn needs_reasons_to_look(&self, mode: SyncMode) -> bool {
         let is_ordinary = match mode {
             SyncMode::Normal | SyncMode::Events => self.engine.lost_events().is_none(),
@@ -39,6 +40,7 @@ impl<P: Platform> Checker<P> {
         before: &BTreeMap<RelPath, State>,
         own_looks: &BTreeSet<RelPath>,
         stats: u64,
+        expected_stats: Option<u64>,
     ) -> Result<(), String> {
         if self.has_crawled() {
             return Ok(());
@@ -128,8 +130,12 @@ impl<P: Platform> Checker<P> {
         }
         let is_quiet =
             hints.is_empty() && !has_changed(&RelPath::root()) && own_looks.is_empty();
-        if is_quiet && stats != 1 {
-            return Err(format!("a sync without hints made {stats} stats, not 1"));
+        if is_quiet && expected_stats != Some(stats) {
+            return Err(format!(
+                "a sync without hints made {stats} stats, not {expected_stats:?} (`None` \
+                 means that the root's association was replaced for no reason, or is \
+                 wrong about whether the root has settled)"
+            ));
         }
         Ok(())
     }

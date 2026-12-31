@@ -1,11 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use crate::{check::Checker, path::SimPath, world::World};
-use watchy_core::{engine::Difference, path::RelPath, platform::Platform, stat::Ino};
+use crate::{
+    check::Checker,
+    path::SimPath,
+    platform::SimPlatform,
+    world::{System, World},
+};
+use watchy_core::{engine::Difference, path::RelPath, stat::Ino};
 
-impl<P: Platform> Checker<P> {
+impl<P: SimPlatform> Checker<P> {
     pub(super) fn check_watches(&self) -> Result<(), String> {
         let world = self.world.borrow();
+        match world.system {
+            System::Linux => {}
+            System::Illumos => return Ok(()),
+        }
         for (path, state) in self.store.dirs() {
             let Some(known) = self.known_ino(&path) else { continue };
             let is_there = !self.is_replaced(&world, &path)

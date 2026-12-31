@@ -9,6 +9,7 @@
 use crate::path::SimPath;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    mem,
     time::Duration,
 };
 use unicode_normalization::UnicodeNormalization;
@@ -76,6 +77,7 @@ pub struct Inode {
     pub nlink: u64,
     pub mtime: Timestamp,
     pub ctime: Timestamp,
+    mtime_before: Timestamp,
     pub version: Version,
     generation: Generation,
     pub mount: Mount,
@@ -136,11 +138,17 @@ pub enum Op {
     Close(Descriptor),
     Chmod(SimPath, Permissions),
     // <llm-prose>
+    /// On illumos, creating a file in a directory with an mtime in the future generates
+    /// no event.
+    // </llm-prose>
+    SetMtimeAhead(SimPath, Duration),
+    // <llm-prose>
     /// Advances uptime and the system clock. If `SimFs::clock_drift` is nonzero, the
     /// system clock advances by slightly more or less.
     // </llm-prose>
     AdvanceClock(Duration),
     TurnBackClock(Duration),
+    SetClockAhead(Duration),
     // <llm-prose>
     /// Mounts a new file system over a file or directory, hiding what was there until
     /// `Unmount`.
@@ -150,6 +158,20 @@ pub enum Op {
     // </llm-prose>
     Mount(SimPath),
     Unmount(SimPath),
+    // <llm-prose>
+    /// No files change, but illumos still removes the associations on the file system.
+    // </llm-prose>
+    FailToUnmount,
+    // <llm-prose>
+    /// `World` handles this and `SimFs` ignores it.
+    // </llm-prose>
+    FailInPorts(PortFailure, usize),
+    TakeSnapshot,
+    // <llm-prose>
+    /// Reverts every file and its timestamps to the last snapshot without generating any
+    /// events, like `zfs rollback`.
+    // </llm-prose>
+    RollBack,
 }
 
 // <llm-prose>
@@ -166,6 +188,20 @@ impl PartsPerMillion {
         let difference = step.mul_f64(f64::from(self.0.unsigned_abs()) / 1e6);
         if self.0 < 0 { step - difference } else { step + difference }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortFailure {
+    // <llm-prose>
+    /// The kernel runs out of memory, so a new association, or the event of one that the
+    /// kernel removes, is lost.
+    // </llm-prose>
+    Allocation,
+    // <llm-prose>
+    /// The kernel watches the file but skips the timestamp comparison, so a change
+    /// between watchy's `stat` and the call generates no event.
+    // </llm-prose>
+    Comparison,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,6 +291,18 @@ pub enum Effect {
     /// The `Dirent` has the inode that the name now refers to.
     // </llm-prose>
     MountChanged(Dirent),
+    UnmountAttempted,
+    RolledBack,
+}
+
+// <llm-prose>
+/// Mount points aren't saved, because a snapshot and a rollback both fail while anything
+/// is mounted.
+// </llm-prose>
+#[derive(Clone, Debug)]
+struct Snapshot {
+    inodes: BTreeMap<Ino, Inode>,
+    free: BTreeMap<Ino, Timestamp>,
 }
 
 // <llm-prose>
@@ -290,6 +338,7 @@ pub struct SimFs {
     // Maps each mount point to the inode it hides.
     // </llm-prose>
     mounts: BTreeMap<Place, Ino>,
+    snapshot: Option<Snapshot>,
     open: Vec<OpenFile>,
     // <llm-prose>
     /// Ancestor directories of an open file, which the kernel can't free even after they
@@ -314,6 +363,7 @@ impl SimFs {
             nlink: 2,
             mtime: Timestamp { secs: 0, nanos: 0 },
             ctime: Timestamp { secs: 0, nanos: 0 },
+            mtime_before: Timestamp { secs: 0, nanos: 0 },
             version: Version(0),
             generation: Generation(0),
             mount: Mount { id: MountId::Unique(0), is_root: false },
@@ -333,6 +383,7 @@ impl SimFs {
             reuse_mount_ids: false,
             has_remote_dirs: false,
             mounts: BTreeMap::new(),
+            snapshot: None,
             open: Vec::new(),
             above_open: BTreeSet::new(),
         }
@@ -348,6 +399,10 @@ impl SimFs {
 
     pub(crate) fn is_remote(&self, dir: Ino) -> bool {
         self.inodes.get(&dir).is_some_and(|inode| inode.is_remote)
+    }
+
+    pub(crate) fn has_later_mtime(&self, dir: Ino) -> bool {
+        self.inodes.get(&dir).is_some_and(|inode| inode.mtime > inode.mtime_before)
     }
 
     pub fn is_mounted(&self, entry: &Dirent) -> bool {
@@ -372,6 +427,20 @@ impl SimFs {
             .keys()
             .flat_map(|place| self.paths_of_name(place.dir, &place.name))
             .collect()
+    }
+
+    pub fn live_paths(&self) -> Vec<(SimPath, Ino)> {
+        let mut found = Vec::new();
+        let mut pending = vec![(SimPath::top(), TOP)];
+        while let Some((dir_path, dir)) = pending.pop() {
+            for (name, ino) in self.entries(dir).unwrap_or_default() {
+                let entry = (dir_path.join(name), *ino);
+                pending.push(entry.clone());
+                found.push(entry);
+            }
+        }
+        found.sort();
+        found
     }
 
     pub(crate) fn paths_below(&self, top: Ino) -> Vec<RelPath> {
@@ -547,7 +616,9 @@ impl SimFs {
             | Effect::WrittenWhileOpen(_)
             | Effect::WrittenWithoutName(_)
             | Effect::AttributesChanged(_)
-            | Effect::MountChanged(_) => return,
+            | Effect::MountChanged(_)
+            | Effect::UnmountAttempted
+            | Effect::RolledBack => return,
         };
         for (from, to) in &moves {
             if to.is_none() && self.is_above_open_file(from.ino) {
@@ -586,6 +657,10 @@ impl SimFs {
             Op::Exchange(a, b) => self.exchange(a, b),
             Op::Mount(path) => self.mount(path),
             Op::Unmount(path) => self.unmount(path),
+            Op::FailToUnmount => Ok(vec![Effect::UnmountAttempted]),
+            Op::FailInPorts(..) => Ok(Vec::new()),
+            Op::TakeSnapshot => self.take_snapshot(),
+            Op::RollBack => self.roll_back(),
             Op::Write(path) => {
                 let entry = self.file(path)?;
                 self.write(entry.ino);
@@ -604,9 +679,20 @@ impl SimFs {
                 self.inode_mut(entry.ino).permissions = *permissions;
                 Ok(vec![Effect::AttributesChanged(entry)])
             }
+            Op::SetMtimeAhead(path, ahead) => {
+                let entry = self.dirent(path)?;
+                let mtime = to_timestamp(self.now + *ahead);
+                self.touch_ctime(entry.ino);
+                self.inode_mut(entry.ino).mtime = mtime;
+                Ok(vec![Effect::AttributesChanged(entry)])
+            }
             Op::AdvanceClock(step) => {
                 self.now += self.clock_drift.applied_to(*step);
                 self.uptime += *step;
+                Ok(Vec::new())
+            }
+            Op::SetClockAhead(step) => {
+                self.now += *step;
                 Ok(Vec::new())
             }
             Op::TurnBackClock(step) => {
@@ -614,6 +700,33 @@ impl SimFs {
                 Ok(Vec::new())
             }
         }
+    }
+
+    fn take_snapshot(&mut self) -> Result<Vec<Effect>, Errno> {
+        if !self.mounts.is_empty() {
+            return Err(EBUSY);
+        }
+        self.snapshot =
+            Some(Snapshot { inodes: self.inodes.clone(), free: self.free.clone() });
+        // <llm-prose>
+        // Without this, rolling back a write made right after the snapshot could change
+        // the contents while `stat` stays the same.
+        // </llm-prose>
+        self.now += self.granularity;
+        Ok(Vec::new())
+    }
+
+    fn roll_back(&mut self) -> Result<Vec<Effect>, Errno> {
+        if !self.mounts.is_empty() {
+            return Err(EBUSY);
+        }
+        let Snapshot { inodes, free } = self.snapshot.clone().ok_or(ENOENT)?;
+        let now = to_timestamp(self.now);
+        let replaced = mem::replace(&mut self.inodes, inodes);
+        self.free = free;
+        let is_gone = |ino: &Ino| !self.inodes.contains_key(ino);
+        self.free.extend(replaced.into_keys().filter(is_gone).map(|ino| (ino, now)));
+        Ok(vec![Effect::RolledBack])
     }
 
     fn open(&mut self, path: &SimPath) -> Result<Vec<Effect>, Errno> {
@@ -732,6 +845,7 @@ impl SimFs {
                 nlink,
                 mtime: now,
                 ctime: now,
+                mtime_before: now,
                 version: Version(id),
                 generation: Generation(id),
                 mount,
@@ -805,6 +919,10 @@ impl SimFs {
                 inode.mount.id = MountId::Reusable(id);
             }
         }
+    }
+
+    pub(crate) fn has_volume(&self, id: MountId) -> bool {
+        self.inodes.values().any(|inode| inode.mount.id == id)
     }
 
     fn new_mount_id(&mut self) -> MountId {
@@ -967,6 +1085,24 @@ impl SimFs {
         Ok(Place { dir, name })
     }
 
+    pub(crate) fn entry_in(&self, dir: Ino, name: &Name) -> Result<Dirent, Errno> {
+        self.find(&Place { dir, name: name.clone() })?.ok_or(ENOENT)
+    }
+
+    // <llm-prose>
+    /// Returns `ENOENT` for a directory with no entry, such as `TOP` or one that a mount
+    /// hides.
+    // </llm-prose>
+    pub(crate) fn entry_of_dir(&self, wanted: Ino) -> Result<Dirent, Errno> {
+        let find_in = |dir: &Ino| {
+            let entries = self.entries(*dir).ok()?.iter();
+            let mut entries = entries.filter(|(_, child)| *child == wanted);
+            let (name, ino) = entries.next()?;
+            Some(Dirent { dir: *dir, name: name.clone(), ino: *ino })
+        };
+        self.inodes.keys().find_map(find_in).ok_or(ENOENT)
+    }
+
     pub fn dirent(&self, path: &SimPath) -> Result<Dirent, Errno> {
         self.find(&self.split(path)?)?.ok_or(ENOENT)
     }
@@ -1033,6 +1169,7 @@ impl SimFs {
     fn edit_entries<F: FnOnce(&mut Vec<(Name, Ino)>)>(&mut self, dir: Ino, edit: F) {
         let now = self.coarse_now();
         let inode = self.inode_mut(dir);
+        inode.mtime_before = inode.mtime;
         inode.mtime = now;
         inode.ctime = now;
         match &mut inode.body {

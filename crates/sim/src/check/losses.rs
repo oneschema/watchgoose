@@ -12,13 +12,15 @@ use std::collections::BTreeSet;
 use watchy_core::{
     errno::Errno,
     platform::{Barrier, LossReason},
+    ports::FailedAllocations,
 };
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Losses {
     explained_overflows: usize,
     // <llm-prose>
-    /// Errors from the previous barrier.
+    /// Errors from the previous barrier. On illumos, if watchy couldn't tell whether
+    /// events were lost, the next barrier fails with the same error.
     // </llm-prose>
     last_errors: BTreeSet<Errno>,
     pub(super) unexplained: Option<LossReason>,
@@ -38,6 +40,14 @@ impl Losses {
             Err(LossReason::EventsDropped) => {
                 now.overflows_read > self.explained_overflows
             }
+            Err(LossReason::OutOfMemory) => {
+                now.known_allocation_failures != before.known_allocation_failures
+            }
+            Err(LossReason::LossUnknown(_)) => {
+                !faults.is_empty()
+                    || !world.ports.has_counter
+                    || !world.ports.has_mount_table
+            }
             Err(LossReason::SystemCall(error)) => {
                 !faults.is_empty() || self.last_errors.contains(&error)
             }
@@ -46,8 +56,6 @@ impl Losses {
             // </llm-prose>
             Err(
                 LossReason::TimedOut
-                | LossReason::LossUnknown(_)
-                | LossReason::OutOfMemory
                 | LossReason::TooManyEvents
                 | LossReason::TooManyPaths,
             ) => false,
@@ -62,10 +70,12 @@ impl Losses {
             Err(LossReason::EventsDropped) => {
                 self.explained_overflows = now.overflows_read;
             }
+            Err(LossReason::LossUnknown(error)) => {
+                self.last_errors.insert(error);
+            }
             Err(LossReason::SystemCall(_)) => self.last_errors.extend(faults),
             Err(
                 LossReason::TimedOut
-                | LossReason::LossUnknown(_)
                 | LossReason::OutOfMemory
                 | LossReason::TooManyEvents
                 | LossReason::TooManyPaths,
@@ -78,11 +88,16 @@ impl Losses {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct KernelState {
     overflows_read: usize,
+    known_allocation_failures: FailedAllocations,
     faults: usize,
 }
 
 impl KernelState {
     pub(super) fn new(world: &World) -> Self {
-        Self { overflows_read: world.overflows_read, faults: world.injected.len() }
+        Self {
+            overflows_read: world.overflows_read,
+            known_allocation_failures: world.ports.seen_failures,
+            faults: world.injected.len(),
+        }
     }
 }

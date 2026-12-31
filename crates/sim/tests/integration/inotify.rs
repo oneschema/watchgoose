@@ -12,7 +12,7 @@ use std::{collections::BTreeSet, iter, slice, time::Duration};
 use watchy_core::{
     engine::{CrawlReason, Engine, Limits, LostEvents, SyncMode},
     path::RelPath,
-    platform::{LossReason, Platform},
+    platform::LossReason,
     stat::Permissions,
     store::{Store, UnixTime, Visibility, Which},
     uncovered::Uncovered,
@@ -23,6 +23,7 @@ use watchy_sim::{
         CaseRule, Descriptor, EACCES, EIO, EMFILE, ENOENT, ENOSPC, Op, PartsPerMillion,
     },
     path::SimPath,
+    platform::SimPlatform,
     world::{Scheduled, SharedWorld, World},
 };
 
@@ -307,7 +308,7 @@ fn a_new_file_isnt_excused_for_the_links_of_an_old_one() {
 
 pub fn write_to_a_reused_inode<P, F>(platform: F) -> Checker<P>
 where
-    P: Platform,
+    P: SimPlatform,
     F: FnOnce(SharedWorld) -> P,
 {
     let world = World::new(CaseRule::Sensitive, NANOSECOND);

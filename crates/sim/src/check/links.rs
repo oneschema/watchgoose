@@ -6,19 +6,19 @@ use crate::{
         coverage::looks_at,
         seen::{everything, walk},
     },
+    platform::SimPlatform,
     world::Touched,
 };
 use std::{collections::BTreeSet, mem};
 use watchy_core::{
     engine::SyncMode,
     path::RelPath,
-    platform::Platform,
     stat::{FileKind, Ino},
     store::State,
     uncovered::Uncovered,
 };
 
-impl<P: Platform> Checker<P> {
+impl<P: SimPlatform> Checker<P> {
     pub(super) fn find_hidden_links(&mut self) {
         let mut world = self.world.borrow_mut();
         let linked = mem::take(&mut world.linked);
@@ -29,6 +29,9 @@ impl<P: Platform> Checker<P> {
                 Some((path.clone(), self.store.get(path)?.stat()?.id))
             })
             .collect();
+        if world.system.reports_every_link() {
+            return;
+        }
         self.hidden_links.extend(linked);
         self.hidden_links.retain(|file| world.fs.exists(*file));
         self.discoverable.clear();

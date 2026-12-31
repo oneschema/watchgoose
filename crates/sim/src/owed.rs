@@ -7,9 +7,9 @@
 //! [`Report`] for each change watchy has a sign of, and a result must list its path.
 // </llm-prose>
 
-use crate::hidden::Hidden;
+use crate::{hidden::Hidden, world::World};
 use std::collections::BTreeSet;
-use watchy_core::{path::RelPath, store::Store};
+use watchy_core::{path::RelPath, ports::AssociationId, store::Store};
 
 #[derive(Clone, Debug)]
 pub(crate) struct Report {
@@ -23,6 +23,12 @@ pub(crate) enum Sign {
     /// Watchy must report this path even if nothing exists there anymore.
     // </llm-prose>
     Named,
+    Association(AssociationId),
+    // <llm-prose>
+    /// Watchy removed the association before reading the event, leaving the path
+    /// uncovered until a background check looks at it.
+    // </llm-prose>
+    ThrownAway(AssociationId),
     // <llm-prose>
     /// A directory above the path moved, so watchy reports the path only if it remembers
     /// it.
@@ -41,6 +47,23 @@ pub(crate) struct Owed {
 }
 
 impl Owed {
+    // <llm-prose>
+    /// When a path's event was thrown away and the path is as before, watchy sees no change
+    /// there, so nothing is owed.
+    // </llm-prose>
+    pub(crate) fn forget_undone(&mut self, world: &World) {
+        let as_before = world.as_before();
+        let is_undone = |report: &Report| match report.sign {
+            Sign::ThrownAway(id) => {
+                as_before.contains(&report.path)
+                    || world.ports.was_about_volume(&world.fs, id)
+            }
+            Sign::Named | Sign::Association(_) | Sign::Below => false,
+        };
+        self.due.retain(|report| !is_undone(report));
+        self.due_later.retain(|report| !is_undone(report));
+    }
+
     pub(crate) fn start_sync(
         &mut self,
         new: Vec<Report>,
@@ -53,12 +76,42 @@ impl Owed {
         });
         self.due.extend(new.filter(|report| match report.sign {
             Sign::Named => true,
+            Sign::Association(_) | Sign::ThrownAway(_) => {
+                store.get(&report.path).is_some()
+            }
             Sign::Below => store.record(&report.path).is_some(),
         }));
     }
 
     pub(crate) fn events_collected(&mut self, new: Vec<Report>) {
         self.due_later.extend(new);
+    }
+
+    // <llm-prose>
+    /// The result of the sync that is running may be the only one to list a `ThrownAway`
+    /// change, if nothing that names the file is left after watchy looks at it. Those
+    /// reports go into `due_later` so the current sync's result can still settle them,
+    /// and only the other reports are returned for the next sync.
+    // </llm-prose>
+    pub(crate) fn files_read(
+        &mut self,
+        mut new: Vec<Report>,
+        thrown_away: &BTreeSet<AssociationId>,
+        world: &World,
+    ) -> Vec<Report> {
+        for report in self.due_later.iter_mut().chain(&mut new) {
+            if let Sign::Association(id) = report.sign
+                && thrown_away.contains(&id)
+            {
+                report.sign = Sign::ThrownAway(id);
+            }
+        }
+        self.due_later.extend(new.extract_if(.., |report| match report.sign {
+            Sign::ThrownAway(_) => true,
+            Sign::Named | Sign::Association(_) | Sign::Below => false,
+        }));
+        self.forget_undone(world);
+        new
     }
 
     pub(crate) fn clear(&mut self) {
@@ -71,9 +124,14 @@ impl Owed {
         self.due_later.retain(|report| !paths.contains(&report.path));
     }
 
-    pub(crate) fn overdue(&self, store: &Store) -> Option<&Report> {
+    pub(crate) fn overdue(
+        &self,
+        store: &Store,
+        looks_at_uncovered: bool,
+    ) -> Option<&Report> {
         self.due.iter().find(|report| match report.sign {
-            Sign::Named => true,
+            Sign::Named | Sign::Association(_) => true,
+            Sign::ThrownAway(_) => looks_at_uncovered,
             // <llm-prose>
             // Watchy may have dropped the tombstone since then. A caller with a clock
             // older than that gets a fresh result.

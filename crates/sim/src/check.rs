@@ -8,6 +8,7 @@
 //! `SyncMode::Check`.
 // </llm-prose>
 
+mod associations;
 mod callers;
 pub mod coverage;
 mod links;
@@ -27,7 +28,9 @@ use crate::{
     fs::{Object, SimFs, Version},
     hidden::Hidden,
     owed::{Owed, Report},
-    world::{OpenedFile, Scheduled, SharedWorld, Touched},
+    path::SimPath,
+    platform::SimPlatform,
+    world::{OpenedFile, Scheduled, SharedWorld, System, Touched},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -36,7 +39,7 @@ use std::{
 use watchy_core::{
     engine::{CrawlReason, Engine, Limits, RootUnavailable, SyncMode},
     path::RelPath,
-    platform::{LossReason, Platform},
+    platform::LossReason,
     stat::{FileId, FileKind, Gid, Ino, Permissions, Stat, Timestamp, Uid},
     store::{Doubts, Evidence, HiddenPaths, State, Store, Tick, Visibility},
     uncovered::Uncovered,
@@ -80,7 +83,7 @@ pub struct Checker<P> {
     owed: Owed,
 }
 
-impl<P: Platform> Checker<P> {
+impl<P: SimPlatform> Checker<P> {
     pub fn new<F: FnOnce(SharedWorld) -> P>(world: &SharedWorld, platform: F) -> Self {
         let platform = platform(world.clone());
         Self {
@@ -190,7 +193,7 @@ impl<P: Platform> Checker<P> {
         self.reveal_links(touched, mode);
         self.fold(mode)?;
         if is_answer {
-            self.check_owed()?;
+            self.check_owed(mode)?;
             self.check_errors_are_visible(touched, mode)?;
         }
         Ok(())
@@ -244,6 +247,7 @@ impl<P: Platform> Checker<P> {
             .filter(|(_, reason)| looks_at(mode, *reason))
             .map(|(path, _)| path.clone())
             .collect();
+        let root_association = self.root_association();
         let stats_before = self.world.borrow().looks.stats;
         let setbacks_before = self.world.borrow().setbacks;
         let had_dropped_hints = self.has_dropped_hints();
@@ -281,17 +285,22 @@ impl<P: Platform> Checker<P> {
             && synced.is_ok()
             && touched.is_empty()
         {
+            let expected_stats = self.expected_root_stats(root_association);
             let stats = self.world.borrow().looks.stats - stats_before;
-            self.check_looks(paths_before, &own_looks, stats)?;
+            self.check_looks(paths_before, &own_looks, stats, expected_stats)?;
         }
         self.check_unopened()?;
+        self.check_associations()?;
         Ok((synced, touched))
     }
 
     fn start_sync(&mut self, during: Vec<Scheduled>, mode: SyncMode) {
         self.find_hidden_links();
+        self.owed.forget_undone(&self.world.borrow());
         {
             let mut world = self.world.borrow_mut();
+            world.failed_removals.clear();
+            world.rolled_back.clear();
             let new = world.take_reports();
             self.owed.start_sync(new, &self.store, self.hidden.as_ref());
             world.take_touched();
@@ -313,8 +322,20 @@ impl<P: Platform> Checker<P> {
     fn note_synced(&mut self, synced: Result<(), RootUnavailable>) -> Touched {
         let mut world = self.world.borrow_mut();
         self.changes_left_after_sync = world.pending_changes();
+        let thrown_away = mem::take(&mut world.ports.thrown_away);
+        world.ports.made.clear();
+        let new = world.take_reports();
+        world.reports = self.owed.files_read(new, &thrown_away, &world);
         world.note(|| format!("=== synced {synced:?}"));
-        world.take_touched()
+        let touched = world.take_touched();
+        for path in self.engine.platform().statted.iter() {
+            if !touched.contains(path)
+                && let Ok(entry) = world.fs.dirent(&SimPath::in_root(path))
+            {
+                world.changed_mounts.remove(&entry.place());
+            }
+        }
+        touched
     }
 
     fn has_dropped_hints(&self) -> bool {
@@ -389,7 +410,8 @@ impl<P: Platform> Checker<P> {
     }
 
     // <llm-prose>
-    /// This applies only to limits where both sides are the same file.
+    /// This applies only to limits where both sides are the same file. For unnoticed
+    /// mounts, see `is_unnoticed_mount`.
     // </llm-prose>
     fn is_known_limit(
         &self,
@@ -406,6 +428,8 @@ impl<P: Platform> Checker<P> {
     fn is_excused(&self, path: &RelPath, seen: &Seen) -> bool {
         let Some(stat) = seen.stat() else { return false };
         let world = self.world.borrow();
+        let is_unheard_copy = world.system.reports_every_link()
+            && world.ports.is_unheard_copy(&world.fs, stat);
         let has_unknown_change = world
             .fs
             .object_of(stat)
@@ -414,7 +438,8 @@ impl<P: Platform> Checker<P> {
         // `has_unknown_change` applies only to covered files, because a check finds
         // changes without events in uncovered ones anyway.
         // </llm-prose>
-        has_unknown_change && self.engine.uncovered().get(path).is_none()
+        is_unheard_copy
+            || (has_unknown_change && self.engine.uncovered().get(path).is_none())
     }
 
     fn check_promises(
@@ -436,7 +461,7 @@ impl<P: Platform> Checker<P> {
             self.hidden_links.retain(|file| touched.objects.contains(file));
         }
         self.fold(mode)?;
-        self.check_owed()?;
+        self.check_owed(mode)?;
         self.check_links(touched)?;
         let real = {
             let world = self.world.borrow();
@@ -566,7 +591,7 @@ impl<P: Platform> Checker<P> {
     }
 
     fn open_files(&mut self, reported: BTreeSet<RelPath>) {
-        let world = self.world.borrow();
+        let mut world = self.world.borrow_mut();
         for path in reported {
             let Some(State::Leaf { stat: reported, .. }) = self.store.get(&path) else {
                 self.contents.remove(&path);
@@ -575,6 +600,14 @@ impl<P: Platform> Checker<P> {
             match OpenedFile::open(&world.fs, &path) {
                 Some(opened) if opened.stat == reported => {
                     self.contents.insert(path.clone(), opened.version);
+                    let file = world.fs.object_of(&opened.stat);
+                    let file = file.expect("the file was just opened");
+                    if world.look_alikes.contains(&file) {
+                        self.cached.remove(&path);
+                    }
+                    if opened.stat.nlink == 1 {
+                        world.look_alikes.remove(&file);
+                    }
                 }
                 Some(_) | None => {
                     self.contents.remove(&path);
@@ -588,8 +621,12 @@ impl<P: Platform> Checker<P> {
     /// This checks changes that finished before the sync, even if the same path changed
     /// again since.
     // </llm-prose>
-    fn check_owed(&self) -> Result<(), String> {
-        match self.owed.overdue(&self.store) {
+    fn check_owed(&self, mode: SyncMode) -> Result<(), String> {
+        let looks_at_uncovered = match mode {
+            SyncMode::Normal | SyncMode::Events | SyncMode::EventsOnly => false,
+            SyncMode::Check | SyncMode::Crawl => true,
+        };
+        match self.owed.overdue(&self.store, looks_at_uncovered) {
             Some(Report { path, sign }) => Err(format!(
                 "P3: a change of {path:?} was over before the sync, and the caller never \
                  heard of it ({sign:?})"
@@ -644,6 +681,7 @@ impl<P: Platform> Checker<P> {
             let is_right = expected == actual
                 || self.is_touched(path, touched)
                 || self.is_known_limit(path, expected, actual)
+                || self.is_unnoticed_mount(path, expected, actual)
                 || self.is_left_to_check(path, real, seen, mode);
             if !is_right {
                 wrong.insert(path.clone());
@@ -662,6 +700,31 @@ impl<P: Platform> Checker<P> {
         let mut found = visible(&self.store);
         self.leave_out_hidden(&mut found);
         found
+    }
+
+    // <llm-prose>
+    /// illumos may report a mount on a directory only to a process watching it.
+    // </llm-prose>
+    fn is_unnoticed_mount(
+        &self,
+        path: &RelPath,
+        expected: Option<&Seen>,
+        actual: Option<&Seen>,
+    ) -> bool {
+        let world = self.world.borrow();
+        let has_mount_table = match world.system {
+            System::Linux => true,
+            System::Illumos => false,
+        };
+        let is_dir = |seen: Option<&Seen>| {
+            seen.and_then(Seen::stat).is_some_and(|stat| stat.kind == FileKind::Dir)
+        };
+        let entry = world.fs.dirent(&SimPath::in_root(path));
+        !has_mount_table
+            && self.is_unopened(path)
+            && is_dir(expected)
+            && is_dir(actual)
+            && entry.is_ok_and(|entry| world.changed_mounts.contains(&entry.place()))
     }
 
     fn is_unopened(&self, path: &RelPath) -> bool {
@@ -729,10 +792,15 @@ impl<P: Platform> Checker<P> {
     fn check_leaks(&self) -> Result<(), String> {
         let world = self.world.borrow();
         let all = everything(&self.store);
+        let paths = all.len();
         let dirs = all.values().filter(|state| state.is_dir()).count();
         let watches = world.inotify.watch_count();
-        if watches > dirs {
-            return Err(format!("leaked: {watches} watches for {dirs} directories"));
+        let associations = world.ports.association_count();
+        if watches > dirs || associations > paths {
+            return Err(format!(
+                "leaked: {watches} watches for {dirs} directories, and {associations} \
+                 associations for {paths} paths"
+            ));
         }
         let mut uncovered = self.engine.uncovered().iter();
         if let Some((path, _)) =
@@ -766,8 +834,19 @@ impl<P: Platform> Checker<P> {
         for (path, state) in seen {
             let opened = OpenedFile::open(&world.fs, path);
             let current = opened.map(|opened| opened.version);
+            // <llm-prose>
+            // A rollback can restore different contents with the same metadata.
+            // </llm-prose>
+            let looks_alike = opened.is_some_and(|opened| {
+                state.stat() == Some(&opened.stat)
+                    && world
+                        .fs
+                        .object_of(&opened.stat)
+                        .is_some_and(|file| world.look_alikes.contains(&file))
+            });
             let is_excused = || {
-                self.unread.contains(path)
+                looks_alike
+                    || self.unread.contains(path)
                     || touched.contains(path)
                     || self.is_excused(path, state)
                     || self.is_left_to_check(path, real, seen, mode)

@@ -9,9 +9,10 @@
 // </llm-prose>
 
 use crate::{
-    dirs::DirHandle,
+    dirs::{DirHandle, SimDirs},
     fs::{Dirent, EIO, ENOENT, ENOSPC, Effect, SimFs},
     owed::{Report, Sign},
+    platform::SimPlatform,
     world::SharedWorld,
 };
 use std::{
@@ -20,7 +21,7 @@ use std::{
 };
 use watchy_core::{
     errno::Errno,
-    inotify::{InotifyEvent, InotifySys, MountRead, Wd},
+    inotify::{Inotify, InotifyEvent, InotifySys, MountRead, Wd},
     path::RelPath,
     stat::Ino,
 };
@@ -110,7 +111,9 @@ impl InotifyKernel {
             // The real kernel generates an event here, but watchy needs it only for
             // writes through `mmap`, which the simulation doesn't have.
             // </llm-prose>
-            Effect::WrittenWithoutName(_) => {}
+            Effect::WrittenWithoutName(_)
+            | Effect::UnmountAttempted
+            | Effect::RolledBack => {}
             Effect::AttributesChanged(entry) => {
                 self.child_changed(fs, entry);
                 if fs.entries(entry.ino).is_ok()
@@ -336,3 +339,5 @@ impl InotifySys<DirHandle> for SimInotify {
         })
     }
 }
+
+impl SimPlatform for Inotify<SimDirs, SimInotify> {}

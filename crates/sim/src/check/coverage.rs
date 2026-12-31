@@ -4,13 +4,13 @@ use crate::{
     check::{Checker, seen::Seen},
     fs::Place,
     path::SimPath,
+    platform::SimPlatform,
+    world::System,
 };
 use std::collections::BTreeMap;
-use watchy_core::{
-    engine::SyncMode, path::RelPath, platform::Platform, uncovered::Uncovered,
-};
+use watchy_core::{engine::SyncMode, path::RelPath, uncovered::Uncovered};
 
-impl<P: Platform> Checker<P> {
+impl<P: SimPlatform> Checker<P> {
     // <llm-prose>
     /// Because watchy rereads everything under a replaced directory, what matters for its
     /// descendants is whether the topmost replaced directory is covered.
@@ -102,7 +102,8 @@ impl<P: Platform> Checker<P> {
         let world = self.world.borrow();
         for (path, reason) in self.engine.uncovered().iter() {
             let is_possible = match reason {
-                Uncovered::Unsettled | Uncovered::Unregistered => false,
+                Uncovered::Unsettled => world.system == System::Illumos,
+                Uncovered::Unregistered => false,
                 // <llm-prose>
                 // The mount table records paths, whereas a stat goes through an open
                 // directory that may have been moved before something was mounted in it.
@@ -138,7 +139,10 @@ impl<P: Platform> Checker<P> {
         for (path, reason) in reasons.filter(|(_, reason)| looks_at(mode, *reason)) {
             let Ok(entry) = world.fs.dirent(&SimPath::in_root(path)) else { continue };
             let is_true = match reason {
-                Uncovered::Refused(_) => !world.inotify.is_watched_as(entry.ino, path),
+                Uncovered::Refused(_) => {
+                    !world.inotify.is_watched_as(entry.ino, path)
+                        && self.engine.platform().platform.association_id(path).is_none()
+                }
                 Uncovered::NoEvents => world.fs.is_remote(entry.ino),
                 Uncovered::Unreadable => {
                     self.store.get(path).is_some_and(|state| state.error().is_some())

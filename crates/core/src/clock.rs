@@ -97,6 +97,16 @@ impl ClockWatch {
         None
     }
 
+    // <llm-prose>
+    /// Call this before relying on the system clock, for example to trust a directory's
+    /// mtime. Without it, the next `check` wouldn't notice if the system clock was set
+    /// forward and then back again.
+    // </llm-prose>
+    pub(crate) fn rely_on(&mut self, now: Moment) {
+        let started = self.started.as_mut().expect("`check` is called before `rely_on`");
+        started.at = started.at.max(now.latest_start());
+    }
+
     pub(crate) fn highest(&self, now: Moment) -> Timestamp {
         self.highest.map_or(now.clock, |highest| highest.max(now.clock))
     }

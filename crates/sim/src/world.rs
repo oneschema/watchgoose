@@ -11,10 +11,13 @@
 // </llm-prose>
 
 use crate::{
-    fs::{Body, CaseRule, Dirent, Effect, Object, Op, Place, SimFs, Version},
+    fs::{
+        Body, CaseRule, Dirent, Effect, Object, Op, Place, PortFailure, SimFs, Version,
+    },
     inotify::InotifyKernel,
     owed::{Report, Sign},
     path::SimPath,
+    ports::{PortKernel, SentEvent},
 };
 use std::{
     cell::RefCell,
@@ -39,11 +42,67 @@ pub struct Scheduled {
     // </llm-prose>
     pub after_calls: u32,
     pub op: Op,
+    // <llm-prose>
+    /// Models ZFS reporting a file's removal before removing its name. When set to
+    /// `Some(n)`, the name is removed `n` system calls after those events.
+    // </llm-prose>
+    pub announced_early: Option<u32>,
+    // <llm-prose>
+    /// Models an illumos change already in progress when watchy starts watching a file,
+    /// which may not generate an event.
+    ///
+    /// With `Some(n)`, the change becomes visible `n` system calls after it is due, and
+    /// is reported only for files watched when it became due.
+    // </llm-prose>
+    pub entered_early: Option<u32>,
+    // <llm-prose>
+    /// Delays reporting the change after it becomes visible.
+    ///
+    /// With `Some(n)`, `n + 1` system calls run before the report (except `Some(0)`,
+    /// which adds no delay), and later changes wait until then. The event port model
+    /// doesn't delay a removed file's own events unless `removal_stalls` is set without
+    /// `announced_early`.
+    // </llm-prose>
+    pub reported_late: Option<u32>,
+    // <llm-prose>
+    /// Splits removing an association into two steps, only in the event port model.
+    ///
+    /// With `Some(n)`, at least `n + 1` system calls pass between removing the
+    /// association from the file and delivering its event. Both steps still happen
+    /// immediately for `announced_early` events and for an unmount attempt when the port
+    /// holds only one association.
+    // </llm-prose>
+    pub removal_stalls: Option<u32>,
 }
 
 impl Scheduled {
     pub fn new(after_calls: u32, op: Op) -> Self {
-        Self { after_calls, op }
+        Self {
+            after_calls,
+            op,
+            announced_early: None,
+            entered_early: None,
+            reported_late: None,
+            removal_stalls: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum System {
+    Linux,
+    Illumos,
+}
+
+impl System {
+    // <llm-prose>
+    /// On illumos, watchy watches the files themselves, and events have no names.
+    // </llm-prose>
+    pub(crate) fn reports_every_link(self) -> bool {
+        match self {
+            Self::Illumos => true,
+            Self::Linux => false,
+        }
     }
 }
 
@@ -51,14 +110,19 @@ impl Scheduled {
 pub struct World {
     pub fs: SimFs,
     pub inotify: InotifyKernel,
+    pub ports: PortKernel,
     pub(crate) overflows_read: usize,
     // <llm-prose>
     /// Hides mounts, matching Linux before version 5.8.
     // </llm-prose>
     pub hides_mounts: bool,
+    pub(crate) changed_mounts: BTreeSet<Place>,
     pub(crate) ever_mounted: BTreeSet<Place>,
     pub(crate) ever_mounted_paths: BTreeSet<RelPath>,
+    pub system: System,
     scheduled: VecDeque<Scheduled>,
+    removal_announced: bool,
+    unreported: Option<Unreported>,
     faults: BTreeMap<u64, Errno>,
     pub injected: Vec<Errno>,
     calls: u64,
@@ -73,6 +137,17 @@ pub struct World {
     // </llm-prose>
     pub(crate) linked: BTreeSet<Object>,
     pub(crate) ever_linked: BTreeSet<Object>,
+    // <llm-prose>
+    /// Files whose contents changed in a `zfs rollback` with identical `stat` metadata,
+    /// which watchy can't detect. A file with one hard link is removed once a caller
+    /// reads it.
+    // </llm-prose>
+    pub(crate) look_alikes: BTreeSet<Object>,
+    // <llm-prose>
+    /// Paths changed by `Op::RollBack`: they can match what watchy last read.
+    // </llm-prose>
+    pub(crate) rolled_back: BTreeSet<RelPath>,
+    pub(crate) failed_removals: BTreeSet<RelPath>,
     pub changes: usize,
     pub(crate) setbacks: usize,
     pub(crate) name_changes: Vec<NameChange>,
@@ -93,11 +168,16 @@ impl World {
         Rc::new(RefCell::new(Self {
             fs,
             inotify: InotifyKernel::default(),
+            ports: PortKernel::default(),
             overflows_read: 0,
             hides_mounts: false,
+            changed_mounts: BTreeSet::new(),
             ever_mounted: BTreeSet::new(),
             ever_mounted_paths: BTreeSet::new(),
+            system: System::Linux,
             scheduled: VecDeque::new(),
+            removal_announced: false,
+            unreported: None,
             faults: BTreeMap::new(),
             injected: Vec::new(),
             calls: 0,
@@ -105,6 +185,9 @@ impl World {
             touched: Touched::default(),
             linked: BTreeSet::new(),
             ever_linked: BTreeSet::new(),
+            look_alikes: BTreeSet::new(),
+            rolled_back: BTreeSet::new(),
+            failed_removals: BTreeSet::new(),
             changes: 0,
             setbacks: 0,
             name_changes: Vec::new(),
@@ -121,8 +204,15 @@ impl World {
         self.log.join("\n")
     }
 
+    // <llm-prose>
+    /// A change with `announced_early` or `entered_early` stays in `scheduled` until it
+    /// is visible.
+    // </llm-prose>
     pub(crate) fn pending_changes(&self) -> usize {
-        self.scheduled.len()
+        let has_first_step =
+            self.removal_announced || self.ports.hooked_on_entry.is_some();
+        let is_next_started = self.unreported.is_none() && has_first_step;
+        self.scheduled.len() - usize::from(is_next_started)
     }
 
     pub(crate) fn root_ino(&self) -> Result<Ino, Errno> {
@@ -167,6 +257,7 @@ impl World {
     }
 
     pub fn run_scheduled(&mut self) {
+        self.finish_change();
         while let Some(next) = self.scheduled.pop_front() {
             self.apply(&next.op);
         }
@@ -199,19 +290,71 @@ impl World {
     }
 
     fn run_due(&mut self) {
+        if let Some(unreported) = &mut self.unreported {
+            if unreported.after_calls > 0 {
+                unreported.after_calls -= 1;
+                return;
+            }
+            self.report();
+            if self.unreported.is_some() {
+                return;
+            }
+        }
         while let Some(next) = self.scheduled.front_mut() {
             if next.after_calls > 0 {
                 next.after_calls -= 1;
                 break;
             }
+            if let Some(delay) = next.announced_early.take() {
+                next.after_calls = delay;
+                let op = next.op.clone();
+                self.announce_removal(&op);
+                self.removal_announced = true;
+                continue;
+            }
+            if let Some(delay) = next.entered_early.take() {
+                next.after_calls = delay;
+                self.ports.hooked_on_entry = Some(self.ports.hooked_inodes());
+                continue;
+            }
             let next = self.scheduled.pop_front().expect("there is a next change");
-            self.apply(&next.op);
+            self.ports.stalls_removals = next.removal_stalls.is_some();
+            let effects = self.make_visible(&next.op);
+            let after_calls = next.reported_late.unwrap_or(0);
+            let removal_stalls = next.removal_stalls;
+            self.unreported = Some(Unreported { effects, after_calls, removal_stalls });
+            if after_calls > 0 {
+                break;
+            }
+            self.report();
+            if self.unreported.is_some() {
+                break;
+            }
+        }
+    }
+
+    // <llm-prose>
+    /// Must run for every removal, whether `announced_early` is set or not, because
+    /// `PortKernel::deliver` handles only the directory's event.
+    // </llm-prose>
+    fn announce_removal(&mut self, op: &Op) {
+        if let Op::Remove(path) = op
+            && let Ok(entry) = self.fs.dirent(path)
+        {
+            self.note(|| format!("announced {op:?}"));
+            self.touched.add_entry(&self.fs, &entry);
+            self.touched.add_aliases(&self.fs, entry.ino);
+            self.ports.detach(&entry);
+            self.note_port_reports();
         }
     }
 
     pub fn apply(&mut self, op: &Op) {
+        self.finish_change();
         let effects = self.make_visible(op);
-        self.report(effects);
+        self.unreported =
+            Some(Unreported { effects, after_calls: 0, removal_stalls: None });
+        self.finish_change();
     }
 
     pub fn apply_all(&mut self, ops: &[Op]) {
@@ -220,11 +363,46 @@ impl World {
         }
     }
 
+    pub(crate) fn finish_change(&mut self) {
+        while self.unreported.is_some() {
+            self.report();
+        }
+    }
+
+    // <llm-prose>
+    /// Paths that had an event yet can still look unchanged:
+    ///
+    /// - A `zfs rollback` restores the old timestamps, which is a known limit.
+    /// - ZFS reports a removal first, and the removal can then fail.
+    // </llm-prose>
+    pub(crate) fn as_before(&self) -> BTreeSet<RelPath> {
+        self.rolled_back.union(&self.failed_removals).cloned().collect()
+    }
+
     fn make_visible(&mut self, op: &Op) -> Vec<Effect> {
+        if !mem::replace(&mut self.removal_announced, false) {
+            self.announce_removal(op);
+        }
+        if let Op::FailInPorts(failure, count) = op {
+            match failure {
+                PortFailure::Allocation => self.ports.failing_allocations = *count,
+                PortFailure::Comparison => self.ports.failing_comparisons = *count,
+            }
+        }
+        let before_rollback = (*op == Op::RollBack).then(|| contents(&self.fs));
         let effects = self.fs.apply(op);
+        if let Some(before) = before_rollback {
+            self.note_rollback(&before);
+        }
         self.changes += 1;
         if let Op::TurnBackClock(_) = op {
             self.setbacks += 1;
+        }
+        if let Op::Remove(path) = op
+            && effects.is_err()
+            && self.fs.dirent(path).is_ok()
+        {
+            self.failed_removals.extend(path.relative_to_root());
         }
         self.note(|| format!("{op:?} -> {effects:?}"));
         let effects = effects.unwrap_or_default();
@@ -234,6 +412,19 @@ impl World {
             self.note_known_limits(effect);
         }
         effects
+    }
+
+    fn note_rollback(&mut self, before: &BTreeMap<SimPath, (Stat, Version)>) {
+        let after = contents(&self.fs);
+        let changed =
+            before.keys().chain(after.keys()).filter(|p| before.get(p) != after.get(p));
+        self.rolled_back.extend(changed.filter_map(SimPath::relative_to_root));
+        let is_look_alike = |(stat, version): &&(Stat, Version)| {
+            after.values().any(|(s, v)| s == stat && v != version)
+        };
+        let look_alikes = before.values().filter(is_look_alike);
+        self.look_alikes
+            .extend(look_alikes.filter_map(|(stat, _)| self.fs.object_of(stat)));
     }
 
     fn note_known_limits(&mut self, effect: &Effect) {
@@ -257,11 +448,22 @@ impl World {
             | Effect::WrittenWhileOpen(_)
             | Effect::WrittenWithoutName(_)
             | Effect::AttributesChanged(_)
-            | Effect::MountChanged(_) => {}
+            | Effect::MountChanged(_)
+            | Effect::UnmountAttempted
+            | Effect::RolledBack => {}
         }
     }
 
-    fn report(&mut self, effects: Vec<Effect>) {
+    // <llm-prose>
+    /// An empty `effects` list in `self.unreported` means only stalled event port
+    /// removals remain, and each later call advances them by one step.
+    // </llm-prose>
+    fn report(&mut self) {
+        let Some(Unreported { effects, removal_stalls, .. }) = self.unreported.take()
+        else {
+            return;
+        };
+        let is_stalled = effects.is_empty();
         for effect in effects {
             let first_new = self.name_changes.len();
             // <llm-prose>
@@ -270,14 +472,35 @@ impl World {
             // </llm-prose>
             self.note_name_changes(&effect);
             self.inotify.deliver(&self.fs, &effect);
+            self.ports.deliver(&self.fs, &effect);
             self.note_reports(&effect, first_new);
+        }
+        self.ports.hooked_on_entry = None;
+        if is_stalled {
+            self.ports.finish_removal();
+        }
+        self.note_port_reports();
+        self.unreported = self.ports.has_removals().then(|| Unreported {
+            effects: Vec::new(),
+            after_calls: removal_stalls.unwrap_or(0),
+            removal_stalls,
+        });
+        if self.unreported.is_none() {
+            self.ports.stalls_removals = false;
         }
     }
 
     fn note_reports(&mut self, effect: &Effect, first_new: usize) {
-        let mut reports = self.inotify.reports(&self.fs, effect);
+        let mut reports = match self.system {
+            System::Linux => self.inotify.reports(&self.fs, effect),
+            System::Illumos => Vec::new(),
+        };
         for change in &self.name_changes[first_new..] {
-            if !change.has_event {
+            let has_name = match self.system {
+                System::Linux => change.has_event,
+                System::Illumos => false,
+            };
+            if !has_name {
                 continue;
             }
             let path = change.path.clone();
@@ -293,12 +516,33 @@ impl World {
     }
 
     pub(crate) fn take_reports(&mut self) -> Vec<Report> {
+        self.note_port_reports();
         mem::take(&mut self.reports)
     }
 
+    fn note_port_reports(&mut self) {
+        // <llm-prose>
+        // An event's file may no longer be at `event.path`, for example because something
+        // was mounted over it.
+        // </llm-prose>
+        let fs = &self.fs;
+        let is_there = |event: &SentEvent| {
+            event
+                .changed
+                .is_none_or(|ino| fs.resolve(&SimPath::in_root(&event.path)) == Ok(ino))
+        };
+        let sent = mem::take(&mut self.ports.sent).into_iter().filter(is_there);
+        self.reports.extend(
+            sent.map(|event| Report {
+                path: event.path,
+                sign: Sign::Association(event.id),
+            }),
+        );
+    }
+
     // <llm-prose>
-    // Mounts are omitted on purpose, so tests don't check which paths appeared or
-    // disappeared because of them.
+    // Mounts and rollbacks are omitted on purpose, so tests don't check which paths
+    // appeared or disappeared because of them.
     // </llm-prose>
     fn note_name_changes(&mut self, effect: &Effect) {
         let (entries, moved) = match effect {
@@ -311,7 +555,9 @@ impl World {
             | Effect::WrittenWhileOpen(_)
             | Effect::WrittenWithoutName(_)
             | Effect::AttributesChanged(_)
-            | Effect::MountChanged(_) => return,
+            | Effect::MountChanged(_)
+            | Effect::UnmountAttempted
+            | Effect::RolledBack => return,
         };
         let contents: BTreeSet<RelPath> = moved
             .into_iter()
@@ -321,7 +567,10 @@ impl World {
         for entry in entries {
             for path in self.fs.paths_in_root(&entry.place()) {
                 let has_event = !self.fs.is_remote(entry.dir)
-                    && self.inotify.names_change(entry, &path);
+                    && match self.system {
+                        System::Linux => self.inotify.names_change(entry, &path),
+                        System::Illumos => self.ports.reports_move(effect),
+                    };
                 self.name_changes.push(NameChange {
                     contents: contents
                         .iter()
@@ -336,6 +585,7 @@ impl World {
 
     fn touch(&mut self, effect: &Effect) {
         if let Effect::MountChanged(entry) = effect {
+            self.changed_mounts.insert(entry.place());
             self.ever_mounted.insert(entry.place());
         }
         self.touched.add(&self.fs, effect);
@@ -351,7 +601,8 @@ pub(crate) struct NameChange {
     // </llm-prose>
     pub(crate) contents: Vec<RelPath>,
     // <llm-prose>
-    /// True if an event tells watchy about `path`.
+    /// True if an event tells watchy about `path`, or on illumos (where events carry no
+    /// names) if an event reports the moved file.
     // </llm-prose>
     pub(crate) has_event: bool,
 }
@@ -360,6 +611,13 @@ pub(crate) struct NameChange {
 pub struct Looks {
     pub stats: u64,
     pub listings: u64,
+}
+
+#[derive(Clone, Debug)]
+struct Unreported {
+    effects: Vec<Effect>,
+    after_calls: u32,
+    removal_stalls: Option<u32>,
 }
 
 // <llm-prose>
@@ -407,6 +665,13 @@ impl Touched {
                 self.add_aliases(fs, entry.ino);
             }
             Effect::WrittenWithoutName(ino) => self.add_aliases(fs, *ino),
+            Effect::UnmountAttempted => {}
+            Effect::RolledBack => {
+                self.subtrees.insert(SimPath::top());
+                let live = fs.live_paths().into_iter();
+                let objects = live.filter_map(|(_, ino)| fs.object(ino));
+                self.objects.extend(objects);
+            }
         }
     }
 
@@ -458,4 +723,12 @@ impl OpenedFile {
             Body::Symlink | Body::Dir { .. } => None,
         }
     }
+}
+
+fn contents(fs: &SimFs) -> BTreeMap<SimPath, (Stat, Version)> {
+    let live = fs.live_paths().into_iter();
+    live.filter_map(|(path, ino)| {
+        Some((path, (fs.stat_inode(ino), fs.inode(ino)?.version)))
+    })
+    .collect()
 }

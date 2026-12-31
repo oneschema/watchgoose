@@ -8,7 +8,7 @@
 //! lists the path to see what is there.
 //!
 //! - [`engine`] updates the view of the watched tree, and [`store`] holds it.
-//! - [`inotify`] (Linux) implements [`platform::Platform`].
+//! - [`inotify`] (Linux) and [`ports`] (illumos) implement [`platform::Platform`].
 //! - `watchy-sys` implements traits such as [`dirs::DirSys`] with system calls, and
 //!   `watchy-sim` uses a simulated kernel.
 //!
@@ -25,6 +25,7 @@ pub mod inotify;
 pub mod inotify_wire;
 pub mod path;
 pub mod platform;
+pub mod ports;
 pub mod stat;
 pub mod store;
 pub mod uncovered;

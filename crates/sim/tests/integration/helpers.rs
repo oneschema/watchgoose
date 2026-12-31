@@ -3,19 +3,25 @@
 use std::{collections::BTreeSet, env, time::Duration};
 use watchy_core::{
     engine::{Limits, SyncMode},
+    errno::Errno,
     path::RelPath,
-    platform::Platform,
     store::{Store, Tick},
 };
 use watchy_sim::{
     check::Checker,
     fs::{CaseRule, EIO, Op},
+    path::SimPath,
+    platform::SimPlatform,
     world::{Scheduled, SharedWorld, World},
 };
 
+pub const EAGAIN: Errno = Errno::from_unix(11);
 pub const A_DAY: Duration = Duration::from_secs(24 * 3_600);
 pub const NANOSECOND: Duration = Duration::from_nanos(1);
 
+// <llm-prose>
+/// On illumos, a new association takes 30 seconds to settle.
+// </llm-prose>
 pub const LONG_ENOUGH_TO_SETTLE: Duration = Duration::from_secs(40);
 
 pub fn rel(path: &str) -> RelPath {
@@ -27,7 +33,10 @@ pub fn apply_and_settle(world: &SharedWorld, ops: &[Op]) {
     world.borrow_mut().apply(&Op::AdvanceClock(LONG_ENOUGH_TO_SETTLE));
 }
 
-pub fn check_and_settle<P: Platform>(
+// <llm-prose>
+/// Two rounds settle every association.
+// </llm-prose>
+pub fn check_and_settle<P: SimPlatform>(
     world: &SharedWorld,
     checker: &mut Checker<P>,
     rounds: usize,
@@ -59,9 +68,17 @@ pub fn swap_for_a_moment(
     ]
 }
 
+pub fn away_and_back(path: &str, after: u32, back_after: u32) -> Vec<Scheduled> {
+    let away = || SimPath::from("out/away");
+    vec![
+        Scheduled::new(after, Op::Rename(path.into(), away())),
+        Scheduled::new(back_after, Op::Rename(away(), path.into())),
+    ]
+}
+
 pub fn owed_after<P, F>(platform: F, before: &[Op], during: &[Op]) -> Result<(), String>
 where
-    P: Platform,
+    P: SimPlatform,
     F: FnOnce(SharedWorld) -> P,
 {
     let world = World::new(CaseRule::Sensitive, NANOSECOND);
