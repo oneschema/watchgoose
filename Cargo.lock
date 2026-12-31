@@ -1489,6 +1489,7 @@ dependencies = [
  "expectorate",
  "hegeltest",
  "humantime",
+ "iddqd",
  "jiff",
  "libc",
  "nix",

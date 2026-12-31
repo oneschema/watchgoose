@@ -23,14 +23,23 @@ use std::{
 fn a_pattern_that_backtracks_too_much_is_an_error() {
     let (_daemon, mut client, root) = start_watching();
     let query = json!({"expression": ["pcre", "(a+)+$"], "fields": ["name"]});
+    let answer = client.send(&json!(["subscribe", root, "slow", query]));
+    assert_eq!(answer["subscribe"], json!("slow"), "{answer}");
+    assert_eq!(names(&client.receive()), set(&[]));
+
     // <llm-prose>
     // Matching 20 `a`s and a `b` exceeds the daemon's step limit but not PCRE2's default,
     // so this fails only if the daemon sets its own limit.
     // </llm-prose>
     fs::write(root.join("a".repeat(20) + "b"), "").expect("file written");
-    let answer = client.send(&json!(["query", root, query]));
-    let error = answer["error"].as_str().expect("there is an error");
+    let message = client.receive();
+    assert_eq!(message["canceled"], json!(true), "{message}");
+    assert_eq!(message["subscription"], json!("slow"));
+    let error = message["error"].as_str().expect("there is an error");
     assert!(error.contains("`(a+)+$` failed"), "{error}");
+
+    let answer = client.send(&json!(["query", root, query]));
+    assert_eq!(answer["error"], message["error"], "{answer}");
 }
 
 #[test]
@@ -462,7 +471,16 @@ fn a_changed_file_isnt_new() {
 
 #[test]
 fn settling_takes_the_requested_time() {
-    let (_daemon, mut client, root) = start_watching();
+    let daemon = Daemon::start();
+    let mut client = daemon.connect();
+    let root = configured_root(&mut client, &json!({"settle": 700}));
+    client.subscribe(&root, "s", &json!({"fields": ["name"]}));
+    let written = Instant::now();
+    fs::write(root.join("a"), "").expect("file written");
+    client.wait_for_file("a");
+    assert!(written.elapsed() >= Duration::from_millis(700));
+
+    let mut client = daemon.connect();
     let written = Instant::now();
     fs::write(root.join("b"), "").expect("file written");
     client.query(&root, &json!({"settle_period": 600, "settle_timeout": 30_000}));

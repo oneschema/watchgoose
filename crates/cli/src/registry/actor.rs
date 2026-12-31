@@ -17,15 +17,50 @@ pub(super) type Reply<T> = oneshot::Sender<T>;
 
 #[derive(Debug)]
 pub(super) enum Message {
-    List { reply: Reply<Vec<ListedRoot>> },
-    Find { path: PathBuf, reply: Reply<Option<RootInUse>> },
-    Add { actor: Box<RootActor>, reply: Reply<Resolved> },
-    CommandEnded { watch: WatchKey },
-    EndWatch { watch: WatchKey, end: WatchEnd, reply: Reply<bool> },
-    EndIfIdle { watch: WatchKey, now: Instant, reason: String, reply: Reply<IdleAnswer> },
-    EndAll { reason: String, reply: Reply<EndedWatches> },
-    Forget { path: PathBuf, reason: String, reply: Reply<EndedWatches> },
-    ShutDown { reply: Reply<()> },
+    List {
+        reply: Reply<Vec<ListedRoot>>,
+    },
+    Find {
+        path: PathBuf,
+        reply: Reply<Option<RootInUse>>,
+    },
+    Add {
+        actor: Box<RootActor>,
+        reply: Reply<Resolved>,
+    },
+    CommandEnded {
+        watch: WatchKey,
+    },
+    EndWatch {
+        watch: WatchKey,
+        end: WatchEnd,
+        reply: Reply<bool>,
+    },
+    EndIfIdle {
+        watch: WatchKey,
+        subscribers: Subscribers,
+        now: Instant,
+        reason: String,
+        reply: Reply<IdleAnswer>,
+    },
+    EndAll {
+        reason: String,
+        reply: Reply<EndedWatches>,
+    },
+    Forget {
+        path: PathBuf,
+        reason: String,
+        reply: Reply<EndedWatches>,
+    },
+    ShutDown {
+        reply: Reply<()>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Subscribers {
+    pub count: usize,
+    pub last_left: Instant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,8 +146,8 @@ impl RegistryActor {
                 }
                 let _ = reply.send(is_watched);
             }
-            Message::EndIfIdle { watch, now, reason, reply } => {
-                let idle = self.end_if_idle(&watch, now, &reason);
+            Message::EndIfIdle { watch, subscribers, now, reason, reply } => {
+                let idle = self.end_if_idle(&watch, subscribers, now, &reason);
                 let _ = reply.send(idle);
             }
             Message::EndAll { reason, reply } => {
@@ -162,14 +197,17 @@ impl RegistryActor {
     fn end_if_idle(
         &mut self,
         watch: &WatchKey,
+        subscribers: Subscribers,
         now: Instant,
         reason: &str,
     ) -> IdleAnswer {
         let Some(watched) = self.find(watch) else {
             return IdleAnswer::AskAgain(None);
         };
-        if !watched.usage.is_idle(now) {
-            return IdleAnswer::AskAgain(watched.usage.next_check(now));
+        watched.usage.note_use(subscribers.last_left);
+        let listeners = subscribers.count;
+        if !watched.usage.is_idle(now, listeners) {
+            return IdleAnswer::AskAgain(watched.usage.next_check(now, listeners));
         }
         self.end(&watch.path, reason);
         IdleAnswer::Ended

@@ -169,10 +169,15 @@ fn a_query_that_runs_again_doesnt_get_more_time() {
             }
         }));
         let query = hash_of_file();
+        let scope = Scope::Requested { cursor: None };
         let caller = Caller::internal();
-        let evaluation =
-            Evaluation { root: Arc::clone(root), query, cursor: None, caller };
-        let output = evaluation.answer(root.snapshot_for_test(), Some(limit));
+        let output = root.answer_client(
+            &query,
+            scope,
+            root.snapshot_for_test(),
+            Some(limit),
+            &caller,
+        );
         let files = Value::from(block(output).expect("the query is valid").files);
         let [hash] = files.as_array().expect("this is a list") else {
             panic!("there is one file: {files:?}");
@@ -236,8 +241,9 @@ fn a_failed_second_search_isnt_replaced_by_the_first() {
         }));
     }));
     let query = files_since(Value::Null, "content.sha1hex");
-    let evaluation = Evaluation { root: Arc::clone(root), query, cursor: None, caller };
-    let output = evaluation.answer(root.snapshot_for_test(), Some(limit));
+    let scope = Scope::Requested { cursor: None };
+    let output =
+        root.answer_client(&query, scope, root.snapshot_for_test(), Some(limit), &caller);
     let left = Err(CommandError::query_exec("the client has left"));
     assert_eq!(block(output).map(drop), left);
     assert!(limit.ended.is_cancelled(), "the query searches again");

@@ -167,8 +167,9 @@ impl Connection {
     }
 
     async fn handle_event(&mut self, event: SessionEvent) -> io::Result<()> {
-        let SessionEvent::Log(line) = event;
-        self.send(Value::Object(line)).await
+        let handled = self.session.handle_event(event);
+        let messages = watch_client(&self.stream, &self.disconnected, handled).await;
+        self.send_all(messages).await
     }
 
     async fn send_all(&mut self, messages: Vec<Object>) -> io::Result<()> {
@@ -306,7 +307,7 @@ async fn watch_client<F: Future>(
 
 async fn client_left(stream: &Stream) {
     // <llm-prose>
-    // We poll with a timer only when we have to, because a timer per waiting client
+    // We poll with a timer only when we have to, because a timer per waiting subscription
     // would keep an idle daemon busy. `readable` normally wakes when the client leaves,
     // but it also wakes if the client sends data or stops sending, which forces us to
     // poll.

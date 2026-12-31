@@ -55,3 +55,4 @@ macro_rules! client_name {
 
 client_name!(CursorName, "cursor");
 client_name!(RequestId);
+client_name!(SubscriptionName);

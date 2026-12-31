@@ -5,16 +5,21 @@ mod barrier;
 mod cursors;
 mod error;
 mod evaluation;
+mod guards;
 mod journal;
 mod queries;
 mod snapshot;
 mod status;
+mod subscriber;
 mod time_limit;
 mod warning;
 
 pub use actor::{End, RootActor};
 pub use error::{SyncError, WatchEnd};
+pub use evaluation::Unsent;
+pub use guards::Registration;
 pub use snapshot::Snapshot;
+pub use subscriber::{RootEvent, SubscriberId};
 pub use time_limit::TimeLimit;
 
 use crate::{
@@ -23,12 +28,15 @@ use crate::{
     config::{RootConfig, Settings, WrongType},
     content::{CacheStats, DiskRoot, HashCache},
     error::CommandError,
-    names::CursorName,
-    query::{Freshness, Query, Settle},
+    events::EventSender,
+    names::{CursorName, SubscriptionName},
+    query::{Freshness, Position, Query, Settle},
     registry::{Registry, WatchKey},
     rows::Files,
     runtime::{FreeOnPool, blocking},
     system::{canonicalize, plain_path},
+    utf8::LeftOut,
+    value::Value,
 };
 #[cfg(test)]
 use crate::{
@@ -36,7 +44,7 @@ use crate::{
     sync_gate::{HeldSyncs, SyncGate},
 };
 use actor::{Message, Reply, RootStatus};
-use evaluation::Evaluation;
+use evaluation::{Evaluation, Scope};
 use queries::{StartedQueries, Step};
 #[cfg(test)]
 use std::sync::{Mutex, MutexGuard};
@@ -47,12 +55,13 @@ use std::{
     sync::Arc,
     time::{Duration, Instant, SystemTime},
 };
+use subscriber::Subscriber;
 #[cfg(test)]
 use tokio::sync::Notify;
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{debug, info, warn};
 use watchy::{
-    LocalRoot, RelPath, SyncMode, Wait,
+    LocalRoot, RelPath, SyncMode, UnreadablePath, Wait,
     mailbox::mailbox,
     view::{Tick, View},
     wire::Wire,
@@ -62,12 +71,14 @@ use watchy_sys::CaseSensitivity;
 const RECRAWL_REASON: &str = "debug-recrawl";
 const RETIRED_SETTING: &str = "watchy_trust_fsevents";
 const SYNC_TIMEOUT: Duration = Duration::from_secs(60);
+const VCS_LOCKS: [&str; 2] = [".git/index.lock", ".hg/wlock"];
 
 // <llm-prose>
 /// A handle to the task in `actor` that owns a root's mutable state.
 ///
 /// The mailbox is unbounded, but it can't grow without bound because callers wait for
-/// each request's answer, and other messages are sent at most once per query.
+/// each request's answer, and other messages are sent at most once per query or
+/// subscription.
 // </llm-prose>
 pub struct Root {
     era: Era,
@@ -94,10 +105,16 @@ impl Root {
         config: RootConfig,
         case: CaseSensitivity,
         registry: Registry,
+        max_failing_sync: Duration,
         #[cfg(test)] sync_gate: Arc<SyncGate>,
     ) -> Result<RootActor, CommandError> {
         let settings = Settings::new(&config)
             .map_err(|error: WrongType| CommandError::RootResolve(error.to_string()))?;
+        // <llm-prose>
+        // A client could miss a change made after subscribing if the root's task read its
+        // initial view only after starting, because the task waits for changes after this
+        // view.
+        // </llm-prose>
         let view = watched.view();
         let view = view.map_err(|error| CommandError::RootResolve(error.to_string()))?;
         if config.file.contains_key(RETIRED_SETTING) {
@@ -129,7 +146,14 @@ impl Root {
             sync_gate,
         };
         let root = Arc::new(root);
-        Ok(RootActor::new(root, received, queries, status_sender, &view))
+        Ok(RootActor::new(
+            root,
+            received,
+            queries,
+            status_sender,
+            &view,
+            max_failing_sync,
+        ))
     }
 
     // <llm-prose>
@@ -169,6 +193,10 @@ impl Root {
 
     pub(crate) fn idle_reap_age(&self) -> Option<Duration> {
         self.settings.idle_reap_age
+    }
+
+    pub fn announce_recovery(&self) {
+        self.send(Message::AnnounceRecovery);
     }
 
     pub async fn synced_clock(
@@ -211,6 +239,17 @@ impl Root {
 
     pub fn view(&self) -> Result<Arc<View>, CommandError> {
         self.watched.view().map_err(CommandError::failed)
+    }
+
+    // <llm-prose>
+    /// Returns the newest snapshot for a subscription reacting to a change.
+    ///
+    /// Requests that synced must use their own sync's snapshot instead. If a sync failed
+    /// partway through, this snapshot can leave out existing files, so check
+    /// `View::is_torn`.
+    // </llm-prose>
+    pub fn announced_snapshot(&self) -> Result<Snapshot, CommandError> {
+        self.view().map(Snapshot::new)
     }
 
     pub async fn sync_fully(
@@ -352,13 +391,9 @@ impl Root {
         let synced = caller.unless_gone(self.sync(query.freshness, asked)).await?;
         let RequestedSync { snapshot, limit } = synced.map_err(sync_failed)?;
         progress.generate();
-        let evaluation = Evaluation {
-            root: self.clone(),
-            query: query.clone(),
-            cursor,
-            caller: caller.clone(),
-        };
-        let output = evaluation.answer(snapshot, Some(limit)).await?;
+        let scope = Scope::Requested { cursor };
+        let output = self.answer_client(query, scope, snapshot, Some(limit), caller);
+        let output = output.await?;
         if let Some(ClockSpec::Cursor(name)) = &query.since {
             #[cfg(test)]
             self.run_hook(|hooks| &mut hooks.before_cursor_moves);
@@ -374,6 +409,38 @@ impl Root {
         }
         progress.succeed(output.files.len());
         Ok(output)
+    }
+
+    async fn answer_client(
+        self: &Arc<Self>,
+        query: &Arc<Query>,
+        scope: Scope,
+        snapshot: Snapshot,
+        limit: Option<TimeLimit>,
+        caller: &Caller,
+    ) -> Result<QueryOutput, CommandError> {
+        let evaluation = Evaluation {
+            root: self.clone(),
+            query: query.clone(),
+            scope,
+            caller: caller.clone(),
+        };
+        evaluation.answer(snapshot, limit).await
+    }
+
+    // <llm-prose>
+    /// Builds a subscription answer for the unsent changes in `snapshot`.
+    // </llm-prose>
+    pub async fn unsent_changes(
+        self: &Arc<Self>,
+        query: &Arc<Query>,
+        unsent: Unsent,
+        snapshot: Snapshot,
+        limit: Option<TimeLimit>,
+        caller: &Caller,
+    ) -> Result<QueryOutput, CommandError> {
+        let scope = Scope::Unsent(Arc::new(unsent));
+        self.answer_client(query, scope, snapshot, limit, caller).await
     }
 
     // <llm-prose>
@@ -447,6 +514,31 @@ impl Root {
                 .await
                 .map_err(|error| failed(error.to_string()))?;
         }
+    }
+
+    // <llm-prose>
+    /// Dropping the returned `Registration` removes the subscriber.
+    // </llm-prose>
+    pub async fn subscribe(
+        &self,
+        name: SubscriptionName,
+        info: Value,
+        events: EventSender,
+    ) -> Result<Registration, CommandError> {
+        let registration = Registration::new(self);
+        let subscriber = Subscriber::new(name, registration.id(), info, events);
+        self.ask(|reply| Message::Subscribe { subscriber, registration, reply })
+            .await
+            .map_err(|_| CommandError::failed("root was cancelled"))
+    }
+
+    pub async fn subscriber_info(&self) -> Vec<Value> {
+        let infos = self.ask(|reply| Message::Subscribers { reply }).await;
+        infos.unwrap_or_default()
+    }
+
+    pub async fn tell_subscribers(&self) {
+        let _ = self.ask(|reply| Message::TellSubscribers { reply }).await;
     }
 
     // <llm-prose>
@@ -613,6 +705,13 @@ pub fn moved(root: &Path) -> Option<WatchEnd> {
     })
 }
 
+pub fn is_vcs_busy(view: &View) -> bool {
+    VCS_LOCKS.iter().any(|lock| {
+        let lock = RelPath::new(lock.as_bytes()).expect("lock paths are valid");
+        view.file(&lock).is_some_and(|file| file.exists())
+    })
+}
+
 #[cfg(test)]
 pub(crate) type TestHook = Box<dyn FnOnce() + Send>;
 
@@ -651,7 +750,23 @@ pub struct QueryOutput {
     pub clock: Clock,
     pub is_fresh_instance: bool,
     pub files: Files,
+    pub left_out: LeftOut,
+    pub forgotten: Tick,
+    pub has_lost_events: bool,
+    pub is_failing: bool,
+    // <llm-prose>
+    /// Whether `relative_root` (or the root, if unset) may have changed. `files` never
+    /// includes that directory itself.
+    // </llm-prose>
+    pub has_directory_changed: bool,
+    pub unreadable: Vec<UnreadablePath>,
     pub warning: Option<String>,
+}
+
+impl QueryOutput {
+    pub fn position(&self) -> Position {
+        Position { since: self.clock.tick, forgotten: self.forgotten }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

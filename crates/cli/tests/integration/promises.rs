@@ -523,6 +523,40 @@ fn a_client_hears_what_became_of_a_file_that_couldnt_be_read() {
 }
 
 #[test]
+fn a_subscription_hears_about_a_directory_that_cant_be_read() {
+    if geteuid().is_root() {
+        println!("skipped: the superuser can read every directory");
+        return;
+    }
+    let (_daemon, mut client, root) = start_watching();
+    let secret = root.join("secret");
+    fs::create_dir(&secret).expect("directory created");
+    // <llm-prose>
+    // Nothing here ends in `.c`, yet the subscriber must hear when `secret` becomes
+    // unreadable (it could hold one) and when it is readable again.
+    // </llm-prose>
+    let query = json!({"expression": ["suffix", "c"], "fields": ["name"]});
+    let first = client.subscribe(&root, "s", &query);
+    assert_eq!(first["files"], json!([]));
+    assert_eq!(first.get("warning"), None, "{first}");
+
+    set_mode(&secret, 0);
+    let message = client.receive();
+    let expected = format!(
+        "opendir({}) -> Permission denied (os error 13). Marking this portion of the tree \
+         deleted",
+        secret.display()
+    );
+    assert_eq!(message["warning"], json!(expected), "{message}");
+    assert_eq!(message["files"], json!([]));
+
+    set_mode(&secret, 0o700);
+    let message = client.receive();
+    assert_eq!(message.get("warning"), None, "{message}");
+    assert_eq!(message["files"], json!([]));
+}
+
+#[test]
 fn an_unreadable_ignored_directory_is_no_problem() {
     if geteuid().is_root() {
         println!("skipped: the superuser can read every directory");
@@ -695,6 +729,8 @@ fn a_since_from_before_a_forgotten_deletion_gets_everything() {
         fs::write(root.join(name), "").expect("file written");
     }
     let clock = client.query(&root, &json!({}))["clock"].clone();
+    client.subscribe(&root, "s", &json!({"fields": ["name"]}));
+    client.set_paused("s", true);
     fs::remove_file(root.join("removed")).expect("file removed");
     client.query(&root, &json!({}));
     let answer = client.send(&json!(["debug-ageout", root, 0]));
@@ -704,6 +740,10 @@ fn a_since_from_before_a_forgotten_deletion_gets_everything() {
         assert!(is_fresh(&answer), "{since}: {answer}");
         assert_eq!(names(&answer), set(&["kept"]), "{since}");
     }
+    client.set_paused("s", false);
+    let message = client.receive();
+    assert!(is_fresh(&message), "{message}");
+    assert_eq!(names(&message), set(&["kept"]));
 }
 
 #[test]

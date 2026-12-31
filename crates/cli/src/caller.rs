@@ -17,7 +17,7 @@ pub struct Caller {
     gone: CancellationToken,
     // <llm-prose>
     /// The connection updates this on each request because the daemon answers in the
-    /// latest request's encoding.
+    /// latest request's encoding. Subscription searches use it too.
     // </llm-prose>
     pub accepted: AcceptedStrings,
     // <llm-prose>

@@ -5,7 +5,7 @@ use rustix::{
     io::Errno,
     process::{Pid, Resource, Rlimit, Signal, geteuid, getrlimit, kill_process, prlimit},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     fs,
     io::{self, Write},
@@ -47,9 +47,12 @@ fn a_daemon_goes_on_while_no_thread_can_be_started() {
     set_thread_limit(&daemon, Rlimit { current: Some(1), ..before });
 
     fs::write(root.join("during"), "").expect("file written");
+    let mut subscriber = daemon.connect();
     let query = json!({"fields": ["name"]});
-    assert_eq!(names(&client.query(&root, &query)), set(&["during"]));
+    assert_eq!(names(&subscriber.subscribe(&root, "s", &query)), set(&["during"]));
     fs::write(root.join("later"), "").expect("file written");
+    let has = |message: &Value, name: &str| names(message).contains(&name.into());
+    subscriber.receive_until(|message| has(message, "later"));
     assert_eq!(names(&client.query(&root, &query)), set(&["during", "later"]));
 
     let mut clients: Vec<Client> = (0..CLIENTS).map(|_| daemon.connect()).collect();
@@ -69,6 +72,7 @@ fn a_daemon_goes_on_while_no_thread_can_be_started() {
 
     set_thread_limit(&daemon, before);
     fs::write(root.join("after"), "").expect("file written");
+    subscriber.receive_until(|message| has(message, "after"));
     assert_eq!(names(&client.query(&root, &query)), set(&["after", "during", "later"]));
 }
 

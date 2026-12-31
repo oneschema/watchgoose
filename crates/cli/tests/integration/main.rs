@@ -25,6 +25,8 @@ mod queries;
 #[cfg(unix)]
 mod roots;
 #[cfg(target_os = "linux")]
+mod subscriptions;
+#[cfg(target_os = "linux")]
 mod threads;
 #[cfg(target_os = "linux")]
 mod watchy;

@@ -7,7 +7,7 @@ use crate::{
     value::{Object, add_warning, join_warnings},
 };
 use watchy::{
-    Uncovered, UnreadablePath,
+    CHECK_INTERVAL, Uncovered, UnreadablePath,
     view::{Failing, View},
 };
 
@@ -23,7 +23,10 @@ impl Root {
         let recrawls = self.status.borrow().recrawls;
         if let Some(Failing { error, .. }) = view.failing() {
             let error = SyncError::unreadable(self, error);
-            warnings.push(format!("Changes to this root can't be read: {error}"));
+            warnings.push(format!(
+                "Changes to this root can't be read: {error}. Subscriptions don't \
+                 hear about changes until this works again"
+            ));
         }
         if let Some(lost) = view.events_lost_since() {
             // <llm-prose>
@@ -119,9 +122,12 @@ fn describe_uncovered(reason: Uncovered, paths: usize) -> Option<String> {
         format!("{paths} files and directories")
     };
     Some(format!(
-        "{problem}. So each query looks at {affected}, which makes it slower. To make queries \
-         faster, add directories to ignore_dirs in .watchmanconfig, but only those whose files \
-         no client needs, because changes in them are never reported"
+        "{problem}. So each query looks at {affected}, which makes it slower. Subscriptions \
+         can hear about changes there late, because they wait for a check \
+         every {} seconds, or less often if that takes long. To make queries faster, add \
+         directories to ignore_dirs in .watchmanconfig, but only those whose files no client \
+         needs, because changes in them are never reported",
+        CHECK_INTERVAL.as_secs()
     ))
 }
 

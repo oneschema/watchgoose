@@ -24,6 +24,18 @@ fn an_event_shows_a_new_file_to_the_next_query() {
     assert_eq!(names(&client.query(&root, &query)), set(&["dir", "dir/new"]));
 }
 
+#[test]
+fn an_event_shows_a_new_file_to_a_subscriber() {
+    let daemon = Daemon::start_with_events();
+    let mut client = daemon.connect();
+    let root = temp_root();
+    fs::create_dir(root.join("dir")).expect("directory created");
+    watch(&mut client, &root);
+    client.subscribe(&root, "s", &json!({"fields": ["name"]}));
+    fs::write(root.join("dir/new"), "").expect("file written");
+    client.wait_for_file("dir/new");
+}
+
 // <llm-prose>
 // jj queries once and exits, so the first answer has to be right. Writing through a hard
 // link outside the root generates no event.

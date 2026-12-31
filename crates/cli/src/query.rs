@@ -15,7 +15,10 @@ use crate::{
 use generators::{NameGenerator, PathGenerator, parse_paths};
 use legacy_args::LegacyArgs;
 use std::time::Duration;
-use watchy::{PathRef, RelPath, view::Tick};
+use watchy::{
+    PathRef, RelPath,
+    view::{Doubts, Tick},
+};
 use watchy_sys::CaseSensitivity;
 
 pub const DEFAULT_SYNC_TIMEOUT: Duration = Duration::from_secs(60);
@@ -97,6 +100,15 @@ impl Query {
     }
 
     // <llm-prose>
+    /// Watchman ignores generators in subscriptions. Because an answer lists matching
+    /// files from a generator even if they haven't changed, every message would list them
+    /// all again.
+    // </llm-prose>
+    pub fn without_generators(self) -> Self {
+        Self { paths: None, names: None, ..self }
+    }
+
+    // <llm-prose>
     /// A client that passed a timestamp may already know about a file created after the
     /// start of that second.
     // </llm-prose>
@@ -121,6 +133,21 @@ impl Query {
     pub fn has_lost_a_clock_since(&self, since: Tick, horizon: &Horizon) -> bool {
         since < horizon.forgotten.noticed_at
             && self.has_lost_a_clock_after(Tick(0), horizon)
+    }
+
+    // <llm-prose>
+    /// A subscription needs a complete list if watchy has forgotten a deletion
+    /// newer than `oldest`, or if a clock in the expression became too old to use since
+    /// the last search (when watchy had forgotten deletions up to `forgotten`).
+    // </llm-prose>
+    pub fn needs_complete_list(
+        &self,
+        oldest: Option<Tick>,
+        forgotten: Tick,
+        horizon: &Horizon,
+    ) -> bool {
+        oldest.is_some_and(|oldest| oldest < horizon.forgotten.through.tick)
+            || self.has_lost_a_clock_after(forgotten, horizon)
     }
 
     fn has_lost_a_clock_after(&self, forgotten_then: Tick, horizon: &Horizon) -> bool {
@@ -163,6 +190,19 @@ impl Query {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Position {
+    // <llm-prose>
+    /// Changes up to this tick have been passed on.
+    // </llm-prose>
+    pub since: Tick,
+    // <llm-prose>
+    /// Watchy had forgotten deletions up to this tick at the last search. See
+    /// `Query::needs_complete_list`.
+    // </llm-prose>
+    pub forgotten: Tick,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settle {
     pub period: Duration,
     pub timeout: Duration,
@@ -201,6 +241,23 @@ impl Freshness {
 pub enum Baseline {
     Fresh,
     Since(Tick),
+    Unsent { since: Tick, doubts: Doubts },
+}
+
+impl Baseline {
+    pub fn oldest(&self) -> Option<Tick> {
+        match self {
+            Self::Fresh => None,
+            Self::Since(tick) | Self::Unsent { since: tick, .. } => Some(*tick),
+        }
+    }
+
+    pub fn doubts(&self) -> Doubts {
+        match self {
+            Self::Unsent { doubts, .. } => *doubts,
+            Self::Fresh | Self::Since(_) => Doubts::Include,
+        }
+    }
 }
 
 fn flag(spec: &Object, name: &str, default: bool) -> Result<bool, CommandError> {

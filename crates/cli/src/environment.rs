@@ -48,6 +48,11 @@ pub struct Limits {
     // </llm-prose>
     pub close: Duration,
     // <llm-prose>
+    /// Ends a root's subscriptions if its syncs fail for this long, so clients don't
+    /// assume nothing has changed.
+    // </llm-prose>
+    pub failing_sync: Duration,
+    // <llm-prose>
     /// How often the daemon verifies that it still owns its socket and lock file.
     // </llm-prose>
     pub own_files: Duration,
@@ -64,6 +69,7 @@ impl Default for Limits {
             abandoned: Duration::from_secs(1),
             lookups: 128,
             close: Duration::from_secs(3),
+            failing_sync: Duration::from_secs(60),
             own_files: Duration::from_secs(60),
             unwatch: Duration::from_secs(5),
         }

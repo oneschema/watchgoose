@@ -219,6 +219,13 @@ impl Files {
             Self::Table(table) => table.rows().len(),
         }
     }
+
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Self::List(files) => files.is_empty(),
+            Self::Table(table) => table.cells.is_empty(),
+        }
+    }
 }
 
 impl From<Files> for Value {

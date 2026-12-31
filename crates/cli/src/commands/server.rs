@@ -30,6 +30,7 @@ const OTHER_CAPABILITIES: &[&str] = &[
     "glob_generator",
     "relative_root",
     "suffix-set",
+    "watchy_directory_changes",
     "wildmatch",
     "wildmatch-multislash",
 ];

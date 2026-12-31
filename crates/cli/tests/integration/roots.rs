@@ -5,11 +5,103 @@ use rustix::process::geteuid;
 use serde_json::{Value, json};
 use std::{
     fs, iter,
+    os::unix::fs::symlink,
+    path::Path,
     process::Command,
     thread,
     time::{Duration, Instant},
 };
 use tempfile::TempDir;
+
+// <llm-prose>
+/// `receive_cancellation` needs these fields.
+// </llm-prose>
+fn subscribe(client: &mut Client, root: &Path) {
+    client.subscribe(root, "s", &json!({"fields": ["name", "exists"]}));
+}
+
+// <llm-prose>
+/// Before cancellation, the daemon doesn't know whether files are gone, so it must not
+/// report `exists: false`. Except on Linux, existing files can still be reported again
+/// first.
+// </llm-prose>
+fn receive_cancellation(client: &mut Client) -> Value {
+    client.receive_until(|message| {
+        let is_canceled = message["canceled"] == json!(true);
+        if !is_canceled {
+            let is_repeated = reported_existence(message).values().all(|exists| *exists);
+            let can_repeat = !cfg!(target_os = "linux");
+            assert!(can_repeat && is_repeated, "the watch just ends: {message}");
+        }
+        is_canceled
+    })
+}
+
+// <llm-prose>
+// On Linux and illumos, renaming a directory above the root generates no event, so watchy
+// looks up the root path about once a second while a subscriber waits.
+// </llm-prose>
+#[test]
+fn subscribers_hear_that_a_directory_above_the_root_was_renamed() {
+    for is_replaced in [false, true] {
+        let daemon = Daemon::start();
+        let mut client = daemon.connect();
+        let dir = temp_root();
+        let parent = dir.join("parent");
+        let root = parent.join("root");
+        fs::create_dir_all(&root).expect("directories created");
+        watch(&mut client, &root);
+        subscribe(&mut client, &root);
+        fs::rename(&parent, dir.join("elsewhere")).expect("directory renamed");
+        if is_replaced {
+            fs::write(&parent, "").expect("file written");
+        }
+        let message = receive_cancellation(&mut client);
+        // <llm-prose>
+        // With `is_replaced`, the daemon can look up the root between the rename and the
+        // write while nothing is at `parent`.
+        // </llm-prose>
+        let missing = "No such file or directory";
+        let reasons: &[&str] =
+            if is_replaced { &["Not a directory", missing] } else { &[missing] };
+        let actual = message["reason"].as_str().expect("there is a reason");
+        assert!(reasons.iter().any(|reason| actual.contains(reason)), "{actual}");
+        assert_eq!(client.send(&json!(["watch-list"]))["roots"], json!([]));
+    }
+}
+
+#[test]
+fn a_watch_ends_if_a_directory_above_it_becomes_a_symlink() {
+    let daemon = Daemon::start();
+    let mut client = daemon.connect();
+    let dir = temp_root();
+    for (parent, file) in [("old", "f1"), ("new", "f2")] {
+        let root = dir.join(parent).join("root");
+        fs::create_dir_all(&root).expect("directories created");
+        fs::write(root.join(file), "").expect("file written");
+    }
+    let root = dir.join("old/root");
+    watch(&mut client, &root);
+    subscribe(&mut client, &root);
+    fs::rename(dir.join("old"), dir.join("elsewhere")).expect("directory renamed");
+    symlink(dir.join("new"), dir.join("old")).expect("symlink created");
+
+    // <llm-prose>
+    // The daemon can look up the root before `symlink` runs and find it missing.
+    // </llm-prose>
+    let message = receive_cancellation(&mut client);
+    let new_root = dir.join("new/root");
+    let reason = message["reason"].as_str().expect("there is a reason");
+    let moved = format!("{} is now {}", root.display(), new_root.display());
+    assert!(
+        reason.contains(&moved) || reason.contains("No such file or directory"),
+        "{reason}"
+    );
+    let answer = client.send(&json!(["watch", root]));
+    assert_eq!(answer["watch"], json!(new_root), "{answer}");
+    let answer = client.query(&new_root, &json!({"fields": ["name"]}));
+    assert_eq!(names(&answer), set(&["f2"]));
+}
 
 #[test]
 fn watch_project_never_picks_a_watch_that_ignores_the_directory() {
@@ -43,10 +135,13 @@ fn a_root_that_cant_be_listed_isnt_empty() {
         println!("skipped: the superuser can read every directory");
         return;
     }
-    let (_daemon, mut client, root) = start_watching_files(&["file"]);
+    let (daemon, mut client, root) = start_watching_files(&["file"]);
     let clock = client.query(&root, &json!({}))["clock"].clone();
+    let mut subscriber = daemon.connect();
+    subscribe(&mut subscriber, &root);
     set_mode(&root, 0o300);
     let answer = client.send(&json!(["query", root, {"since": clock}]));
+    let message = receive_cancellation(&mut subscriber);
     // <llm-prose>
     // Cleanup can't delete `root` without read permission, so we restore `0o700` before
     // the assertions in case one fails.
@@ -56,6 +151,7 @@ fn a_root_that_cant_be_listed_isnt_empty() {
         "opendir({}) -> Permission denied (os error 13). Root is inaccessible",
         root.display()
     );
+    assert_eq!(message["reason"], json!(reason), "{message}");
     // <llm-prose>
     // The daemon can notice the mode change and end the watch before the query arrives,
     // making `not_watched` an acceptable error too.
@@ -93,6 +189,10 @@ fn running_out_of_files_doesnt_end_a_watch() {
     let mut client = daemon.connect();
     let root = watched_root(&mut client);
     fs::write(root.join("file"), "").expect("file written");
+
+    let mut subscriber = daemon.connect();
+    let first = subscriber.subscribe(&root, "s", &json!({"fields": ["name"]}));
+    assert_eq!(names(&first), set(&["file"]));
 
     // <llm-prose>
     // Each connection uses one of the daemon's 64 file descriptors, but `connect` can
@@ -145,6 +245,8 @@ fn running_out_of_files_doesnt_end_a_watch() {
     let recovered = answers.find(|answer| answer.get("error").is_none());
     let recovered = recovered.expect("the root is still watched");
     assert_eq!(names(&recovered), set(&["file"]));
+    fs::write(root.join("later"), "").expect("file written");
+    subscriber.wait_for_file("later");
 
     // <llm-prose>
     // The daemon logs that it can accept connections again only after accepting one, so

@@ -122,16 +122,17 @@ fn durations_in_a_config_file_can_be_huge() {
         let daemon = Daemon::start();
         let mut client = daemon.connect();
         let root = configured_root(&mut client, &json!({name: i64::MAX}));
+        let first = client.subscribe(&root, "all", &json!({"fields": ["name"]}));
+        assert_eq!(names(&first), set(&[".watchmanconfig"]));
         fs::write(root.join("file"), "").expect("file written");
         // <llm-prose>
-        // The root's task adds `idle_reap_age_seconds` and `gc_interval_seconds` to
-        // timestamps, which would panic on plain `+`.
+        // Notifying a subscriber adds `idle_reap_age_seconds` and `gc_interval_seconds`
+        // to timestamps, which would panic on plain `+`.
         //
         // `gc_age_seconds` isn't used for a day, so for it this checks only that the
         // watch works.
         // </llm-prose>
-        let answer = client.query(&root, &json!({"fields": ["name"]}));
-        assert!(names(&answer).contains(&"file".into()));
+        assert!(names(&client.receive()).contains(&"file".into()));
     }
 }
 
@@ -431,6 +432,37 @@ fn a_daemon_without_standard_streams_keeps_its_lock() {
     daemon.stop();
 }
 
+// <llm-prose>
+// Linux reports process ID 0 for a client outside the daemon's PID namespace.
+// </llm-prose>
+#[cfg(target_os = "linux")]
+#[test]
+fn a_client_outside_the_daemons_pid_namespace_is_served() {
+    const UNSHARE: [&str; 2] = ["-Urpf", "--kill-child"];
+    let allowed = Command::new("unshare").args(UNSHARE).arg("true").output();
+    if !allowed.is_ok_and(|output| output.status.success()) {
+        println!("skipped: this system doesn't allow new namespaces");
+        return;
+    }
+    let dir = TempDir::new().expect("directory created");
+    let mut unshare = Command::new("unshare");
+    unshare.args(UNSHARE);
+    let command = run_with(unshare, &command(dir.path()));
+    let daemon = Daemon::start_with(dir, command);
+    let mut client = daemon.connect();
+    let root = watched_root(&mut client);
+    client.subscribe(&root, "s", &json!({"fields": ["name"]}));
+    let answer = client.send(&json!(["debug-get-subscriptions", root]));
+    let info = &answer["subscribers"][0]["info"];
+    assert_eq!(info["pid"], json!(0), "{answer}");
+    // <llm-prose>
+    // Dropping `daemon` sends SIGTERM to `unshare`, which ignores it while the daemon
+    // runs. Stopping the daemon directly makes `unshare` exit too.
+    // </llm-prose>
+    let answer = client.send(&json!(["shutdown-server"]));
+    assert_eq!(answer["shutdown-server"], json!(true), "{answer}");
+}
+
 #[test]
 fn an_idle_root_ends_by_itself() {
     let daemon = Daemon::start();
@@ -468,12 +500,15 @@ fn other_users_can_look_but_not_change_anything() {
         "clock",
         "debug-status",
         "find",
+        "flush-subscriptions",
         "get-log",
         "get-sockname",
         "list-capabilities",
         "log",
         "query",
         "since",
+        "subscribe",
+        "unsubscribe",
         "version",
         "watch",
         "watch-list",

@@ -8,14 +8,14 @@ use crate::{
     expr::Horizon,
     query::{Baseline, Freshness, Query},
     rows::{Matches, RenderContext},
-    runtime::blocking_in_time,
+    runtime::{blocking, blocking_in_time},
     search::Search,
     value::join_warnings,
 };
-use std::{sync::Arc, time::Duration};
+use std::{iter, sync::Arc, time::Duration};
 use watchy::{
     RelPath,
-    view::{Tick, View},
+    view::{Doubts, Tick, View},
 };
 
 // <llm-prose>
@@ -29,7 +29,7 @@ const THREAD_TIMEOUT: Duration = Duration::from_secs(10);
 pub(super) struct Evaluation {
     pub(super) root: Arc<Root>,
     pub(super) query: Arc<Query>,
-    pub(super) cursor: Option<Tick>,
+    pub(super) scope: Scope,
     pub(super) caller: Caller,
 }
 
@@ -54,9 +54,14 @@ impl Evaluation {
         }
         let this = Arc::new(self);
         let mut evaluated = this.search(snapshot).await?;
-        match this.query.freshness {
-            Freshness::AllowStale => return Ok(evaluated.output),
-            Freshness::Within(_) => {}
+        let can_wait = match (&this.scope, this.query.freshness) {
+            (Scope::Requested { .. }, Freshness::AllowStale) => false,
+            (Scope::Requested { .. }, Freshness::Within(_)) | (Scope::Unsent(_), _) => {
+                true
+            }
+        };
+        if !can_wait {
+            return Ok(evaluated.output);
         }
         for _ in 0..CONTENT_RETRIES {
             if evaluated.changed_files.is_empty() {
@@ -84,23 +89,30 @@ impl Evaluation {
             #[cfg(test)]
             this.root.run_hook(|hooks| &mut hooks.before_search);
             let horizon = this.horizon(&snapshot);
-            let baseline = this.baseline(&snapshot, &horizon);
+            let baseline = this.scope.baseline(&this.query, &snapshot, &horizon)?;
             let is_fresh = baseline == Baseline::Fresh;
             this.run_on(snapshot, horizon, baseline, is_fresh)
         };
-        // <llm-prose>
-        // If every thread in the blocking pool is stuck, a client gets an error instead
-        // of waiting forever.
-        // </llm-prose>
-        let evaluated = blocking_in_time(THREAD_TIMEOUT, evaluate);
-        let evaluated =
-            self.caller.unless_gone(evaluated).await?.ok_or_else(|| {
-                CommandError::query_exec(format!(
-                    "no thread of the daemon was free for {} seconds. All of them are \
-                 busy or hang, for example on a network drive that doesn't answer",
-                    THREAD_TIMEOUT.as_secs()
-                ))
-            })??;
+        let evaluated = async {
+            match &self.scope {
+                // <llm-prose>
+                // If every thread in the blocking pool is stuck, a client gets an error
+                // instead of waiting forever. Subscriptions keep waiting because giving up
+                // would lose changes.
+                // </llm-prose>
+                Scope::Requested { .. } => {
+                    blocking_in_time(THREAD_TIMEOUT, evaluate).await.ok_or_else(|| {
+                        CommandError::query_exec(format!(
+                            "no thread of the daemon was free for {} seconds. All of them are \
+                             busy or hang, for example on a network drive that doesn't answer",
+                            THREAD_TIMEOUT.as_secs()
+                        ))
+                    })?
+                }
+                 Scope::Unsent(_) => blocking(evaluate).await,
+            }
+        };
+        let evaluated = self.caller.unless_gone(evaluated).await??;
         self.root.look_again(evaluated.changed_files.clone()).await;
         Ok(evaluated)
     }
@@ -113,10 +125,10 @@ impl Evaluation {
         snapshot: &Snapshot,
     ) -> Result<Option<QueryOutput>, CommandError> {
         let horizon = self.horizon(snapshot);
-        let baseline = self.baseline(snapshot, &horizon);
+        let baseline = self.scope.baseline(&self.query, snapshot, &horizon)?;
         let has_changes = match baseline {
             Baseline::Since(tick) => snapshot.has_changes_since(tick),
-            Baseline::Fresh => true,
+            Baseline::Fresh | Baseline::Unsent { .. } => true,
         };
         if has_changes || self.query.has_generator() {
             return Ok(None);
@@ -124,36 +136,6 @@ impl Evaluation {
         let Evaluated { output, changed_files: _ } =
             self.run_on(snapshot.clone(), horizon, baseline, false)?;
         Ok(Some(output))
-    }
-
-    fn baseline(&self, view: &View, horizon: &Horizon) -> Baseline {
-        let baseline = match &self.query.since {
-            None => Baseline::Fresh,
-            Some(ClockSpec::Clock(clock)) => {
-                horizon.resolve(*clock).map_or(Baseline::Fresh, Baseline::Since)
-            }
-            Some(ClockSpec::Timestamp(time)) => {
-                if horizon.covers(*time) {
-                    // <llm-prose>
-                    // `before` can come from a background sync and be newer than
-                    // `horizon.now` (see `Root::now`), so we cap it.
-                    // </llm-prose>
-                    let before = view.last_tick_before(*time);
-                    Baseline::Since(before.min(horizon.now))
-                } else {
-                    Baseline::Fresh
-                }
-            }
-            Some(ClockSpec::Cursor(_)) => self
-                .cursor
-                .filter(|tick| *tick >= horizon.forgotten.through.tick)
-                .map_or(Baseline::Fresh, Baseline::Since),
-        };
-        let has_lost_a_clock = match baseline {
-            Baseline::Fresh => false,
-            Baseline::Since(since) => self.query.has_lost_a_clock_since(since, horizon),
-        };
-        if has_lost_a_clock { Baseline::Fresh } else { baseline }
     }
 
     fn horizon(&self, view: &View) -> Horizon {
@@ -172,13 +154,19 @@ impl Evaluation {
         baseline: Baseline,
         is_fresh_instance: bool,
     ) -> Result<Evaluated, CommandError> {
-        let Self { root, query, cursor: _, caller } = self;
-        let mut warnings = Vec::new();
+        let Self { root, query, scope: _, caller } = self;
         let view = snapshot.into_view();
         let context =
             RenderContext { root: root.on_disk(), hashes: &root.hashes, era: root.era };
         let unreadable = view.unreadable();
+        let has_lost_events = view.events_lost_since().is_some();
+        let is_failing = view.failing().is_some();
+        let mut warnings = Vec::new();
         warnings.extend(root.warning(&view, &unreadable));
+        let doubts = baseline.doubts();
+        let has_directory_changed = baseline.oldest().is_some_and(|since| {
+            has_directory_changed(&view, query.relative_root(), since, doubts)
+        });
         let search = Search::run(query, view, baseline, horizon, &context, caller)?;
         #[cfg(test)]
         root.run_hook(|hooks| &mut hooks.after_search);
@@ -188,13 +176,106 @@ impl Evaluation {
             clock: Clock { era: root.era, tick: horizon.now },
             is_fresh_instance,
             files,
+            forgotten: horizon.forgotten.through.tick,
+            left_out,
+            has_lost_events,
+            is_failing,
+            has_directory_changed,
+            unreadable,
             warning: join_warnings(&warnings),
         };
         Ok(Evaluated { output, changed_files })
     }
 }
 
+// <llm-prose>
+/// When `top` doesn't exist, an ancestor directory could have been renamed into place
+/// with `top` inside and renamed away again. Because no event names `top` in that case,
+/// we also walk its ancestors.
+// </llm-prose>
+fn has_directory_changed(
+    view: &View,
+    top: &RelPath,
+    since: Tick,
+    doubts: Doubts,
+) -> bool {
+    for dir in iter::once(top.clone()).chain(top.ancestors()) {
+        if let Some(file) = view.file(&dir) {
+            let has_changed = match doubts {
+                Doubts::Include => file.changed().tick > since || file.has_doubt(),
+                Doubts::LeaveOut => file.is_news_since(since),
+            };
+            if has_changed {
+                return true;
+            }
+            if file.exists() {
+                return false;
+            }
+        }
+    }
+    false
+}
+
+#[derive(Debug)]
+pub struct Unsent {
+    pub since: Tick,
+    pub doubts: Doubts,
+    pub forgotten: Tick,
+}
+
 struct Evaluated {
     output: QueryOutput,
     changed_files: Vec<RelPath>,
+}
+
+#[derive(Debug)]
+pub(super) enum Scope {
+    Requested { cursor: Option<Tick> },
+    Unsent(Arc<Unsent>),
+}
+
+impl Scope {
+    fn baseline(
+        &self,
+        query: &Query,
+        view: &View,
+        horizon: &Horizon,
+    ) -> Result<Baseline, CommandError> {
+        match self {
+            Self::Requested { cursor } => {
+                let baseline = match &query.since {
+                    None => Baseline::Fresh,
+                    Some(ClockSpec::Clock(clock)) => {
+                        horizon.resolve(*clock).map_or(Baseline::Fresh, Baseline::Since)
+                    }
+                    Some(ClockSpec::Timestamp(time)) => {
+                        if horizon.covers(*time) {
+                            // <llm-prose>
+                            // `before` can come from a background sync and be newer than
+                            // `horizon.now` (see `Root::now`), so we cap it.
+                            // </llm-prose>
+                            let before = view.last_tick_before(*time);
+                            Baseline::Since(before.min(horizon.now))
+                        } else {
+                            Baseline::Fresh
+                        }
+                    }
+                    Some(ClockSpec::Cursor(_)) => cursor
+                        .filter(|tick| *tick >= horizon.forgotten.through.tick)
+                        .map_or(Baseline::Fresh, Baseline::Since),
+                };
+                let has_lost_a_clock = baseline
+                    .oldest()
+                    .is_some_and(|since| query.has_lost_a_clock_since(since, horizon));
+                Ok(if has_lost_a_clock { Baseline::Fresh } else { baseline })
+            }
+            Self::Unsent(unsent) => {
+                let Unsent { since, doubts, forgotten } = **unsent;
+                let unsent = Baseline::Unsent { since, doubts };
+                let is_incomplete =
+                    query.needs_complete_list(unsent.oldest(), forgotten, horizon);
+                Ok(if is_incomplete { Baseline::Fresh } else { unsent })
+            }
+        }
+    }
 }

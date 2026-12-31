@@ -7,9 +7,15 @@ use super::{
     },
     *,
 };
-use crate::{environment::Limits, root::TimeLimit};
+use crate::{
+    environment::Limits,
+    events::{EventSender, SessionEvent},
+    names::SubscriptionName,
+    root::{RootEvent, TimeLimit},
+    value::Value,
+};
 use rustix::fs::{CWD, Mode, OFlags, mkfifoat, open};
-use std::{fs, os::unix::fs::symlink, sync::mpsc as std_mpsc, time::Duration};
+use std::{fs, os::unix::fs::symlink, sync::mpsc as std_mpsc, thread, time::Duration};
 use tokio::{
     runtime::Builder,
     task::{JoinSet, yield_now},
@@ -262,6 +268,33 @@ fn the_error_for_a_file_says_once_that_it_isnt_a_directory() {
     assert!(error.to_string().ends_with(&expected), "{error}");
 }
 
+fn is_end(event: SessionEvent) -> bool {
+    let SessionEvent::Subscription(event) = event else { panic!("nothing is logged") };
+    match event.event {
+        RootEvent::Cancelled { .. } => true,
+        RootEvent::Settled(_) | RootEvent::Failed { .. } => false,
+    }
+}
+
+#[test]
+fn a_root_that_has_ended_cant_be_found() {
+    let test = TestRoot::new();
+    for _ in 0..100 {
+        let root = block(test.registry.resolve(test.root.path(), IfNotWatched::Watch));
+        let root = root.expect("the root can be watched");
+        let (events, mut received) = EventSender::new();
+        let subscribed =
+            block(root.subscribe(SubscriptionName::new("sub"), Value::Null, events));
+        let _registration = subscribed.expect("the root is watched");
+        thread::scope(|scope| {
+            scope.spawn(|| block(test.registry.end_watch(&root, "the test ends it")));
+            while !is_end(block(received.receive()).expect("the watch ends")) {}
+            let found = block(test.registry.resolve(root.path(), IfNotWatched::Fail));
+            found.expect_err("the old root isn't in the list any more");
+        });
+    }
+}
+
 #[test]
 fn a_root_that_another_client_has_just_watched_counts_as_in_use() {
     let test = TestRoot::new();
@@ -291,10 +324,12 @@ fn an_ended_watch_has_no_effect_on_a_new_one_at_its_path() {
     assert_eq!(block(registry.end_watch(old, "the test ends it")), Ok(false));
     assert_eq!(watched_paths(registry), [new.path()]);
     drop(old_command);
-    let far_future = Instant::now() + Duration::from_secs(1 << 30);
+    let last_left = Instant::now();
+    let subscribers = Subscribers { count: 0, last_left };
+    let far_future = last_left + Duration::from_secs(1 << 30);
     let end_if_idle = || {
         let reason = "the test ends it";
-        block(registry.end_if_idle(&new, far_future, reason))
+        block(registry.end_if_idle(&new, subscribers, far_future, reason))
     };
     assert!(end_if_idle() != IdleAnswer::Ended, "a command uses the root");
     drop(new_command);

@@ -17,7 +17,9 @@ use rustix::{
 };
 #[cfg(target_os = "linux")]
 use std::sync::mpsc as std_mpsc;
-use std::{fs, sync::LazyLock, thread, time::Duration};
+use std::{env, fs, process::Command, sync::LazyLock, thread, time::Duration};
+#[cfg(target_os = "linux")]
+use std::{fs::Permissions, os::unix::fs::PermissionsExt};
 use tempfile::TempDir;
 #[cfg(target_os = "linux")]
 use tokio::runtime::{Builder, Runtime};
@@ -42,6 +44,26 @@ pub(crate) fn block_pool(runtime: &Runtime) -> std_mpsc::Sender<()> {
     });
     has_started.recv().expect("the job has started");
     release
+}
+
+pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
+    let identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+    let mut command = Command::new("git");
+    // <llm-prose>
+    // Git sets `GIT_DIR` in hooks and during `git rebase --exec`. If tests run from
+    // either, they must not modify that repository.
+    // </llm-prose>
+    for (name, _) in env::vars_os() {
+        if name.as_encoded_bytes().starts_with(b"GIT_") {
+            command.env_remove(name);
+        }
+    }
+    command.args(identity).args(args).current_dir(dir);
+    command.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
+    let output = command.output().expect("git is installed");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "git {args:?} works: {errors}");
+    String::from_utf8(output.stdout).expect("it is UTF-8").trim_end().to_owned()
 }
 
 pub(crate) fn runtime() -> Handle {
@@ -116,6 +138,36 @@ impl MovedAway {
         fs::rename(&from, &to).expect("root renamed");
         block(root.sync_library(SyncMode::Events, None)).expect_err("the root is gone");
         Self { from, to }
+    }
+}
+
+// <llm-prose>
+/// Unlike `MovedAway`, this leaves no file marked as changed afterward. It has no effect
+/// for the superuser.
+// </llm-prose>
+#[cfg(target_os = "linux")]
+pub(crate) struct ClosedAbove(PathBuf);
+
+#[cfg(target_os = "linux")]
+impl ClosedAbove {
+    pub(crate) fn new(root: &Root) -> Self {
+        let above = root.path().parent().expect("the root is in a directory");
+        let this = Self(above.to_owned());
+        this.set_mode(0o000);
+        block(root.sync_library(SyncMode::Events, None)).expect_err("it is closed");
+        this
+    }
+
+    fn set_mode(&self, mode: u32) {
+        let permissions = Permissions::from_mode(mode);
+        fs::set_permissions(&self.0, permissions).expect("permissions set");
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for ClosedAbove {
+    fn drop(&mut self) {
+        self.set_mode(0o700);
     }
 }
 
@@ -257,8 +309,9 @@ impl TestRoot {
     }
 
     pub(crate) fn end_if_idle(&self, now: Instant) -> IdleAnswer {
+        let subscribers = block(self.root.inspect(|actor| actor.subscribers()));
         let reason = "the test ends it";
-        let answer = self.registry.end_if_idle(&self.root, now, reason);
+        let answer = self.registry.end_if_idle(&self.root, subscribers, now, reason);
         block(answer)
     }
 

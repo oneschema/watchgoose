@@ -90,15 +90,23 @@ fn a_client_that_reads_no_answers_only_holds_up_itself() {
 #[test]
 fn a_request_can_arrive_in_pieces() {
     let (daemon, mut client, root) = start_watching();
+    client.subscribe(&root, "s", &json!({"fields": ["name"]}));
     let request = json!(["log", "debug", "text"]).to_string() + "\n";
     for (index, byte) in request.bytes().enumerate() {
         client.stream.get_mut().write_all(&[byte]).expect("piece sent");
         if index % 8 == 0 {
             let name = index.to_string();
             fs::write(root.join(&name), "").expect("file written");
+            client.wait_for_file(&name);
         }
     }
-    let answer = client.receive();
+    let mut answer = client.receive();
+    // <llm-prose>
+    // On macOS and illumos, a file can be reported a second time.
+    // </llm-prose>
+    while answer.get("files").is_some() {
+        answer = client.receive();
+    }
     assert_eq!(answer["logged"], json!(true), "{answer}");
     drop(daemon);
 }

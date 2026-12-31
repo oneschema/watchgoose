@@ -4,6 +4,7 @@ use super::{Command, PathArgument, check_count, run};
 use crate::{
     error::CommandError,
     heap,
+    names::SubscriptionName,
     peer::Client,
     registry::{IfNotWatched, ListedRoot},
     session::{Mode, Reply, Session, response},
@@ -24,6 +25,11 @@ pub(super) const COMMANDS: &[Command] = &[
     ),
     Command::owner("debug-contenthash", PathArgument::Required, run!(debug_contenthash)),
     Command::owner("debug-drop-privs", PathArgument::None, run!(debug_drop_privs)),
+    Command::owner(
+        "debug-get-subscriptions",
+        PathArgument::Required,
+        run!(debug_subscriptions),
+    ),
     Command::anyone("debug-status", PathArgument::None, run!(debug_status)),
     Command::owner(
         "debug-root-status",
@@ -34,6 +40,11 @@ pub(super) const COMMANDS: &[Command] = &[
         "debug-watcher-info",
         PathArgument::RequiredAsGiven,
         run!(debug_watcher_info),
+    ),
+    Command::owner(
+        "debug-set-subscriptions-paused",
+        PathArgument::None,
+        run!(debug_set_paused),
     ),
 ];
 
@@ -104,6 +115,16 @@ async fn debug_drop_privs(
 ) -> Result<Reply, CommandError> {
     session.peer.client = Client::OtherUser;
     Ok(response([("owner", Value::Bool(false))]).into())
+}
+
+async fn debug_subscriptions(
+    session: &mut Session,
+    args: &[Value],
+) -> Result<Reply, CommandError> {
+    let root = session.root(args, IfNotWatched::Fail).await?;
+    let subscribers = root.subscriber_info().await.into_iter();
+    let subscribers = subscribers.map(|info| Value::object([("info", info)]));
+    Ok(response([("subscribers", Value::Array(subscribers.collect()))]).into())
 }
 
 async fn debug_status(session: &mut Session, _: &[Value]) -> Result<Reply, CommandError> {
@@ -192,4 +213,35 @@ async fn listed_root(
         Ok(resolved) => find(&resolved).await,
         Err(_) => Ok(None),
     }
+}
+
+async fn debug_set_paused(
+    session: &mut Session,
+    args: &[Value],
+) -> Result<Reply, CommandError> {
+    check_count(args, 2)?;
+    let changes = args[1].as_object().ok_or_else(|| {
+        CommandError::failed("the argument must map subscription names to booleans")
+    })?;
+    let mut checked = Vec::new();
+    for (name, value) in changes {
+        let is_paused = value.as_bool().ok_or_else(|| {
+            CommandError::failed(format!(
+                "new value for subscription '{name}' not a boolean"
+            ))
+        })?;
+        let subscription = SubscriptionName::new(name);
+        session.check_subscribed(&subscription)?;
+        checked.push((name, subscription, is_paused));
+    }
+    let mut paused = Object::new();
+    for (name, subscription, is_paused) in checked {
+        let was_paused = session.set_paused(&subscription, is_paused).await?;
+        let change = Value::object([
+            ("old", Value::Bool(was_paused)),
+            ("new", Value::Bool(is_paused)),
+        ]);
+        paused.insert(name.clone(), change);
+    }
+    Ok(response([("paused", Value::Object(paused))]).into())
 }

@@ -3,7 +3,7 @@
 mod actor;
 mod usage;
 
-pub use actor::IdleAnswer;
+pub use actor::{IdleAnswer, Subscribers};
 
 #[cfg(test)]
 use crate::sync_gate::SyncGate;
@@ -256,6 +256,7 @@ impl Registry {
             config,
             case,
             self.clone(),
+            self.environment.limits.failing_sync,
             #[cfg(test)]
             sync_gate,
         )
@@ -423,12 +424,19 @@ impl Registry {
     pub async fn end_if_idle(
         &self,
         root: &Root,
+        subscribers: Subscribers,
         now: Instant,
         reason: &str,
     ) -> IdleAnswer {
         let watch = root.key();
         let reason = reason.to_owned();
-        let answer = self.ask(|reply| Message::EndIfIdle { watch, now, reason, reply });
+        let answer = self.ask(|reply| Message::EndIfIdle {
+            watch,
+            subscribers,
+            now,
+            reason,
+            reply,
+        });
         answer.await.unwrap_or(IdleAnswer::AskAgain(None))
     }
 

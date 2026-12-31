@@ -12,13 +12,18 @@ use super::{
     Root, Snapshot, SyncError, WatchEnd,
     barrier::{BarrierFailures, Losses, describe_loss},
     cursors::Cursors,
+    guards::Registration,
     journal::{JournalLog, JournalNews, describe_unusable},
     queries::Queries,
+    subscriber::{Subscriber, SubscriberId},
 };
 #[cfg(test)]
 use crate::inspect::Inspect;
 use crate::{
-    names::CursorName, registry::IdleAnswer, runtime::sleep_until_time, value::Value,
+    names::CursorName,
+    registry::{IdleAnswer, Subscribers},
+    runtime::sleep_until_time,
+    value::Value,
 };
 use hashes::HashWarmer;
 use std::{
@@ -33,6 +38,7 @@ use tokio::{
     sync::{oneshot, watch},
     task::JoinSet,
 };
+use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 use watchy::{
     Clock as LibraryClock, SyncMode, Wait, WaitOutcome,
@@ -41,7 +47,11 @@ use watchy::{
 };
 
 pub(super) const RETRY_DELAY: Duration = Duration::from_secs(1);
-const IDLE_REASON: &str = "it has had no activity. Set \
+// <llm-prose>
+/// Waits with listeners time out after this duration.
+// </llm-prose>
+const MAX_WAIT: Duration = Duration::from_secs(1);
+const IDLE_REASON: &str = "it has had no activity, and has no subscriptions. Set \
                            idle_reap_age_seconds in .watchmanconfig to change how long that takes";
 
 pub(super) type Reply<T> = oneshot::Sender<T>;
@@ -53,6 +63,7 @@ pub(super) enum Message {
         view: Snapshot,
         reply: Reply<()>,
     },
+    AnnounceRecovery,
     CountRecrawl {
         reply: Reply<()>,
     },
@@ -67,8 +78,22 @@ pub(super) enum Message {
     Cursors {
         reply: Reply<BTreeMap<CursorName, Tick>>,
     },
+    Subscribe {
+        subscriber: Subscriber,
+        registration: Registration,
+        reply: Reply<Registration>,
+    },
+    Unsubscribe {
+        id: SubscriberId,
+    },
+    Subscribers {
+        reply: Reply<Vec<Value>>,
+    },
     DescribeQueries {
         reply: Reply<(Value, Value)>,
+    },
+    TellSubscribers {
+        reply: Reply<()>,
     },
     ForgetDeleted {
         min_age: Duration,
@@ -101,12 +126,29 @@ pub struct RootActor {
     status: watch::Sender<RootStatus>,
     cursors: Cursors,
     queries: Queries,
+    subscribers: BTreeMap<SubscriberId, Subscriber>,
+    pub(super) last_left: Instant,
     barrier_failures: BarrierFailures,
     pub(super) losses: Losses,
     journal: JournalLog,
     has_warned: bool,
+    max_failing_sync: Duration,
+    // <llm-prose>
+    /// When we last ended subscriptions because syncs kept failing, so subscriptions
+    /// added afterwards get the full `max_failing_sync`.
+    // </llm-prose>
+    gave_up: Option<Instant>,
+    // <llm-prose>
+    /// Set after warning a client that syncs are failing, so we announce once failures
+    /// stop.
+    // </llm-prose>
+    owes_recovery: bool,
     jobs: JoinSet<Finished>,
     pub(super) look: Look,
+    // <llm-prose>
+    /// Cancels the running wait. It is `None` if that wait is for listeners.
+    // </llm-prose>
+    quiet_wait: Option<CancellationToken>,
     pub(super) announced: LibraryClock,
     forgotten: Tick,
     warmer: Option<HashWarmer>,
@@ -125,6 +167,7 @@ impl RootActor {
         queries: Queries,
         status: watch::Sender<RootStatus>,
         view: &View,
+        max_failing_sync: Duration,
     ) -> Self {
         let now = Instant::now();
         let settings = root.settings;
@@ -136,12 +179,18 @@ impl RootActor {
             status,
             cursors: Cursors::default(),
             queries,
+            subscribers: BTreeMap::new(),
+            last_left: now,
             barrier_failures: BarrierFailures::default(),
             losses: Losses::default(),
             journal: JournalLog::default(),
             has_warned: false,
+            max_failing_sync,
+            gave_up: None,
+            owes_recovery: false,
             jobs: JoinSet::new(),
             look: Look::SyncAt(now),
+            quiet_wait: None,
             announced: view.clock(),
             forgotten: view.forgotten().through.tick,
             warmer,
@@ -196,6 +245,7 @@ impl RootActor {
                 self.note_synced(mode, &view);
                 let _ = reply.send(());
             }
+            Message::AnnounceRecovery => self.owes_recovery = true,
             Message::CountRecrawl { reply } => {
                 self.status.send_modify(|status| status.recrawls += 1);
                 let _ = reply.send(());
@@ -207,9 +257,31 @@ impl RootActor {
             Message::Cursors { reply } => {
                 let _ = reply.send(self.cursors.ticks());
             }
+            Message::Subscribe { subscriber, registration, reply } => {
+                self.subscribers.insert(registration.id(), subscriber);
+                self.end_quiet_wait();
+                // <llm-prose>
+                // If the caller has left, `reply.send` drops `registration`, which
+                // removes the subscriber.
+                // </llm-prose>
+                let _ = reply.send(registration);
+            }
+            Message::Unsubscribe { id } => {
+                if self.subscribers.remove(&id).is_some() {
+                    self.last_left = Instant::now();
+                }
+            }
+            Message::Subscribers { reply } => {
+                let infos = self.subscribers.values().map(|s| s.info.clone());
+                let _ = reply.send(infos.collect());
+            }
             Message::DescribeQueries { reply } => {
                 let not_recorded = self.root.started_queries.not_recorded();
                 let _ = reply.send(self.queries.describe(not_recorded));
+            }
+            Message::TellSubscribers { reply } => {
+                self.tell_subscribers();
+                let _ = reply.send(());
             }
             Message::ForgetDeleted { min_age, reply } => {
                 self.start_forgetting(min_age, Some(reply));
@@ -338,34 +410,90 @@ impl RootActor {
         self.root.watched.view().ok()?.failing()
     }
 
+    // <llm-prose>
+    /// While syncs fail, subscribers hear nothing and clients would think nothing
+    /// changed. The watch remains because the cause can go away.
+    // </llm-prose>
+    pub(crate) fn end_stale_subscriptions(&mut self, now: Instant) {
+        let Some(failing) = self.failing() else { return };
+        if self.stale_at(failing).is_none_or(|at| at > now) {
+            return;
+        }
+        self.gave_up = Some(now);
+        // <llm-prose>
+        // These subscriptions kept the root from being idle, so without updating
+        // `last_left` the watch could end before clients can subscribe again.
+        // </llm-prose>
+        self.last_left = now;
+        let error = SyncError::unreadable(&self.root, failing.error);
+        let reason = format!("changes to the root can't be read: {error}");
+        for subscriber in mem::take(&mut self.subscribers).values() {
+            subscriber.announce_failed(&reason);
+        }
+    }
+
+    fn stale_at(&self, Failing { since, .. }: Failing) -> Option<Instant> {
+        let since = self.gave_up.map_or(since, |at| at.max(since));
+        (!self.subscribers.is_empty()).then(|| since + self.max_failing_sync)
+    }
+
     // --- Announcing changes ---
 
     pub(super) fn start_wait(&mut self) {
         self.look = Look::Running;
         let root = self.root.clone();
+        let has_listeners = !self.subscribers.is_empty();
         let wait = Wait {
             after: self.announced,
             settle: self.root.settings.settle,
-            timeout: None,
+            timeout: has_listeners.then_some(MAX_WAIT),
         };
         // <llm-prose>
-        // `wait_for_events` saves CPU time: it doesn't make the
+        // Without listeners, `wait_for_events` saves CPU time: it doesn't make the
         // library crawl after lost events or look at uncovered paths (such as on NFS).
         //
         // A change found late still reaches clients, because the view records it under
         // the tick of the sync that finds it, which is newer than any clock they already
         // have.
         // </llm-prose>
-        self.jobs.spawn(async move { Finished::Waited(News::wait(&root, wait).await) });
+        let end = CancellationToken::new();
+        self.quiet_wait = (!has_listeners).then(|| end.clone());
+        self.jobs.spawn(async move {
+            let news = News::wait(&root, wait, has_listeners);
+            let news = end.run_until_cancelled(news).await;
+            Finished::Waited(news.unwrap_or(Ok(News::Nothing)))
+        });
+    }
+
+    fn end_quiet_wait(&mut self) {
+        if let Some(end) = self.quiet_wait.take() {
+            end.cancel();
+        }
     }
 
     pub(crate) fn announce(&mut self) -> Result<(), SyncError> {
+        // <llm-prose>
+        // If we read the clock after announcing, a change could land in the view after a
+        // subscriber queries it and still be included in `announced`, so the subscriber
+        // wouldn't hear about it until something else changes.
+        // </llm-prose>
         let view = self.root.watched.view()?;
         self.announced = view.clock();
         self.log_losses(&view);
         drop(view);
+        self.announce_settled();
         self.warm_hashes();
         Ok(())
+    }
+
+    pub(super) fn announce_settled(&self) {
+        self.tell_subscribers();
+    }
+
+    fn tell_subscribers(&self) {
+        for subscriber in self.subscribers.values() {
+            subscriber.announce_settled();
+        }
     }
 
     // --- Timers ---
@@ -375,11 +503,17 @@ impl RootActor {
             Look::SyncAt(at) => Some(at),
             Look::Running | Look::Never => None,
         };
-        let timers = [self.next_gc, self.next_idle_check, sync];
+        let stale = self.failing().and_then(|failing| self.stale_at(failing));
+        let timers = [self.next_gc, self.next_idle_check, sync, stale];
         timers.into_iter().flatten().min()
     }
 
     fn start_due_jobs(&mut self, now: Instant) {
+        self.end_stale_subscriptions(now);
+        if self.owes_recovery && self.failing().is_none() {
+            self.owes_recovery = false;
+            self.announce_settled();
+        }
         match self.look {
             Look::SyncAt(at) if at <= now => {
                 self.look = Look::Running;
@@ -425,15 +559,25 @@ impl RootActor {
             // </llm-prose>
             let now = view.clock().tick();
             self.status.send_modify(|status| status.synced = status.synced.max(now));
+            // <llm-prose>
+            // Forgetting deletions changes no files, so our wait won't end, but it can
+            // still change which files a `since` term matches.
+            // </llm-prose>
+            self.announce_settled();
         }
         Ok(())
+    }
+
+    pub(crate) fn subscribers(&self) -> Subscribers {
+        Subscribers { count: self.subscribers.len(), last_left: self.last_left }
     }
 
     pub(super) fn ask_if_idle(&mut self, now: Instant) {
         self.next_idle_check = None;
         let root = self.root.clone();
+        let subscribers = self.subscribers();
         self.jobs.spawn(async move {
-            let answer = root.registry.end_if_idle(&root, now, IDLE_REASON);
+            let answer = root.registry.end_if_idle(&root, subscribers, now, IDLE_REASON);
             Finished::AskedIfIdle(answer.await)
         });
     }
@@ -465,7 +609,7 @@ impl RootActor {
     /// callers get the reason without waiting for the library.
     // </llm-prose>
     fn drop_requests(self, end: End) -> (Arc<Root>, watch::Sender<RootStatus>) {
-        let Self { root, status, .. } = self;
+        let Self { root, status, subscribers, .. } = self;
         let (end, is_exit) = match end {
             End::Watch(end) => (end, false),
             End::Daemon => {
@@ -477,6 +621,9 @@ impl RootActor {
         status.send_modify(|status| status.ended = Some(end));
         if !is_exit {
             warn!("{}: the watch ends: {reason}", root.path().display());
+            for subscriber in subscribers.values() {
+                subscriber.announce_cancelled(&reason);
+            }
         }
         (root, status)
     }
@@ -516,8 +663,16 @@ enum News {
 }
 
 impl News {
-    async fn wait(root: &Root, wait: Wait) -> Result<Self, SyncError> {
-        let outcome = root.watched.wait_for_events(wait).await;
+    async fn wait(
+        root: &Root,
+        wait: Wait,
+        has_listeners: bool,
+    ) -> Result<Self, SyncError> {
+        let outcome = if has_listeners {
+            root.watched.wait(wait).await
+        } else {
+            root.watched.wait_for_events(wait).await
+        };
         match outcome? {
             WaitOutcome::Changed => {}
             WaitOutcome::TimedOut => return Ok(Self::Nothing),

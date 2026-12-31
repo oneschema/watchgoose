@@ -187,6 +187,26 @@ fn queries_take_both_separators() {
     }
 }
 
+#[test]
+fn a_change_reaches_a_later_query_and_a_subscriber() {
+    let daemon = Daemon::start_with_events();
+    let mut client = daemon.connect();
+    let root = temp_root();
+    fs::create_dir(root.join("dir")).expect("directory created");
+    watch(&mut client, &root);
+    let answer = client.query(&root, &json!({"fields": ["name"]}));
+    let mut subscriber = daemon.connect();
+    let first = subscriber.subscribe(&root, "s", &json!({"fields": ["name"]}));
+    assert_eq!(first["root"], json!(root), "{first}");
+
+    fs::write(root.join(r"dir\new"), "").expect("file written");
+    subscriber.wait_for_file("dir/new");
+    let since = json!({"since": answer["clock"], "fields": ["name", "exists", "new"]});
+    let answer = client.query(&root, &since);
+    assert!(!is_fresh(&answer), "{answer}");
+    assert_eq!(reported_existence(&answer).get(&"dir/new".into()), Some(&true));
+}
+
 // <llm-prose>
 // ReFS doesn't report every deletion, so this test relies on the daemon crawling. See
 // `write_config` in `harness.rs`, which sets `always-crawl` to true except on Linux.

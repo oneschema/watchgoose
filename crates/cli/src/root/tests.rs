@@ -5,7 +5,10 @@ mod failed_syncs;
 mod losses;
 
 use super::{
-    actor::{Look, tests::finish_jobs},
+    actor::{
+        Look,
+        tests::{finish_jobs, subscribe},
+    },
     *,
 };
 use crate::{
@@ -21,7 +24,6 @@ use crate::{
     rows::RenderContext,
     search::Search,
     utf8::AcceptedStrings,
-    value::Value,
 };
 use rustix::io::Errno as RawErrno;
 use std::{
@@ -175,7 +177,7 @@ fn an_answer_with_only_doubts_needs_a_job() {
         Evaluation {
             root: Arc::clone(&test.root),
             query: files_since(Value::text(clock.to_string()), "name"),
-            cursor: None,
+            scope: Scope::Requested { cursor: None },
             caller: Caller::internal(),
         }
     };
@@ -215,14 +217,14 @@ fn a_query_without_changes_needs_no_job() {
     let release = block_pool(&runtime);
     let output = runtime.block_on(root.query(&query, &Caller::internal()));
     let output = output.expect("the query is valid");
-    assert_eq!(output.files.len(), 0);
+    assert!(output.files.is_empty());
     assert!(!output.is_fresh_instance);
     drop(release);
 
     fs::write(root.path().join("file"), "").expect("file written");
     runtime.block_on(root.sync_fully(None)).expect("the root can be read");
     let output = runtime.block_on(root.query(&query, &Caller::internal()));
-    assert_ne!(output.expect("the query is valid").files.len(), 0);
+    assert!(!output.expect("the query is valid").files.is_empty());
 }
 
 #[test]
@@ -392,6 +394,52 @@ fn a_slow_query_doesnt_hold_up_syncs() {
 }
 
 #[test]
+fn subscriptions_keep_a_root() {
+    let test = TestRoot::new();
+    let root = &test.root;
+    let much_later = || {
+        let age = root.settings.idle_reap_age.expect("there is a default");
+        Instant::now() + 2 * age
+    };
+    let is_kept = |answer| match answer {
+        IdleAnswer::Ended => false,
+        IdleAnswer::AskAgain(_) => true,
+    };
+    let (subscriber, _) = subscribe(root);
+    assert!(is_kept(test.end_if_idle(much_later())));
+    let before = Instant::now();
+    drop(subscriber);
+    let age = root.settings.idle_reap_age.expect("there is a default");
+    let IdleAnswer::AskAgain(Some(idle_at)) = test.end_if_idle(before) else {
+        panic!("the root has just been used");
+    };
+    assert!(idle_at >= before + age, "the idle time has just begun");
+
+    assert_eq!(test.end_if_idle(much_later()), IdleAnswer::Ended);
+}
+
+#[test]
+fn nothing_can_be_added_once_the_watch_has_ended() {
+    let end_with_watch_del = |test: &TestRoot| {
+        assert_eq!(
+            block(test.registry.end_watch(&test.root, "the test ends it")),
+            Ok(true)
+        );
+    };
+    let shut_down = |test: &TestRoot| {
+        block(test.registry.shut_down());
+    };
+    for end in [&end_with_watch_del as &dyn Fn(&TestRoot), &shut_down] {
+        let test = TestRoot::new();
+        end(&test);
+        let (events, _) = EventSender::new();
+        let name = SubscriptionName::new("sub");
+        let error = block(test.root.subscribe(name, Value::Null, events));
+        error.expect_err("the watch has ended");
+    }
+}
+
+#[test]
 fn a_daemon_that_exits_unwatches_its_roots() {
     let test = TestRoot::new();
     block(test.registry.shut_down());
@@ -478,7 +526,10 @@ fn a_command_that_has_just_arrived_keeps_an_idle_root() {
     assert_eq!(watched_paths(&test.registry), [root.path()]);
     drop(command);
 
-    assert_eq!(test.end_if_idle(much_later), IdleAnswer::Ended);
+    block(root.inspect(move |actor| actor.last_left = much_later));
+    let answer = test.end_if_idle(much_later);
+    assert_eq!(answer, IdleAnswer::AskAgain(Some(much_later + age)));
+    assert_eq!(test.end_if_idle(much_later + age), IdleAnswer::Ended);
     assert_eq!(watched_paths(&test.registry), Vec::<PathBuf>::new());
 }
 

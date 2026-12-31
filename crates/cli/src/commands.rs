@@ -4,6 +4,7 @@ mod debug;
 mod log;
 mod queries;
 pub mod server;
+mod subscriptions;
 pub mod watches;
 
 use crate::{
@@ -149,6 +150,7 @@ use run;
 const COMMANDS: &[&[Command]] = &[
     watches::COMMANDS,
     queries::COMMANDS,
+    subscriptions::COMMANDS,
     log::COMMANDS,
     server::COMMANDS,
     debug::COMMANDS,

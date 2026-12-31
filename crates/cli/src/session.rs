@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+pub mod subscription;
+
 use crate::{
     caller::Caller,
     commands::Command,
@@ -15,11 +17,13 @@ use crate::{
     server::{ClientList, StopRequest},
     value::{Object, Value, object},
 };
+use iddqd::IdOrdMap;
 use std::{
     path::Path,
     sync::Arc,
     time::{Duration, Instant},
 };
+use subscription::Subscription;
 use tokio::time;
 use tracing::{debug, info};
 
@@ -36,6 +40,7 @@ pub struct Session {
     pub caller: Caller,
     pub duplicate_key: Option<String>,
     events: EventSender,
+    subscriptions: IdOrdMap<Subscription>,
 }
 
 impl Session {
@@ -46,7 +51,15 @@ impl Session {
         caller: Caller,
         events: EventSender,
     ) -> Self {
-        Self { id, host, peer, caller, duplicate_key: None, events }
+        Self {
+            id,
+            host,
+            peer,
+            caller,
+            duplicate_key: None,
+            events,
+            subscriptions: IdOrdMap::new(),
+        }
     }
 
     // <llm-prose>

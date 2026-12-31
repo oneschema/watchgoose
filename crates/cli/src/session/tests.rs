@@ -209,6 +209,8 @@ fn every_kind_of_answer_leaves_out_what_the_client_cant_read(tc: TestCase) {
     let mut test = TestSession::new();
     test.session.caller.accepted = accepted;
     let fields = ["name", "exists", "symlink_target"];
+    test.subscribe_to_fields(&fields, Value::Array(vec![Value::text("true")]))
+        .expect("the subscription is valid");
     let clock = Value::text(test.root.latest_clock().to_string());
     let path_of = |name: &OddString| test.root.path().join(OsStr::from_bytes(&name.0));
     for OddFile { name, symlink_target } in &files {
@@ -219,6 +221,7 @@ fn every_kind_of_answer_leaves_out_what_the_client_cant_read(tc: TestCase) {
         .expect("file created");
     }
     block(test.root.sync_fully(None)).expect("the root can be read");
+    block(test.root.tell_subscribers());
 
     let takes = |string: &OddString| accepted == AcceptedStrings::Any || string.is_utf8();
     let listed: Vec<_> = files.iter().filter(|file| takes(&file.name)).collect();
@@ -248,6 +251,16 @@ fn every_kind_of_answer_leaves_out_what_the_client_cant_read(tc: TestCase) {
         },
         left_out,
     );
+
+    let messages = test.handle_events();
+    if files.is_empty() {
+        assert_eq!(messages, Vec::<Object>::new());
+    } else {
+        let [message] = messages.as_slice() else {
+            panic!("the subscription hears about every change: {messages:?}");
+        };
+        assert_eq!(Listing::new(message, &fields, accepted), complete);
+    }
 
     let list = |names: &[&str]| {
         Value::Array(names.iter().map(|name| Value::text(*name)).collect())
@@ -281,6 +294,29 @@ fn every_kind_of_answer_leaves_out_what_the_client_cant_read(tc: TestCase) {
     let query = Value::object([("fields", list(&fields[..2])), ("since", clock.clone())]);
     let answer = test.run("query", &[query]);
     assert_eq!(Listing::new(&answer, &fields[..2], accepted), deleted);
+}
+
+#[test]
+fn a_subscription_follows_the_encoding_of_its_client() {
+    let mut test = TestSession::new();
+    test.subscribe_to_files();
+    let path = test.root.path().join(OsStr::from_bytes(b"\xff"));
+    let warning = LeftOut { files: 1, ..LeftOut::default() }.warning();
+    for (accepted, files, warning) in [
+        (AcceptedStrings::Any, vec![Value::Bytes(b"\xff".to_vec())], None),
+        (AcceptedStrings::OnlyUtf8, Vec::new(), warning.map(Value::Text)),
+    ] {
+        test.session.caller.accepted = accepted;
+        fs::write(&path, format!("{accepted:?}")).expect("file written");
+        block(test.root.sync_fully(None)).expect("the root can be read");
+        block(test.root.tell_subscribers());
+        let messages = test.handle_events();
+        let [message] = messages.as_slice() else {
+            panic!("there is one message: {messages:?}");
+        };
+        assert_eq!(message["files"], Value::Array(files));
+        assert_eq!(message.get("warning"), warning.as_ref());
+    }
 }
 
 // --- A daemon that is exiting ---

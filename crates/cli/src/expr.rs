@@ -216,7 +216,7 @@ pub struct PatternId(usize);
 
 // <llm-prose>
 /// Holds the automata for `match` terms for one search rather than on `Expr`, because
-/// matching mutates them.
+/// matching mutates them and a subscription would otherwise keep them in memory.
 // </llm-prose>
 #[derive(Debug)]
 pub struct Automata<'a> {

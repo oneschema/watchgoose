@@ -61,8 +61,8 @@ impl SyncError {
     }
 
     // <llm-prose>
-    /// Errors such as running out of file descriptors can go away on their own, so we
-    /// keep the watch.
+    /// Errors such as running out of file descriptors can go away on their own, so
+    /// keeping the watch avoids losing clients' subscriptions.
     // </llm-prose>
     pub fn ends_watch(&self) -> bool {
         match self {

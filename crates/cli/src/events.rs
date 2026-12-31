@@ -2,6 +2,8 @@
 
 use crate::{
     heap,
+    names::SubscriptionName,
+    root::{RootEvent, SubscriberId},
     value::{Object, Value},
 };
 use std::sync::Arc;
@@ -116,13 +118,33 @@ struct QueuedEvent {
 
 #[derive(Debug)]
 pub enum SessionEvent {
+    Subscription(SubscriptionEvent),
     Log(Object),
 }
 
 impl SessionEvent {
     pub fn memory_size(&self) -> usize {
         match self {
+            Self::Subscription(event) => event.memory_size(),
             Self::Log(line) => line.values().map(Value::memory_size).sum(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct SubscriptionEvent {
+    pub name: SubscriptionName,
+    pub id: SubscriberId,
+    pub event: RootEvent,
+}
+
+impl SubscriptionEvent {
+    fn memory_size(&self) -> usize {
+        match &self.event {
+            RootEvent::Settled(_) => 0,
+            RootEvent::Cancelled { reason } | RootEvent::Failed { reason } => {
+                reason.len()
+            }
         }
     }
 }

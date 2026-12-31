@@ -409,6 +409,33 @@ impl Client {
     }
 
     // <llm-prose>
+    /// Don't include `since` in `query`. With `since`, the daemon normally sends no list
+    /// when nothing changed, leaving `receive` waiting for one.
+    // </llm-prose>
+    pub fn subscribe(&mut self, root: &Path, name: &str, query: &Value) -> Value {
+        let answer = self.send(&json!(["subscribe", root, name, query]));
+        assert_eq!(answer["subscribe"], json!(name), "{answer}");
+        self.receive()
+    }
+
+    pub fn set_paused(&mut self, name: &str, is_paused: bool) {
+        let mut answer =
+            self.send(&json!(["debug-set-subscriptions-paused", {name: is_paused}]));
+        while answer.get("subscription").is_some() {
+            answer = self.receive();
+        }
+        assert_eq!(answer["paused"][name]["new"], json!(is_paused), "{answer}");
+    }
+
+    // <llm-prose>
+    /// Earlier messages can arrive first because watchy can re-report a file last read
+    /// within two seconds of a write.
+    // </llm-prose>
+    pub fn wait_for_file(&mut self, name: &str) {
+        self.receive_until(|message| names(message).contains(&FileName::from(name)));
+    }
+
+    // <llm-prose>
     /// Reads the daemon's log until `command` runs for any client, so send
     /// `["log-level", "debug"]` first.
     // </llm-prose>

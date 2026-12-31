@@ -30,13 +30,14 @@ impl Usage {
         self.last_use = self.last_use.max(at);
     }
 
-    pub(super) fn is_idle(&self, now: Instant) -> bool {
-        self.running_commands == 0 && self.idle_at().is_some_and(|at| at <= now)
+    pub(super) fn is_idle(&self, now: Instant, listeners: usize) -> bool {
+        let is_used = self.running_commands > 0 || listeners > 0;
+        !is_used && self.idle_at().is_some_and(|at| at <= now)
     }
 
-    pub(super) fn next_check(&self, now: Instant) -> Option<Instant> {
+    pub(super) fn next_check(&self, now: Instant, listeners: usize) -> Option<Instant> {
         let idle_at = self.idle_at()?;
-        if idle_at > now || self.is_idle(now) {
+        if idle_at > now || self.is_idle(now, listeners) {
             return Some(idle_at);
         }
         let recheck = (self.max_idle? / 10).clamp(MIN_RECHECK, MAX_RECHECK);
@@ -59,20 +60,30 @@ mod tests {
     fn a_root_is_idle_some_time_after_its_last_command_has_ended() {
         let start = Instant::now();
         let mut usage = Usage::new(Some(AGE), start);
-        assert!(!usage.is_idle(start + AGE - SECOND));
-        assert_eq!(usage.next_check(start), Some(start + AGE));
-        assert!(usage.is_idle(start + AGE));
-        assert_eq!(usage.next_check(start + AGE), Some(start + AGE));
+        assert!(!usage.is_idle(start + AGE - SECOND, 0));
+        assert_eq!(usage.next_check(start, 0), Some(start + AGE));
+        assert!(usage.is_idle(start + AGE, 0));
+        assert_eq!(usage.next_check(start + AGE, 0), Some(start + AGE));
 
         usage.begin_command();
         usage.begin_command();
         usage.end_command(start + SECOND);
         let late = start + 5 * AGE;
-        assert!(!usage.is_idle(late));
-        assert_eq!(usage.next_check(late), Some(late + AGE / 10));
+        assert!(!usage.is_idle(late, 0));
+        assert_eq!(usage.next_check(late, 0), Some(late + AGE / 10));
         usage.end_command(late);
-        assert!(!usage.is_idle(late + AGE - SECOND));
-        assert!(usage.is_idle(late + AGE));
+        assert!(!usage.is_idle(late + AGE - SECOND, 0));
+        assert!(usage.is_idle(late + AGE, 0));
+    }
+
+    #[test]
+    fn a_root_with_a_listener_isnt_idle() {
+        let start = Instant::now();
+        let usage = Usage::new(Some(AGE), start);
+        let late = start + 5 * AGE;
+        assert!(!usage.is_idle(late, 1));
+        assert_eq!(usage.next_check(late, 1), Some(late + AGE / 10));
+        assert!(usage.is_idle(late, 0));
     }
 
     #[test]
@@ -83,9 +94,8 @@ mod tests {
             (Duration::from_secs(1_000_000), Duration::from_secs(3600)),
         ] {
             let late = start + 2 * age;
-            let mut usage = Usage::new(Some(age), start);
-            usage.begin_command();
-            assert_eq!(usage.next_check(late), Some(late + recheck));
+            let usage = Usage::new(Some(age), start);
+            assert_eq!(usage.next_check(late, 1), Some(late + recheck));
         }
     }
 
@@ -94,8 +104,8 @@ mod tests {
         let start = Instant::now();
         for max_idle in [None, Some(Duration::MAX)] {
             let usage = Usage::new(max_idle, start);
-            assert!(!usage.is_idle(start + AGE));
-            assert_eq!(usage.next_check(start), None);
+            assert!(!usage.is_idle(start + AGE, 0));
+            assert_eq!(usage.next_check(start, 0), None);
         }
     }
 }

@@ -28,6 +28,7 @@ use watchy::{
 pub struct Search<'a> {
     query: &'a Query,
     horizon: Horizon,
+    doubts: Doubts,
     known_through: Option<Tick>,
     reports_lost: bool,
     // <llm-prose>
@@ -58,6 +59,7 @@ impl<'a> Search<'a> {
         let known_through = match baseline {
             Baseline::Fresh => None,
             Baseline::Since(tick) => Some(tick),
+            Baseline::Unsent { since, .. } => Some(since),
         };
         // <llm-prose>
         // Without the `exists` field, a client couldn't tell files that stopped matching
@@ -69,6 +71,7 @@ impl<'a> Search<'a> {
         let mut search = Self {
             query,
             horizon,
+            doubts: baseline.doubts(),
             known_through,
             reports_lost,
             listed: query.has_generator().then(HashSet::new),
@@ -105,8 +108,8 @@ impl<'a> Search<'a> {
     fn look(&mut self, view: &View, baseline: Baseline) -> Result<(), CommandError> {
         let query = self.query;
         match baseline {
-            Baseline::Since(tick) => {
-                for (path, file) in view.changed_after_tick(tick, Doubts::Include) {
+            Baseline::Since(tick) | Baseline::Unsent { since: tick, .. } => {
+                for (path, file) in view.changed_after_tick(tick, self.doubts) {
                     self.visit((&path).into(), file, Reason::Changed(tick))?;
                 }
             }
