@@ -155,8 +155,8 @@ impl Source for FollowedRoot<'_> {
             }
         }
         // <llm-prose>
-        // Even if a spawned wait is running, it might not have reached the root's task
-        // yet, so we check directly whether a change is already there.
+        // Even if a spawned wait is running, it might not have reached the root's task or
+        // the daemon yet, so we check directly whether a change is already there.
         // </llm-prose>
         let outcome = root.wait(Wait { timeout: Some(Duration::ZERO), ..wait }).await?;
         match outcome {

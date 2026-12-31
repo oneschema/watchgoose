@@ -186,6 +186,9 @@ async fn a_filter_can_only_be_nested_so_deeply() {
     }
 }
 
+// <llm-prose>
+// Passing 1,100,000 paths exceeds what fits in a single daemon request.
+// </llm-prose>
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn any_number_of_paths_can_be_looked_at_again() {
     let dir = test_dir();

@@ -24,8 +24,8 @@ const MAX_DOUBLINGS: u32 = 16;
 ///
 /// [`next`] waits for the next result. How to handle an error depends on which one it is:
 ///
-/// - After [`Error::WatchEnded`] or [`WatchyStopped`], every later call fails too. Create
-///   a new subscription from a new handle.
+/// - After [`Error::WatchEnded`], [`DaemonGone`], or [`WatchyStopped`], every later call
+///   fails too. Create a new subscription from a new handle.
 /// - After [`InvalidFilter`] or [`Ignored`], the query itself has to change.
 /// - After other errors, you can call `next` again, but not in a tight loop because it
 ///   can fail again immediately (for example, while the root is unavailable).
@@ -38,6 +38,7 @@ const MAX_DOUBLINGS: u32 = 16;
 /// [`WatchedRoot::subscribe`]: crate::WatchedRoot::subscribe
 /// [`next`]: Self::next
 /// [`Error::WatchEnded`]: crate::Error::WatchEnded
+/// [`DaemonGone`]: crate::Error::DaemonGone
 /// [`WatchyStopped`]: crate::Error::WatchyStopped
 /// [`InvalidFilter`]: crate::Error::InvalidFilter
 /// [`Ignored`]: crate::Error::Ignored
@@ -91,7 +92,8 @@ impl Subscription {
     /// result.
     ///
     /// [`Query::timeout`] still applies, even when it's shorter than this minimum. If a
-    /// query exceeds it, this returns [`Error::TimedOut`] instead of `Ok(None)`.
+    /// query exceeds it, or the daemon stops responding while waiting for a change, this
+    /// returns [`Error::TimedOut`] instead of `Ok(None)`.
     ///
     /// [`next`]: Self::next
     /// [`Query::timeout`]: crate::Query::timeout

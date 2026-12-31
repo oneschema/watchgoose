@@ -8,18 +8,31 @@
 #[cfg(target_os = "linux")]
 mod answers;
 #[cfg(target_os = "linux")]
+mod backend;
+#[cfg(target_os = "linux")]
 mod config;
 #[cfg(target_os = "linux")]
 mod connect;
+mod connect_everywhere;
 #[cfg(target_os = "linux")]
 mod connections;
 #[cfg(target_os = "linux")]
 mod containers;
+#[cfg(target_os = "linux")]
+mod contract;
 mod events;
 #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
 mod harness;
+#[cfg(target_os = "linux")]
+#[expect(dead_code)]
+#[path = "../../../watchy/tests/integration/helpers.rs"]
+mod helpers;
 #[cfg(unix)]
 mod lifecycle;
+#[cfg(target_os = "linux")]
+#[expect(dead_code)]
+#[path = "../../../watchy/tests/integration/mirror.rs"]
+mod mirror;
 #[cfg(unix)]
 mod processes;
 #[cfg(target_os = "linux")]

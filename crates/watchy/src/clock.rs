@@ -19,7 +19,8 @@ use watchy_core::store::Tick;
 /// clock from another watch returns [`Changes::Fresh`], or [`FreshWithoutFiles`] if the
 /// query asks for that.
 ///
-/// A clock stays valid for as long as its watch exists.
+/// A clock stays valid for as long as its watch exists. Because a daemon watch can
+/// outlive your program, you can save a clock between runs using `to_string` and `parse`.
 ///
 /// Save the directory and filter alongside the clock. If either changes on a later run,
 /// query without the clock, or you will miss older files that match only the new

@@ -5,8 +5,12 @@
 // </llm-prose>
 
 use crate::error::Error;
-use std::{collections::BTreeSet, io, path::Path};
-use watchy_core::{errno::Errno, path::RelPath, stat::FileId};
+use std::{
+    collections::BTreeSet,
+    io,
+    path::{Path, PathBuf},
+};
+use watchy_core::{errno::Errno, path::RelPath, stat::FileId, store::Visibility};
 pub use watchy_sys::mount_points_below;
 use watchy_sys::stat_path;
 
@@ -53,6 +57,25 @@ impl SeenRoot {
         mounts.extend(ours.map_err(|error| Error::cant_watch(root, &error))?);
         let mounts = mounts.into_iter().map(|path| SeenPath::look_at(root, path));
         Ok(Self { directory: stat.id, mounts: mounts.collect() })
+    }
+
+    pub(crate) fn first_difference<F>(self, root: &Path, visibility: F) -> Option<PathBuf>
+    where
+        F: Fn(&RelPath) -> Visibility,
+    {
+        let Self { directory, mounts } = self;
+        let directory = SeenPath { path: RelPath::root(), id: Some(directory) };
+        let is_visible = |seen: &SeenPath| match visibility(&seen.path) {
+            Visibility::Reported | Visibility::Hidden | Visibility::ContentsHidden => {
+                true
+            }
+            Visibility::HiddenWithContents => false,
+        };
+        let mounts = mounts.into_iter().filter(is_visible);
+        let mut seen = [directory].into_iter().chain(mounts);
+        let differs =
+            |seen: &SeenPath| SeenPath::look_at(root, seen.path.clone()) != *seen;
+        seen.find(differs).map(|seen| root.join(seen.path.to_path_buf()))
     }
 }
 

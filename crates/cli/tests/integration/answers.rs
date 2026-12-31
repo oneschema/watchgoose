@@ -1,8 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use crate::harness::*;
+use crate::harness::{
+    relay::{Relay, contains},
+    *,
+};
 use serde_json::{Value, json};
-use std::{cell::RefCell, collections::BTreeSet, fs};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::Write,
+};
+use watchy::{
+    CrawlReason, IgnoreSource, LossReason, Query, RelPath, Uncovered, Visibility, Watchy,
+};
 use watchy_types::version::ProtocolVersion;
 
 const TYPES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../types/versions");
@@ -154,4 +165,66 @@ fn each_answer_has_the_form_of_the_version_that_was_asked_for() {
 
         files.finish();
     }
+}
+
+// --- Names that only a newer daemon knows ---
+
+fn changed_relay<F>(daemon: &Daemon, command: &'static str, change: F) -> Relay
+where
+    F: Fn(&mut Value) + Send + Sync + 'static,
+{
+    Relay::start(daemon, move |request, mut answer, mut client| {
+        if contains(request, command) {
+            answer = changed(&answer, &change);
+        }
+        client.write_all(&answer).expect("answer sent");
+    })
+}
+
+fn changed<F: Fn(&mut Value)>(answer: &[u8], change: &F) -> Vec<u8> {
+    if answer.starts_with(b"{") {
+        let mut answer = serde_json::from_slice(answer).expect("the answer is JSON");
+        change(&mut answer);
+        return format!("{answer}\n").into_bytes();
+    }
+    let mut value = serde_bser::from_slice(answer).expect("the answer is BSER");
+    change(&mut value);
+    serde_bser::ser::serialize(Vec::new(), value).expect("the answer is BSER")
+}
+
+const NAME: &str = "a_newer_one";
+
+#[tokio::test]
+async fn the_library_passes_on_names_that_it_doesnt_know() {
+    let (daemon, _client, root) = start_watching_files(&["out/a"]);
+    let name = || NAME.to_owned();
+    for (crawl, expected) in [
+        (json!(NAME), CrawlReason::Other(name())),
+        (
+            json!({"events_lost": NAME}),
+            CrawlReason::EventsLost(LossReason::Other(name())),
+        ),
+    ] {
+        let relay = changed_relay(&daemon, "watchy-query", move |message| {
+            let result = &mut message["answer"];
+            result["crawl"] = crawl.clone();
+            result["uncovered"] = json!([{"reason": NAME, "count": 2}]);
+        });
+        let watchy = Watchy::connect_to(&relay.socket).await.expect("connected");
+        let watched = watchy.watch(&root).await.expect("root watched");
+        let result = watched.query(Query::default()).await.expect("query answered");
+        assert_eq!(result.crawl, Some(expected));
+        assert_eq!(result.uncovered, BTreeMap::from([(Uncovered::Other(name()), 2)]));
+    }
+
+    let relay = changed_relay(&daemon, "watchy-watch", |message| {
+        let rule = json!({"directory": "out", "part": "directory", "source": NAME});
+        message["answer"]["ignore_rules"] = json!([rule]);
+    });
+    let watchy = Watchy::connect_to(&relay.socket).await.expect("connected");
+    let watched = watchy.watch(&root).await.expect("the rule can be used");
+    let rules = watched.ignore_rules().expect("the daemon has sent them");
+    assert_eq!(rules.0[0].source, IgnoreSource::Other(name()));
+    let file = RelPath::new(b"out/a").expect("path is valid");
+    assert_eq!(rules.visibility(&file), Visibility::HiddenWithContents);
 }

@@ -115,6 +115,11 @@ pub struct Wait {
     /// Maximum time to wait from the start of the call, or `None` for no limit. The wait
     /// returns `WaitOutcome::Changed` only if a change settles before the timeout
     /// expires.
+    ///
+    /// With the daemon, this timer starts when the daemon receives the request, so
+    /// delivery delay can let a slightly later change still end the wait. See
+    /// [`WatchedRoot::wait`](crate::WatchedRoot::wait) for what happens if the daemon
+    /// stops responding.
     // </llm-prose>
     pub timeout: Option<Duration>,
 }

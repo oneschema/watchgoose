@@ -295,6 +295,10 @@ impl Round {
                 reason: EndReason::RootUnavailable { .. } | EndReason::ByDaemon { .. },
                 ..
             }
+            | Error::CantConnect(_)
+            | Error::DaemonGone { .. }
+            | Error::DaemonFailed { .. }
+            | Error::DaemonSeesSomethingElse { .. }
             | Error::RootUnavailable { .. }
             | Error::InvalidFilter { .. }
             | Error::Ignored { .. }

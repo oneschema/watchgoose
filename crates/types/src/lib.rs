@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 pub mod bser;
+pub mod hello;
 
 pub use watchy_types_versions::latest::{
-    config, daemon_status, error, hello, limits, native_stat, paths, query, request,
+    config, daemon_status, error, limits, native_stat, paths, query, request,
     root_status, stat, sync, uncovered, units, watch,
 };
 

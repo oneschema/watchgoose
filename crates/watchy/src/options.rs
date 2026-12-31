@@ -6,6 +6,8 @@ use watchy_core::directory_fds::DirectoryFds;
 // <llm-prose>
 /// Settings shared by all roots of a [`Watchy`](crate::Watchy), passed to
 /// [`LocalWatchy::with_options`](crate::LocalWatchy::with_options).
+///
+/// These apply only to in-process watches.
 // </llm-prose>
 #[derive(Clone, Debug, Default)]
 pub struct Options {
@@ -20,7 +22,8 @@ pub struct Options {
 
 // <llm-prose>
 /// Settings for one root, passed to
-/// [`LocalWatchy::watch_with`](crate::LocalWatchy::watch_with).
+/// [`LocalWatchy::watch_with`](crate::LocalWatchy::watch_with). Watches in the daemon
+/// can't use them.
 // </llm-prose>
 #[derive(Clone, Debug, Default)]
 pub struct WatchOptions {

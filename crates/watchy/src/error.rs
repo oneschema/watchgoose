@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use crate::connect_error::ConnectError;
 use std::{
     error::Error as StdError,
     io, iter,
@@ -57,6 +58,52 @@ pub enum Error {
     )]
     WatchyStopped,
     // <llm-prose>
+    /// Connecting to the daemon failed. Only `Watchy::connect_to` returns this.
+    // </llm-prose>
+    #[error("can't use watchy's daemon: {0}")]
+    CantConnect(ConnectError),
+    // <llm-prose>
+    /// The daemon exited or was replaced by another one, so watchy can't tell what
+    /// changed since the last answer.
+    ///
+    /// Other directory handles from the same [`Watchy`](crate::Watchy) fail too, and
+    /// watchy never reconnects automatically, so connect and watch the root again.
+    /// Handles from [`watch_file`](crate::Watchy::watch_file) and
+    /// [`watch_entries`](crate::Watchy::watch_entries) don't use the daemon and keep
+    /// working.
+    // </llm-prose>
+    #[error(
+        "the daemon on {} is gone: {reason}; connect again, and watch again",
+        socket.display()
+    )]
+    DaemonGone { socket: PathBuf, reason: String },
+    // <llm-prose>
+    /// A request to the daemon failed, which says nothing about the root's state.
+    ///
+    /// This can be because the daemon couldn't handle the request, watchy couldn't parse
+    /// its answer, or this program couldn't send it (for example, too many open files to
+    /// connect, or a request longer than the limit). `reason` says which.
+    // </llm-prose>
+    #[error("the daemon can't answer: {reason}")]
+    DaemonFailed { reason: String },
+    // <llm-prose>
+    /// The daemon sees something different at `path` than your program does.
+    ///
+    /// This can happen if:
+    ///
+    /// - one of the two has its own mount there, such as `/tmp` in a sandbox,
+    /// - the path resolves differently in each process, such as `/proc/self`, or
+    /// - the directory at `path` was just replaced.
+    ///
+    /// Only [`Watchy::watch`](crate::Watchy::watch) returns this error.
+    // </llm-prose>
+    #[error(
+        "the daemon sees something else at `{}` than this program, so its results would be about \
+         other files; use `Watchy::new` for this path",
+        path.display()
+    )]
+    DaemonSeesSomethingElse { path: PathBuf },
+    // <llm-prose>
     /// Watchy couldn't open or list `root`, for example because it was deleted. The root
     /// stays watched, and queries work again once watchy can open and list a directory
     /// there.
@@ -83,7 +130,9 @@ pub enum Error {
     )]
     Ignored { root: PathBuf, path: RelPath },
     // <llm-prose>
-    /// A query or sync exceeded its timeout.
+    /// A query or sync exceeded its timeout. When using the daemon, a
+    /// [`WatchedRoot::wait`](crate::WatchedRoot::wait) with a timeout also returns this
+    /// if the daemon doesn't answer.
     // </llm-prose>
     #[error("the answer about `{}` took longer than {timeout:?}", root.display())]
     TimedOut { root: PathBuf, timeout: Duration },

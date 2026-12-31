@@ -67,6 +67,10 @@ pub enum Filter {
     Glob(String),
 }
 
+// <llm-prose>
+/// `serde_bser` caps nesting at 128 levels. Each `AllOf` or `AnyOf` uses two levels, and
+/// the surrounding daemon request uses some as well.
+// </llm-prose>
 const MAX_DEPTH: usize = 50;
 
 impl Filter {

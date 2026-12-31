@@ -3,6 +3,8 @@
 #[cfg(target_os = "linux")]
 pub mod mounts;
 #[cfg(target_os = "linux")]
+pub mod relay;
+#[cfg(target_os = "linux")]
 pub mod terminal;
 
 #[cfg(unix)]
@@ -31,6 +33,8 @@ use std::{
     sync::mpsc,
 };
 use tempfile::TempDir;
+use tokio::{task::yield_now, time::timeout};
+use watchy::{Clock, EndReason, Error, Wait, WaitOutcome, WatchedRoot, Watchy};
 
 pub const BINARY: &str = env!("CARGO_BIN_EXE_watchy");
 
@@ -170,6 +174,36 @@ impl Drop for Daemon {
             assert!(status.success(), "the daemon exits cleanly: {status}");
         }
     }
+}
+
+pub async fn connected(daemon: &Daemon) -> Watchy {
+    Watchy::connect_to(socket(daemon.dir.path())).await.expect("connected")
+}
+
+pub fn deleted(root: &Path) -> Error {
+    let reason = EndReason::ByDaemon { reason: "watch-del".to_owned() };
+    Error::WatchEnded { root: root.to_owned(), reason }
+}
+
+// <llm-prose>
+/// Returns the daemon's connection count, including `client`'s own connection.
+// </llm-prose>
+pub fn connections(client: &mut Client) -> usize {
+    let status = client.send(&json!(["debug-status"]));
+    status["clients"].as_array().expect("it is a list").len()
+}
+
+pub async fn wait_for_no_roots(watchy: &Watchy) {
+    let all_ended = async {
+        while watchy.roots().await != Ok(Vec::new()) {
+            yield_now().await;
+        }
+    };
+    timeout(RECEIVE_TIMEOUT, all_ended).await.expect("the leases end");
+}
+
+pub async fn wait_forever(root: WatchedRoot, after: Clock) -> Result<WaitOutcome, Error> {
+    root.wait(Wait { after, settle: Duration::MAX, timeout: None }).await
 }
 
 pub struct ToolDir(pub TempDir);

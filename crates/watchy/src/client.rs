@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+#[cfg(feature = "daemon")]
+use crate::daemon::{DaemonRoot, DaemonWatchy};
 use crate::{
     clock::Clock,
     error::Error,
@@ -22,6 +24,8 @@ macro_rules! on_backend {
     ($enum:ident, $self:ident, $backend:ident => $call:expr) => {
         match &$self.0 {
             $enum::Local($backend) => $call,
+            #[cfg(feature = "daemon")]
+            $enum::Daemon($backend) => $call,
         }
     };
 }
@@ -29,11 +33,15 @@ macro_rules! on_backend {
 // <llm-prose>
 /// The entry point to watchy for watching directories and files.
 ///
-/// Clones of a `Watchy` share the same watches.
+/// [`Watchy::new`] watches everything in this process. With `Watchy::connect_to`, the daemon
+/// watches directory trees, while this process still watches single files and directory
+/// entries. Clones of a `Watchy` share the same watches.
 ///
 /// A root stays watched until the `Watchy`, its clones, and every [`WatchedRoot`] and
-/// [`Subscription`] created from them are dropped. Watches then end in the background
-/// (call [`LocalRoot::unwatch`] to wait until one has ended).
+/// [`Subscription`] created from them are dropped. In-process watches then end in the
+/// background (call [`LocalRoot::unwatch`] to wait until one has ended). The daemon
+/// instead keeps a watch alive until it stays idle too long, so the next program doesn't
+/// have to wait for the tree to be read.
 ///
 /// [`Watchy::new`]: crate::Watchy::new
 /// [`LocalRoot::unwatch`]: crate::LocalRoot::unwatch
@@ -59,6 +67,86 @@ impl Watchy {
     // </llm-prose>
     pub fn new() -> Self {
         LocalWatchy::new().into()
+    }
+
+    // <llm-prose>
+    /// Connects directly to the daemon listening on `socket`.
+    ///
+    /// Watches created with [`watch`] then run in the daemon, and programs watching the
+    /// same directory share one watch.
+    ///
+    /// [`watch_file`] and [`watch_entries`] don't use the daemon. They watch in this
+    /// process, as with [`new`](Self::new), and continue working if the daemon exits.
+    /// None of the rest of this documentation applies to them.
+    ///
+    /// Requests need a Tokio runtime with the I/O and time drivers. Dropping a request's
+    /// future stops the daemon's work on it too, although a sync that has already started
+    /// keeps running. Subscriptions differ: if you drop the future returned by `next`,
+    /// the request continues, and your next call to `next` gets the result.
+    ///
+    /// # If the daemon hangs
+    ///
+    /// These calls won't return, so wrap them in `tokio::time::timeout` if your program
+    /// can't wait:
+    ///
+    /// - `connect_to`
+    /// - `watch`
+    /// - `clock`, `since`, and `look_again`
+    /// - a query, sync, or wait without a timeout
+    /// - `next` on a [`Subscription`] (`next_timeout` does return)
+    ///
+    /// # Differences from `new`
+    ///
+    /// - The daemon ends a watch if the directory is gone or can't be read, and calls
+    ///   then fail with [`Error::WatchEnded`] and [`EndReason::RootUnavailable`]. (In
+    ///   this process, calls fail with [`Error::RootUnavailable`] and the watch
+    ///   continues.)
+    /// - Because watches are shared, someone else can end one your program uses, for
+    ///   example with `watchy unwatch`. The reason is then [`EndReason::ByDaemon`].
+    /// - The daemon applies the user's `config.toml`, ignores directories in
+    ///   `ignore-dirs`, and refuses to watch `/` or directories excluded by
+    ///   `only-watch-directories-with`.
+    ///
+    /// A tool such as source control has to account for the user's `ignore-dirs`, because
+    /// a tracked directory listed there is omitted from results without an error. Read
+    /// [`WatchedRoot::ignore_rules`] and scan those directories yourself.
+    ///
+    /// Your program and the daemon can see different files at the same path, for example
+    /// when one has its own mount there. `watch` then fails with
+    /// [`Error::DaemonSeesSomethingElse`]. A mount added later that only one of them sees
+    /// isn't noticed.
+    ///
+    /// In a user namespace where your user has a different ID than in the daemon (such as
+    /// under `unshare -r`), results have the owner the daemon sees.
+    /// [`PathState::matches_file`] then always returns `false`, and `read_file` and
+    /// `read_link` return `None`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::CantConnect`], with a [`ConnectError`] describing why.
+    ///
+    /// # Panics
+    ///
+    /// Panics if called outside a Tokio runtime. Tokio can also panic later, as
+    /// [`new`](Self::new) describes.
+    ///
+    /// [`watch`]: Self::watch
+    /// [`watch_entries`]: Self::watch_entries
+    /// [`watch_file`]: Self::watch_file
+    /// [`Error::WatchEnded`]: crate::Error::WatchEnded
+    /// [`EndReason::RootUnavailable`]: crate::EndReason::RootUnavailable
+    /// [`Error::RootUnavailable`]: crate::Error::RootUnavailable
+    /// [`EndReason::ByDaemon`]: crate::EndReason::ByDaemon
+    /// [`WatchedRoot::ignore_rules`]: crate::WatchedRoot::ignore_rules
+    /// [`Error::DaemonSeesSomethingElse`]: crate::Error::DaemonSeesSomethingElse
+    /// [`PathState::matches_file`]: crate::PathState::matches_file
+    /// [`Error::CantConnect`]: crate::Error::CantConnect
+    /// [`ConnectError`]: crate::ConnectError
+    // </llm-prose>
+    #[cfg(feature = "daemon")]
+    pub async fn connect_to<P: AsRef<Path>>(socket: P) -> Result<Self, Error> {
+        let watchy = DaemonWatchy::connect_to(socket.as_ref().to_owned()).await?;
+        Ok(Self(WatchyBackend::Daemon(watchy)))
     }
 
     // <llm-prose>
@@ -136,6 +224,11 @@ impl Watchy {
         match &self.0 {
             WatchyBackend::Local(watchy) => {
                 watchy.watch(path).await.map(WatchedRoot::from)
+            }
+            #[cfg(feature = "daemon")]
+            WatchyBackend::Daemon(watchy) => {
+                let root = watchy.watch(path.as_ref()).await?;
+                Ok(WatchedRoot(RootBackend::Daemon(root)))
             }
         }
     }
@@ -253,7 +346,8 @@ impl Watchy {
     /// Returns the roots that this `Watchy` and its clones watch with [`watch`], with
     /// symlinks resolved.
     ///
-    /// Directories from [`watch_entries`] and paths from [`watch_file`] are omitted.
+    /// Directories from [`watch_entries`] and paths from [`watch_file`] are omitted. With
+    /// the daemon, roots watched only by other programs are omitted too.
     ///
     /// [`watch`]: Self::watch
     /// [`watch_entries`]: Self::watch_entries
@@ -264,11 +358,13 @@ impl Watchy {
     }
 
     // <llm-prose>
-    /// Returns the underlying [`LocalWatchy`].
+    /// Returns the underlying [`LocalWatchy`], or `None` when connected to the daemon.
     // </llm-prose>
     pub fn local(&self) -> Option<&LocalWatchy> {
         match &self.0 {
             WatchyBackend::Local(local) => Some(local),
+            #[cfg(feature = "daemon")]
+            WatchyBackend::Daemon(_) => None,
         }
     }
 }
@@ -294,12 +390,16 @@ impl fmt::Debug for Watchy {
 #[derive(Clone)]
 enum WatchyBackend {
     Local(LocalWatchy),
+    #[cfg(feature = "daemon")]
+    Daemon(DaemonWatchy),
 }
 
 impl WatchyBackend {
     fn in_this_process(&self) -> &LocalWatchy {
         match self {
             Self::Local(watchy) => watchy,
+            #[cfg(feature = "daemon")]
+            Self::Daemon(watchy) => watchy.local(),
         }
     }
 }
@@ -311,18 +411,22 @@ impl WatchyBackend {
 /// in any of these ways:
 ///
 /// - The `Watchy`, its clones, and every handle and subscription created from them are
-///   dropped. Dropping only this handle doesn't end the watch.
+///   dropped. Dropping only this handle doesn't end the watch. With the daemon, the watch
+///   still runs until it has been idle too long.
 /// - Watchy or your [`Ignore::Function`] panics while watching the root (see
 ///   [`EndReason::Crashed`]).
-/// - Someone calls [`LocalRoot::unwatch`], or the `Watchy`'s Tokio runtime shuts down.
+/// - In this process, someone calls [`LocalRoot::unwatch`], or the `Watchy`'s Tokio
+///   runtime shuts down.
+/// - In the daemon, the root is gone or can't be read, someone runs a command such as
+///   `watchy unwatch`, or the daemon exits.
 ///
 /// Each handle is tied to the watch it was created for. Once that watch ends, queries
 /// through the handle (as well as [`sync`], [`clock`], `wait`, and `look_again`) fail
 /// even if the same path is watched again, while `path`, `ignore_rules`, and `local`
 /// still work. Call `Watchy::watch` to get a handle to the new watch.
 ///
-/// If the root is on a network file system whose server is gone, calls wait for it. If
-/// your program can't wait:
+/// If the root is on a network file system whose server is gone, calls wait for it,
+/// including with the daemon. If your program can't wait:
 ///
 /// - Set [`Query::timeout`] or pass a timeout to [`sync`], so the call fails with
 ///   [`Error::TimedOut`].
@@ -460,6 +564,9 @@ impl WatchedRoot {
     ///   example on a network file system), may end the wait only after watchy checks the
     ///   path in the background or a query finds the change.
     ///
+    /// With the daemon, a wait with a timeout fails with [`Error::TimedOut`] if the
+    /// daemon doesn't answer, which can take up to 10 seconds longer than the timeout.
+    ///
     /// [`WatchOptions::ignore`]: crate::WatchOptions::ignore
     /// [`QueryResult::has_unnamed_root_changes`]:
     /// crate::QueryResult::has_unnamed_root_changes
@@ -556,11 +663,13 @@ impl WatchedRoot {
     }
 
     // <llm-prose>
-    /// Returns the underlying [`LocalRoot`].
+    /// Returns the underlying [`LocalRoot`], or `None` if this watch is in the daemon.
     // </llm-prose>
     pub fn local(&self) -> Option<&LocalRoot> {
         match &self.0 {
             RootBackend::Local(local) => Some(local),
+            #[cfg(feature = "daemon")]
+            RootBackend::Daemon(_) => None,
         }
     }
 
@@ -570,15 +679,20 @@ impl WatchedRoot {
     {
         match &self.0 {
             RootBackend::Local(root) => root.root.unless_ended(call).await,
+            #[cfg(feature = "daemon")]
+            RootBackend::Daemon(root) => root.unless_ended(call).await,
         }
     }
 
     // <llm-prose>
-    /// Used by requests that continue after a call.
+    /// Used by requests that continue after a call. Unlike local watches, daemon requests
+    /// don't need `connect`'s runtime.
     // </llm-prose>
     pub(crate) fn runtime(&self) -> Handle {
         match &self.0 {
             RootBackend::Local(root) => root.root.runtime().clone(),
+            #[cfg(feature = "daemon")]
+            RootBackend::Daemon(_) => Handle::current(),
         }
     }
 }
@@ -598,4 +712,6 @@ impl fmt::Debug for WatchedRoot {
 #[derive(Clone)]
 enum RootBackend {
     Local(LocalRoot),
+    #[cfg(feature = "daemon")]
+    Daemon(DaemonRoot),
 }

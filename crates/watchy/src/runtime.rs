@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+#[cfg(feature = "daemon")]
+use crate::error::Error;
 use std::{
     future::{pending, poll_fn},
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
@@ -8,10 +10,21 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+#[cfg(feature = "daemon")]
+use tokio::task;
 use tokio::{
     task::JoinError,
     time::{self, sleep_until, timeout_at},
 };
+
+#[cfg(feature = "daemon")]
+pub(crate) async fn on_pool<T, F>(job: F) -> Result<T, Error>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    output_of(task::spawn_blocking(job).await).ok_or(Error::WatchyStopped)
+}
 
 pub(crate) fn output_of<T>(ended: Result<T, JoinError>) -> Option<T> {
     match ended {
@@ -47,15 +60,21 @@ pub(crate) async fn catch_panic<F: Future>(future: F) -> thread::Result<F::Outpu
 pub(crate) struct Deadline {
     pub(crate) asked: Instant,
     pub(crate) timeout: Option<Duration>,
+    grace: Duration,
 }
 
 impl Deadline {
     pub(crate) fn new(timeout: Option<Duration>) -> Self {
-        Self { asked: now(), timeout }
+        Self { asked: now(), timeout, grace: Duration::ZERO }
+    }
+
+    #[cfg(feature = "daemon")]
+    pub(crate) fn with_grace(timeout: Option<Duration>, grace: Duration) -> Self {
+        Self { grace, ..Self::new(timeout) }
     }
 
     pub(crate) fn at(self) -> Option<Instant> {
-        self.asked.checked_add(self.timeout?)
+        self.asked.checked_add(self.timeout?.saturating_add(self.grace))
     }
 
     pub(crate) fn has_passed(self) -> bool {

@@ -727,7 +727,8 @@ impl Wire for EndReason {
 }
 
 // <llm-prose>
-/// Returns `None` for errors from ways of watching that the daemon doesn't use.
+/// Returns `None` for errors the daemon never produces: client-side connection errors,
+/// and errors from ways of watching that the daemon doesn't use.
 // </llm-prose>
 pub fn error_to_message(error: Error) -> Option<RequestError> {
     Some(match error {
@@ -743,7 +744,11 @@ pub fn error_to_message(error: Error) -> Option<RequestError> {
         Error::InvalidFilter { reason } => RequestError::InvalidFilter(reason),
         Error::Ignored { path, .. } => RequestError::Ignored(path.to_message()),
         Error::TimedOut { .. } => RequestError::TimedOut,
-        Error::WatchedWithOtherRules { .. } => return None,
+        Error::WatchedWithOtherRules { .. }
+        | Error::CantConnect(_)
+        | Error::DaemonGone { .. }
+        | Error::DaemonFailed { .. }
+        | Error::DaemonSeesSomethingElse { .. } => return None,
     })
 }
 

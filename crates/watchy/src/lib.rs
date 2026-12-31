@@ -67,14 +67,18 @@
 //!
 //! | Error | What to do |
 //! | --- | --- |
-//! | [`WatchEnded`] | Call [`Watchy::watch`] again. For a [`WatchedFile`], call [`Watchy::watch_file`]. |
+//! | [`WatchEnded`] | Call [`Watchy::watch`] again (for [`EndReason::RootUnavailable`], once the directory returns). For a [`WatchedFile`], call [`Watchy::watch_file`]. |
+//! | [`DaemonGone`] | Reconnect and watch the root again. |
 //! | [`RootUnavailable`], [`TimedOut`] | Keep the handle and retry later. |
 //! | [`WatchyStopped`] | Create a new [`Watchy`] on a running runtime. |
+//! | [`DaemonFailed`] | The handle is still valid. Retry later, not in a tight loop, or fall back to [`Watchy::new`] or give up if it keeps failing. |
+//! | [`CantConnect`], [`DaemonSeesSomethingElse`] | The daemon can't be used here. Fall back to `Watchy::new`, or give up. |
 //! | [`CantWatch`] | Show the error to the user. It explains what is wrong, such as a bad path or project config. |
 //! | [`Ignored`] | This directory is left out by the watch, for example by the project's config. Watch it as its own root to see its contents. |
 //! | [`InvalidFilter`], [`WatchedWithOtherRules`] | Fix your program. |
 //!
-//! After `WatchEnded`, the new watch's first result is fresh, so you won't miss changes.
+//! After `WatchEnded` or `DaemonGone`, the new watch's first result is fresh, so you
+//! won't miss changes.
 //!
 //! # Tokio
 //!
@@ -125,6 +129,7 @@
 //!   nothing in `.jj` is reported. A repository deeper in the tree is reported in full,
 //!   including its `.git`.
 //! - Directories listed in `ignore_dirs` in the project's `.watchmanconfig`.
+//! - When using the daemon, directories in the user's `ignore-dirs` setting as well.
 //!
 //! [`WatchedRoot::ignore_rules`] reports which rules apply. To override them, pass
 //! [`WatchOptions::ignore`] to [`LocalWatchy::watch_with`] (see [`Ignore`]).
@@ -141,9 +146,13 @@
 //! so the next result can leave it out. See [`PathState::read_file`] for what to do.
 //!
 //! [`WatchEnded`]: Error::WatchEnded
+//! [`DaemonGone`]: Error::DaemonGone
 //! [`RootUnavailable`]: Error::RootUnavailable
 //! [`TimedOut`]: Error::TimedOut
 //! [`WatchyStopped`]: Error::WatchyStopped
+//! [`DaemonFailed`]: Error::DaemonFailed
+//! [`CantConnect`]: Error::CantConnect
+//! [`DaemonSeesSomethingElse`]: Error::DaemonSeesSomethingElse
 //! [`CantWatch`]: Error::CantWatch
 //! [`InvalidFilter`]: Error::InvalidFilter
 //! [`Ignored`]: Error::Ignored
@@ -155,6 +164,9 @@
 mod actor;
 mod client;
 mod clock;
+mod connect_error;
+#[cfg(feature = "daemon")]
+mod daemon;
 mod error;
 mod events;
 mod file;
@@ -188,6 +200,7 @@ pub mod wire;
 
 pub use client::{WatchedRoot, Watchy};
 pub use clock::{Clock, InvalidClock};
+pub use connect_error::ConnectError;
 pub use error::{EndReason, Error};
 pub use file::{FileObservation, FileSubscription, WatchedFile};
 pub use filter::Filter;

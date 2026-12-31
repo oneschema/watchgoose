@@ -98,6 +98,10 @@ impl SyncError {
             Self::Library(
                 LibraryError::CantWatch { .. }
                 | LibraryError::WatchedWithOtherRules { .. }
+                | LibraryError::CantConnect(_)
+                | LibraryError::DaemonGone { .. }
+                | LibraryError::DaemonFailed { .. }
+                | LibraryError::DaemonSeesSomethingElse { .. }
                 | LibraryError::RootUnavailable { .. }
                 | LibraryError::InvalidFilter { .. }
                 | LibraryError::Ignored { .. }
