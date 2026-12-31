@@ -92,3 +92,8 @@ fn how_to_fix(error: Errno) -> &'static str {
         "; raise the limit on open files"
     }
 }
+
+#[cfg(windows)]
+fn how_to_fix(_error: Errno) -> &'static str {
+    ""
+}

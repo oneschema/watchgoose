@@ -25,6 +25,17 @@ pub fn open_file_limits() -> OpenFileLimits {
 }
 
 // <llm-prose>
+/// Returns the limits on open files.
+///
+/// Windows has no fixed limit on a process's handles that a program can read, so this
+/// reports none.
+// </llm-prose>
+#[cfg(windows)]
+pub fn open_file_limits() -> OpenFileLimits {
+    OpenFileLimits { process: usize::MAX, system: None }
+}
+
+// <llm-prose>
 /// Returns macOS's `kern.maxfilesperproc`, which caps open files per process even when
 /// `RLIMIT_NOFILE` is higher.
 ///

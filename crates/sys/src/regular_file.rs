@@ -10,6 +10,10 @@ use std::{
     io::{self, Read},
     path::Path,
 };
+#[cfg(windows)]
+use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};
+#[cfg(windows)]
+use windows_sys::Win32::Storage::FileSystem::SECURITY_ANONYMOUS;
 
 // <llm-prose>
 /// Opens a regular file for reading, following symlinks.
@@ -52,6 +56,15 @@ fn open_without_waiting(path: &Path) -> io::Result<File> {
     Ok(open(path, flags, Mode::empty())?.into())
 }
 
+// <llm-prose>
+// A symlink can point to a named pipe, and `SECURITY_ANONYMOUS` stops the pipe's server
+// from impersonating this user.
+// </llm-prose>
+#[cfg(windows)]
+fn open_without_waiting(path: &Path) -> io::Result<File> {
+    OpenOptions::new().read(true).security_qos_flags(SECURITY_ANONYMOUS).open(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,6 +83,12 @@ mod tests {
         let error = error.expect_err("nothing is there");
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
         read_regular_file(dir.path(), 5).expect_err("this is a directory");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_device_isnt_a_regular_file() {
+        read_regular_file(Path::new(r"\\.\NUL"), 5).expect_err("this is a device");
     }
 
     #[cfg(unix)]

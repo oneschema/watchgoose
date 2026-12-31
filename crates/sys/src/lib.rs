@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! System call backends for watchy on Linux, macOS, and illumos.
+//! System call backends for watchy on Linux, macOS, illumos, and Windows.
 //!
 //! Watchy's core logic lives in `watchy-core`, which reaches the kernel only through
 //! traits. This crate implements those traits with real system calls, while `watchy-sim`
@@ -10,14 +10,20 @@
 
 #![cfg_attr(not(test), deny(clippy::print_stderr, clippy::print_stdout))]
 
-#[cfg(not(any(target_os = "illumos", target_os = "linux", target_os = "macos")))]
-compile_error!("watchy-sys builds on Linux, macOS and illumos");
+#[cfg(not(any(
+    target_os = "illumos",
+    target_os = "linux",
+    target_os = "macos",
+    windows
+)))]
+compile_error!("watchy-sys builds on Linux, macOS, illumos and Windows");
 
 mod absolute;
 #[cfg(unix)]
 mod backend;
 #[cfg(target_os = "macos")]
 mod bulk;
+mod case;
 #[cfg(unix)]
 mod convert;
 #[cfg(unix)]
@@ -46,10 +52,13 @@ mod same_mounts;
 mod wake;
 #[cfg(unix)]
 mod walk;
+#[cfg(windows)]
+pub mod windows;
 
 pub use absolute::{absolute, names_a_directory};
 #[cfg(unix)]
 pub use backend::{Backend, EventSource, NativePlatform, SourceKind, has_events};
+pub use case::CaseSensitivity;
 #[cfg(unix)]
 pub use convert::{os_errno, stat_file, stat_of_metadata};
 #[cfg(unix)]
@@ -63,3 +72,5 @@ pub use regular_file::{open_regular_file, read_regular_file};
 pub use root::{OpenError, ResolvedRoot};
 #[cfg(not(target_os = "linux"))]
 pub use same_mounts::mount_points_below;
+#[cfg(windows)]
+pub use windows::{EventSource, Link, open_file, os_errno, stat_file, stat_path};

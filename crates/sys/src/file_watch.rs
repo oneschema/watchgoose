@@ -6,6 +6,8 @@ mod illumos;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(windows)]
+mod windows;
 
 #[cfg(target_os = "illumos")]
 pub use illumos::{FileCalls, NativeQueue};
@@ -13,6 +15,8 @@ pub use illumos::{FileCalls, NativeQueue};
 pub use linux::{FileCalls, NativeQueue};
 #[cfg(target_os = "macos")]
 pub use macos::{FileCalls, NativeQueue};
+#[cfg(windows)]
+pub use windows::{FileCalls, NativeQueue};
 
 #[cfg(unix)]
 use crate::convert::{self, errno};
@@ -26,7 +30,8 @@ use watchy_core::{
     stat::Stat,
 };
 
-const CHECK_INTERVAL: Duration = Duration::from_secs(10);
+const CHECK_INTERVAL: Duration =
+    if cfg!(windows) { Duration::from_secs(2) } else { Duration::from_secs(10) };
 
 #[cfg(unix)]
 fn stat(path: &FilePath, last: LastLink) -> Result<Stat, Errno> {

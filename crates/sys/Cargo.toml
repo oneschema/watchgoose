@@ -27,8 +27,14 @@ objc2-core-foundation.workspace = true
 objc2-core-services.workspace = true
 objc2-foundation.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { workspace = true, features = ["Wdk_System_SystemServices"] }
 
 [lints]
 workspace = true
