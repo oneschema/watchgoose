@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use crate::{
+    clock::Clock,
+    error::Error,
+    options::{Options, WatchOptions},
+    root::RootHandle,
+    roots::RootsHandle,
+    schedule::Checks,
+    sync::{SyncMode, Synced, Wait, WaitOutcome},
+    view::View,
+};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+use tokio::runtime::Handle;
+use watchy_core::path::RelPath;
+use watchy_sys::EventReach;
+
+// <llm-prose>
+/// A [`Watchy`](crate::Watchy) that runs its watches in this process.
+///
+/// Use it when you need to leave out paths ([`watch_with`](Self::watch_with)), view
+/// snapshots ([`LocalRoot::view`]), or [`LocalRoot::unwatch`] to wait until a watch ends.
+/// Convert it into a `Watchy` with [`Watchy::from`](crate::Watchy::from).
+// </llm-prose>
+#[derive(Clone)]
+pub struct LocalWatchy {
+    roots: RootsHandle,
+}
+
+impl LocalWatchy {
+    // <llm-prose>
+    /// See [`Watchy::new`].
+    ///
+    /// [`Watchy::new`]: crate::Watchy::new
+    // </llm-prose>
+    pub fn new() -> Self {
+        Self::with_options(Options::default())
+    }
+
+    // <llm-prose>
+    /// Like [`new`](Self::new), with `options`.
+    ///
+    /// Panics if called outside a Tokio runtime.
+    // </llm-prose>
+    pub fn with_options(options: Options) -> Self {
+        let Options { directory_fds } = options;
+        let runtime = Handle::current();
+        Self { roots: RootsHandle::spawn(EventReach::Tree, directory_fds, runtime) }
+    }
+
+    // <llm-prose>
+    /// See [`Watchy::watch`].
+    ///
+    /// [`Watchy::watch`]: crate::Watchy::watch
+    // </llm-prose>
+    pub async fn watch<P: AsRef<Path>>(&self, path: P) -> Result<LocalRoot, Error> {
+        self.watch_with(path, WatchOptions::default()).await
+    }
+
+    // <llm-prose>
+    /// Like [`watch`](Self::watch), with `options`.
+    ///
+    /// If this `LocalWatchy` already watches the directory, `options.ignore` must match
+    /// the choice that started the watch, or this fails with
+    /// [`Error::WatchedWithOtherRules`](crate::Error::WatchedWithOtherRules). Watchy
+    /// compares the choices themselves rather than which paths they leave out. Two
+    /// choices match in these cases:
+    ///
+    /// - [`Ignore::Nothing`](crate::Ignore::Nothing) matches itself.
+    /// - [`Ignore::Function`](crate::Ignore::Function) matches only clones of the same
+    ///   [`HiddenPaths`](crate::HiddenPaths). Two calls to
+    ///   [`HiddenPaths::new`](crate::HiddenPaths::new) don't match.
+    ///
+    /// To watch a directory with two different choices at the same time, use two
+    /// `LocalWatchy` instances. To change a watch's choice, call [`LocalRoot::unwatch`]
+    /// and watch the directory again. Dropping the handles isn't enough, because the
+    /// watch stays alive while its [`Watchy`](crate::Watchy) exists.
+    ///
+    /// ```no_run
+    /// use watchy::{HiddenPaths, Ignore, Visibility, WatchOptions};
+    ///
+    /// # async fn example(watchy: watchy::LocalWatchy) -> Result<(), watchy::Error> {
+    /// let hidden = HiddenPaths::new(|path| match path.as_bytes() {
+    ///     b"build" => Visibility::HiddenWithContents,
+    ///     _ => Visibility::Reported,
+    /// });
+    /// let options = WatchOptions { ignore: Ignore::Function(hidden) };
+    /// let root = watchy.watch_with("project", options).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    // </llm-prose>
+    pub async fn watch_with<P: AsRef<Path>>(
+        &self,
+        path: P,
+        options: WatchOptions,
+    ) -> Result<LocalRoot, Error> {
+        let root = self.roots.watch(path.as_ref(), options).await?;
+        Ok(LocalRoot { roots: self.roots.clone(), root })
+    }
+
+    // <llm-prose>
+    /// See [`Watchy::roots`].
+    ///
+    /// [`Watchy::roots`]: crate::Watchy::roots
+    // </llm-prose>
+    pub async fn roots(&self) -> Result<Vec<PathBuf>, Error> {
+        self.roots.paths().await
+    }
+}
+
+impl Default for LocalWatchy {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl fmt::Debug for LocalWatchy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LocalWatchy").finish_non_exhaustive()
+    }
+}
+
+// <llm-prose>
+/// A [`WatchedRoot`](crate::WatchedRoot) whose watch runs in this process.
+///
+/// Convert it into a `WatchedRoot` with [`WatchedRoot::from`](crate::WatchedRoot::from).
+// </llm-prose>
+#[derive(Clone)]
+pub struct LocalRoot {
+    roots: RootsHandle,
+    pub(crate) root: RootHandle,
+}
+
+impl LocalRoot {
+    // <llm-prose>
+    /// See [`WatchedRoot::path`].
+    ///
+    /// [`WatchedRoot::path`]: crate::WatchedRoot::path
+    // </llm-prose>
+    pub fn path(&self) -> &Path {
+        self.root.path()
+    }
+
+    // <llm-prose>
+    /// See [`WatchedRoot::sync`].
+    ///
+    /// [`WatchedRoot::sync`]: crate::WatchedRoot::sync
+    // </llm-prose>
+    pub async fn sync(
+        &self,
+        mode: SyncMode,
+        timeout: Option<Duration>,
+    ) -> Result<Synced, Error> {
+        let view = self.sync_view(mode, timeout).await?;
+        Ok(Synced { clock: view.clock(), crawl: view.crawl() })
+    }
+
+    // <llm-prose>
+    /// Like [`sync`](Self::sync), but returns the view snapshot that the sync produced.
+    ///
+    /// Use this instead of calling `sync` followed by [`view`](Self::view). Because
+    /// `view` returns the newest snapshot, a later failed sync can leave it missing files
+    /// that exist.
+    // </llm-prose>
+    pub async fn sync_view(
+        &self,
+        mode: SyncMode,
+        timeout: Option<Duration>,
+    ) -> Result<Arc<View>, Error> {
+        self.root.sync(mode, timeout).await
+    }
+
+    // <llm-prose>
+    /// Returns the newest snapshot of the view without syncing or waiting for a running
+    /// sync.
+    ///
+    /// Use this to search the tree. Until a sync has succeeded, the snapshot can be
+    /// missing files (see [`View::is_synced`](crate::view::View::is_synced)). Holding the
+    /// snapshot blocks nothing, but it uses memory (see [`View`](crate::view::View)).
+    ///
+    /// This still works after [`unwatch`](LocalRoot::unwatch), and fails with
+    /// [`Error::WatchEnded`](crate::Error::WatchEnded) and
+    /// [`EndReason::Crashed`](crate::EndReason::Crashed) if the watch has crashed.
+    // </llm-prose>
+    pub fn view(&self) -> Result<Arc<View>, Error> {
+        self.root.view()
+    }
+
+    // <llm-prose>
+    /// See [`WatchedRoot::clock`].
+    ///
+    /// [`WatchedRoot::clock`]: crate::WatchedRoot::clock
+    // </llm-prose>
+    pub async fn clock(&self) -> Result<Clock, Error> {
+        self.sync(SyncMode::Normal, None).await.map(|synced| synced.clock)
+    }
+
+    // <llm-prose>
+    /// See [`WatchedRoot::look_again`].
+    ///
+    /// [`WatchedRoot::look_again`]: crate::WatchedRoot::look_again
+    // </llm-prose>
+    pub async fn look_again(&self, paths: Vec<RelPath>) -> Result<(), Error> {
+        self.root.look_again(paths).await
+    }
+
+    // <llm-prose>
+    /// See [`WatchedRoot::wait`].
+    ///
+    /// [`WatchedRoot::wait`]: crate::WatchedRoot::wait
+    // </llm-prose>
+    pub async fn wait(&self, wait: Wait) -> Result<WaitOutcome, Error> {
+        self.root.wait(wait, Checks::WhenDue).await
+    }
+
+    // <llm-prose>
+    /// Like [`WatchedRoot::wait`](crate::WatchedRoot::wait), without triggering checks of
+    /// uncovered paths ([`Uncovered`](crate::Uncovered)) or crawling after lost events.
+    ///
+    /// This saves work when you don't need to hear about changes immediately, but a
+    /// change that only a check finds or announces may never end this wait unless another
+    /// caller triggers a check.
+    ///
+    /// A loss of events ends this wait as soon as watchy notices it, and the wait also
+    /// ends when another call (such as a sync) crawls after a loss.
+    ///
+    /// On illumos, watchy sometimes can't tell whether events were lost, for example in a
+    /// chroot. That ends a wait once. After that, until the problem clears, only changes
+    /// that generate an event or that another call finds will end this wait.
+    ///
+    /// On Linux and illumos, this doesn't notice if a directory above the root is
+    /// renamed. The next sync does.
+    // </llm-prose>
+    pub async fn wait_for_events(&self, wait: Wait) -> Result<WaitOutcome, Error> {
+        self.root.wait(wait, Checks::Never).await
+    }
+
+    // <llm-prose>
+    /// Forgets paths that were deleted at least `min_age` ago to save memory.
+    ///
+    /// Watchy remembers deleted paths so that
+    /// [`View::changed_since`](crate::view::View::changed_since) can report them. It
+    /// returns `None` for a clock from before a forgotten deletion.
+    ///
+    /// Unless `min_age` is zero, a deletion can stay longer than `min_age`:
+    ///
+    /// - Up to two seconds longer, because deletion times are stored in whole seconds.
+    /// - Up to one-eighth of the gap before the sync that found the deletion, in case the
+    ///   system clock moved back. After a day without a sync, that is three hours.
+    ///
+    /// If you drop the future after the request is accepted, the paths are still
+    /// forgotten.
+    // </llm-prose>
+    pub async fn forget_deleted(&self, min_age: Duration) -> Result<(), Error> {
+        self.root.forget_deleted(min_age).await
+    }
+
+    // <llm-prose>
+    /// Stops watching the root.
+    ///
+    /// Syncs and waits on this watch (including waits already in progress) then fail with
+    /// [`Error::WatchEnded`](crate::Error::WatchEnded) and
+    /// [`EndReason::Unwatched`](crate::EndReason::Unwatched). This returns once any
+    /// running sync finishes and the watch has closed everything it had open, though on
+    /// macOS the system can close the event stream's files a moment later. Dropping the
+    /// future after the request is accepted still ends the watch.
+    ///
+    /// If the watch has already stopped, this fails once any running sync finishes, or
+    /// immediately if the runtime has shut down.
+    // </llm-prose>
+    pub async fn unwatch(&self) -> Result<(), Error> {
+        self.roots.unwatch(self.root.clone()).await
+    }
+}
+
+impl fmt::Debug for LocalRoot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LocalRoot").field("root", &self.path()).finish_non_exhaustive()
+    }
+}

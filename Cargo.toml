@@ -15,6 +15,7 @@ publish = false
 dhat = "0.3.3"
 dispatch2 = { version = "0.3.1", default-features = false, features = ["std"] }
 hegeltest = "0.54.8"
+iddqd = "0.5.4"
 kstat-rs = "0.2.5"
 libc = "0.2"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFString"] }
@@ -23,9 +24,15 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 rustix = { version = "1.1.7", features = ["event", "fs", "pipe", "process", "time"] }
 tempfile = "3"
 thiserror = "2"
+# <llm-prose>
+# `mailbox::Inbox` in watchy relies on https://github.com/tokio-rs/tokio/pull/8074 (1.52.3). Before
+# that, `try_recv` said that a closed channel had no more messages while one was still being sent.
+# </llm-prose>
+tokio = "1.55"
 unicode-normalization = "0.1"
 watchy-core = { path = "crates/core" }
 watchy-sim = { path = "crates/sim" }
+watchy-sys = { path = "crates/sys" }
 windows-sys = { version = "0.61.2", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_WindowsProgramming"] }
 
 [workspace.lints.rust]

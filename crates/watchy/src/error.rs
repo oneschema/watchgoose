@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use std::{
+    error::Error as StdError,
+    io, iter,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use thiserror::Error;
+use watchy_core::errno::Errno;
+use watchy_sys::os_errno;
+
+// <llm-prose>
+/// Why a watchy operation failed.
+// </llm-prose>
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum Error {
+    // <llm-prose>
+    /// Starting a watch failed, for example because no directory exists at `path`.
+    // </llm-prose>
+    #[error("can't watch `{}`: {reason}", path.display())]
+    CantWatch {
+        path: PathBuf,
+        reason: String,
+        // <llm-prose>
+        /// The operating system's error, if one caused the failure.
+        // </llm-prose>
+        error: Option<Errno>,
+    },
+    // <llm-prose>
+    /// This [`Watchy`](crate::Watchy) already watches `root` with a different
+    /// [`WatchOptions::ignore`](crate::WatchOptions::ignore) setting.
+    /// [`LocalWatchy::watch_with`](crate::LocalWatchy::watch_with) explains when two
+    /// settings count as the same.
+    // </llm-prose>
+    #[error(
+        "`{}` is already watched with other rules about ignored paths; ask for the same \
+         rules, or use another `Watchy`",
+        root.display()
+    )]
+    WatchedWithOtherRules { root: PathBuf },
+    // <llm-prose>
+    /// This handle's watch has ended (`reason` explains why). Every later call on it
+    /// fails the same way, so call [`Watchy::watch`](crate::Watchy::watch) to get a new
+    /// handle.
+    // </llm-prose>
+    #[error("the watch of `{}` has ended, because {reason}; watch it again", root.display())]
+    WatchEnded { root: PathBuf, reason: EndReason },
+    // <llm-prose>
+    /// This [`Watchy`](crate::Watchy)'s Tokio runtime has shut down or lacks an I/O
+    /// driver, or a bug in watchy stopped it. Create another `Watchy`.
+    // </llm-prose>
+    #[error(
+        "this `Watchy` has stopped, because its Tokio runtime has shut down or has no I/O driver"
+    )]
+    WatchyStopped,
+    // <llm-prose>
+    /// Watchy couldn't open or list `root`, for example because it was deleted. The root
+    /// stays watched, and syncs work again once watchy can open and list a directory
+    /// there.
+    // </llm-prose>
+    #[error("the root `{}` can't be reached: {error}", root.display())]
+    RootUnavailable { root: PathBuf, error: Errno },
+    // <llm-prose>
+    /// A sync exceeded its timeout.
+    // </llm-prose>
+    #[error("the answer about `{}` took longer than {timeout:?}", root.display())]
+    TimedOut { root: PathBuf, timeout: Duration },
+}
+
+impl Error {
+    pub(crate) fn cant_watch(path: &Path, error: &(dyn StdError + 'static)) -> Self {
+        Self::CantWatch {
+            path: path.to_owned(),
+            reason: describe(error),
+            error: errno_of(error),
+        }
+    }
+}
+
+pub(crate) fn describe(error: &(dyn StdError + 'static)) -> String {
+    let messages: Vec<String> = with_causes(error).map(ToString::to_string).collect();
+    messages.join(": ")
+}
+
+fn errno_of(error: &(dyn StdError + 'static)) -> Option<Errno> {
+    with_causes(error).find_map(|error| {
+        let os_error = || {
+            let number = error.downcast_ref::<io::Error>()?.raw_os_error()?;
+            Some(os_errno(number))
+        };
+        error.downcast_ref::<Errno>().copied().or_else(os_error)
+    })
+}
+
+fn with_causes<'a>(
+    error: &'a (dyn StdError + 'static),
+) -> impl Iterator<Item = &'a (dyn StdError + 'static)> {
+    iter::successors(Some(error), |&error| error.source())
+}
+
+// <llm-prose>
+/// The `reason` in [`Error::WatchEnded`]. To continue, watch the directory again.
+// </llm-prose>
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum EndReason {
+    // <llm-prose>
+    /// Your program called [`LocalRoot::unwatch`](crate::LocalRoot::unwatch).
+    // </llm-prose>
+    #[error("this program ended it")]
+    Unwatched,
+    // <llm-prose>
+    /// Something panicked while watching the root: either watchy has a bug, or your
+    /// [`Ignore::Function`](crate::Ignore::Function) panicked.
+    // </llm-prose>
+    #[error("it crashed, which is a bug in watchy or in the function that ignores paths")]
+    Crashed,
+}
