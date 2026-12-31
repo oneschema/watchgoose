@@ -1,0 +1,62 @@
+[32;1m✓[0m [1m~/dev/omicron[0m [32;1mis up to date[0m
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  [2mEvents[0m    inotify · nothing lost
+  [2mQueries[0m   1,204 · usually 1 ms · slowest 38 ms
+  [2mTriggers[0m  [1mdemo[0m    [36msh -c 'echo "$(date +%T) $# files:" "$@" >>[0m
+                    [36m/tmp/triggers-demo.log\nit'\''s' '~/x' ''[0m
+                    runs for **/*.rs · last ran 12 seconds ago, for 1 file
+                    exit code 0
+            [1mformat[0m  [36mcargo fmt[0m
+                    runs for a, b, c and 2 more in crates/cli
+                    running for 3 seconds, for 2 files
+                    last ran 12 seconds ago, for 1 file · stopped, because files
+                    changed. The next run includes its files
+            [1mboth[0m    [36mmake[0m
+                    runs for *.c, *.h, but not *.h · hasn't run yet
+            [1mbut[0m     [36mmake[0m
+                    runs for all files but *.h · hasn't run yet
+
+
+[32;1m✓[0m [1m~/dev/omicron[0m [32;1mis up to date[0m
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  [2mEvents[0m    inotify · nothing lost
+  [2mQueries[0m   1,204 · usually 1 ms · slowest 38 ms
+  [2mTriggers[0m  [1mall[0m          [36mmake[0m
+                         runs for all files
+                         hasn't run since the daemon started
+            [1msize[0m         [36mmake[0m
+                         runs for files that match
+                 ["allof",["size","gt",5],["suffix",["c","h","xxxxxxxxxxxxxxx...
+                         hasn't run yet
+            [1mlong[0m         [36m'make long' 'make long' 'make long' 'make long' 'make[0m
+                         [36mlong' 'make long' 'make long' 'make long' 'make long'[0m
+                         [36m'make long' 'make long' 'make lo...[0m
+                         runs for all files · hasn't run yet
+            [1mhidden[0m       its command can't be shown because the trigger contains
+                         non-UTF-8 text
+                         hasn't run yet
+            [1ma\u{1b}[31m[0m  [36mmake[0m
+                         runs for all files · hasn't run yet
+            and 1 more
+
+
+[32;1m✓[0m [1m~/dev/omicron[0m [32;1mis up to date[0m
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  [2mEvents[0m    inotify · nothing lost
+  [2mQueries[0m   1,204 · usually 1 ms · slowest 38 ms
+  [2mTriggers[0m  [1mshallow[0m    [36mmake[0m
+                       runs for *.rs in the root directory only · hasn't run yet
+            [1mdirectory[0m  [36mmake[0m
+                       runs for *.rs in the directory crates/cli only
+                       hasn't run yet
+            [1mtwo[0m        [36mmake[0m
+                       runs for *.rs, *.c · hasn't run yet
+            [1mdeep[0m       [36mmake[0m
+                       runs for ** · hasn't run yet
+            [1mjj[0m         [36mmake[0m
+                       runs for files that match
+                 ["not",["anyof",["name",[".git",".jj"],"wholename"],["dirnam...
+                       hasn't run yet

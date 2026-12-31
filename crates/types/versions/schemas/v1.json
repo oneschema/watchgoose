@@ -235,6 +235,21 @@
       },
       "type": "object"
     },
+    "AssertedState": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/$defs/StatePhase"
+        }
+      },
+      "required": [
+        "name",
+        "phase"
+      ],
+      "type": "object"
+    },
     "CantWatch": {
       "properties": {
         "error": {
@@ -297,6 +312,37 @@
         }
       ]
     },
+    "CheckStatus": {
+      "properties": {
+        "last": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LastCheck"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "next_due_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pause_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pause_ms"
+      ],
+      "type": "object"
+    },
     "Clock": {
       "properties": {
         "tick": {
@@ -309,6 +355,27 @@
       "required": [
         "watch",
         "tick"
+      ],
+      "type": "object"
+    },
+    "ConfigFile": {
+      "properties": {
+        "exists": {
+          "type": "boolean"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PathBytes"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "exists"
       ],
       "type": "object"
     },
@@ -339,6 +406,137 @@
         }
       ]
     },
+    "DaemonConfig": {
+      "properties": {
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConfigFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "settings": {
+          "$ref": "#/$defs/DaemonSettings"
+        }
+      },
+      "required": [
+        "settings"
+      ],
+      "type": "object"
+    },
+    "DaemonSettings": {
+      "properties": {
+        "always_crawl": {
+          "$ref": "#/$defs/Setting"
+        },
+        "idle_timeout_ms": {
+          "$ref": "#/$defs/Setting2"
+        },
+        "ignore_dirs": {
+          "$ref": "#/$defs/Setting3"
+        },
+        "max_open_directories": {
+          "$ref": "#/$defs/Setting2"
+        },
+        "only_watch_directories_with": {
+          "$ref": "#/$defs/Setting4"
+        },
+        "settle_ms": {
+          "$ref": "#/$defs/Setting5"
+        },
+        "start_daemon_with": {
+          "$ref": "#/$defs/Setting6"
+        }
+      },
+      "required": [
+        "always_crawl",
+        "idle_timeout_ms",
+        "ignore_dirs",
+        "max_open_directories",
+        "only_watch_directories_with",
+        "settle_ms",
+        "start_daemon_with"
+      ],
+      "type": "object"
+    },
+    "DaemonStatus": {
+      "properties": {
+        "config": {
+          "$ref": "#/$defs/DaemonConfig"
+        },
+        "daemon_version": {
+          "type": "string"
+        },
+        "limits": {
+          "items": {
+            "$ref": "#/$defs/Limit"
+          },
+          "type": "array"
+        },
+        "log": {
+          "$ref": "#/$defs/LogTarget"
+        },
+        "memory": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProcessMemory"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "process_id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "program_modified": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "roots": {
+          "items": {
+            "$ref": "#/$defs/RootStatus"
+          },
+          "type": "array"
+        },
+        "socket": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PathBytes"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "uptime_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "daemon_version",
+        "process_id",
+        "uptime_ms",
+        "log",
+        "config",
+        "limits",
+        "roots"
+      ],
+      "type": "object"
+    },
     "Delta": {
       "properties": {
         "changed": {
@@ -366,6 +564,138 @@
         "leave_out"
       ],
       "type": "string"
+    },
+    "EventLosses": {
+      "properties": {
+        "count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last_ago_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last_reason": {
+          "$ref": "#/$defs/LossReason"
+        }
+      },
+      "required": [
+        "count",
+        "last_ago_ms",
+        "last_reason"
+      ],
+      "type": "object"
+    },
+    "EventProblem": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "reads_whole_tree": {
+              "$ref": "#/$defs/WholeTreeReads"
+            }
+          },
+          "required": [
+            "reads_whole_tree"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "journal_unusable": {
+              "$ref": "#/$defs/SystemError"
+            }
+          },
+          "required": [
+            "journal_unusable"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "EventSource": {
+      "anyOf": [
+        {
+          "enum": [
+            "inotify",
+            "fs_events",
+            "event_ports",
+            "read_directory_changes"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "EventStatus": {
+      "properties": {
+        "losses": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventLosses"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventProblem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "received": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "registered": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/EventSource"
+        }
+      },
+      "required": [
+        "source",
+        "registered",
+        "received"
+      ],
+      "type": "object"
+    },
+    "FailingTree": {
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/SystemError"
+        },
+        "failing_for_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "type": "object"
     },
     "FileKind": {
       "enum": [
@@ -491,6 +821,48 @@
         }
       ]
     },
+    "FinishedRun": {
+      "properties": {
+        "ended_ago_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "files": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outcome": {
+          "$ref": "#/$defs/RunOutcome"
+        },
+        "took_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ended_ago_ms",
+        "took_ms",
+        "files",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "FirstRead": {
+      "properties": {
+        "running_for_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "HelloAnswer": {
       "properties": {
         "daemon_version": {
@@ -608,6 +980,25 @@
     "InstanceId": {
       "type": "string"
     },
+    "LastCheck": {
+      "properties": {
+        "started_ago_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "took_us": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "started_ago_ms",
+        "took_us"
+      ],
+      "type": "object"
+    },
     "LastKnown": {
       "properties": {
         "stat": {
@@ -623,6 +1014,31 @@
       },
       "type": "object"
     },
+    "Limit": {
+      "properties": {
+        "allowed": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/LimitKind"
+        },
+        "used_by_watchy": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "used_by_watchy"
+      ],
+      "type": "object"
+    },
     "LimitKind": {
       "anyOf": [
         {
@@ -632,6 +1048,38 @@
             "port_events"
           ],
           "type": "string"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "LogTarget": {
+      "anyOf": [
+        {
+          "enum": [
+            "stderr"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "file": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PathBytes"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "file"
+          ],
+          "type": "object"
         },
         {
           "type": "string"
@@ -651,6 +1099,13 @@
         "paths"
       ],
       "type": "object"
+    },
+    "LookedAtBy": {
+      "enum": [
+        "queries_and_checks",
+        "only_checks"
+      ],
+      "type": "string"
     },
     "LossReason": {
       "anyOf": [
@@ -799,6 +1254,25 @@
     "PathBytes": {
       "type": "string"
     },
+    "ProcessMemory": {
+      "properties": {
+        "now": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "peak": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "now",
+        "peak"
+      ],
+      "type": "object"
+    },
     "Query": {
       "properties": {
         "filter": {
@@ -894,6 +1368,73 @@
         "has_unnamed_root_changes",
         "uncovered",
         "unreadable"
+      ],
+      "type": "object"
+    },
+    "QueryStatus": {
+      "properties": {
+        "count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "running": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "times": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QueryTimes"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "count",
+        "running"
+      ],
+      "type": "object"
+    },
+    "QueryTimes": {
+      "properties": {
+        "slowest_us": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "usual_us": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "usual_us",
+        "slowest_us"
+      ],
+      "type": "object"
+    },
+    "ReadTree": {
+      "properties": {
+        "lacks_changes": {
+          "type": "boolean"
+        },
+        "sync_running_for_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "lacks_changes"
       ],
       "type": "object"
     },
@@ -1241,6 +1782,52 @@
       },
       "type": "object"
     },
+    "RootConfig": {
+      "properties": {
+        "always_crawl": {
+          "$ref": "#/$defs/Setting"
+        },
+        "content_hash_max_items": {
+          "$ref": "#/$defs/Setting5"
+        },
+        "content_hash_warming": {
+          "$ref": "#/$defs/Setting"
+        },
+        "gc_age_ms": {
+          "$ref": "#/$defs/Setting5"
+        },
+        "gc_interval_ms": {
+          "$ref": "#/$defs/Setting2"
+        },
+        "idle_timeout_ms": {
+          "$ref": "#/$defs/Setting2"
+        },
+        "ignored": {
+          "items": {
+            "$ref": "#/$defs/IgnoreRule"
+          },
+          "type": "array"
+        },
+        "settle_ms": {
+          "$ref": "#/$defs/Setting5"
+        },
+        "suppress_recrawl_warnings": {
+          "$ref": "#/$defs/Setting"
+        }
+      },
+      "required": [
+        "always_crawl",
+        "content_hash_max_items",
+        "content_hash_warming",
+        "gc_age_ms",
+        "gc_interval_ms",
+        "idle_timeout_ms",
+        "ignored",
+        "settle_ms",
+        "suppress_recrawl_warnings"
+      ],
+      "type": "object"
+    },
     "RootRequest": {
       "properties": {
         "question": {
@@ -1301,6 +1888,122 @@
       ],
       "type": "object"
     },
+    "RootState": {
+      "oneOf": [
+        {
+          "enum": [
+            "restoring"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "not_watched",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "watched": {
+              "$ref": "#/$defs/WatchedRoot"
+            }
+          },
+          "required": [
+            "watched"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ended": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "ended"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RootStatus": {
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/PathBytes"
+        },
+        "state": {
+          "$ref": "#/$defs/RootState"
+        }
+      },
+      "required": [
+        "path",
+        "state"
+      ],
+      "type": "object"
+    },
+    "RunOutcome": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "exited": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "exited"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "signalled": {
+              "$ref": "#/$defs/Signal"
+            }
+          },
+          "required": [
+            "signalled"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "not_started": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "not_started"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "replaced",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "unknown": {
+              "$ref": "#/$defs/SystemError"
+            }
+          },
+          "required": [
+            "unknown"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
     "SchemaFingerprint": {
       "type": "string"
     },
@@ -1340,6 +2043,149 @@
       ],
       "type": "object"
     },
+    "Setting": {
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/SettingSource"
+        },
+        "value": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Setting2": {
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/SettingSource"
+        },
+        "value": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "type": "object"
+    },
+    "Setting3": {
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/SettingSource"
+        },
+        "value": {
+          "items": {
+            "$ref": "#/$defs/PathBytes"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Setting4": {
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/SettingSource"
+        },
+        "value": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "type": "object"
+    },
+    "Setting5": {
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/SettingSource"
+        },
+        "value": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Setting6": {
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/SettingSource"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PathBytes"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "type": "object"
+    },
+    "SettingSource": {
+      "anyOf": [
+        {
+          "enum": [
+            "default",
+            "user",
+            "project"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "Signal": {
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "number": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "number"
+      ],
+      "type": "object"
+    },
     "StartedWatch": {
       "properties": {
         "directory": {
@@ -1366,6 +2212,33 @@
         "directory",
         "mounts",
         "ignore_rules"
+      ],
+      "type": "object"
+    },
+    "StatePhase": {
+      "enum": [
+        "entering",
+        "asserted",
+        "leaving"
+      ],
+      "type": "string"
+    },
+    "Subscription": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "process_id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
       ],
       "type": "object"
     },
@@ -1467,6 +2340,160 @@
       ],
       "type": "object"
     },
+    "TreeSize": {
+      "properties": {
+        "deleted": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "directories": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "files": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "files",
+        "directories",
+        "deleted"
+      ],
+      "type": "object"
+    },
+    "TreeState": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "first_read": {
+              "$ref": "#/$defs/FirstRead"
+            }
+          },
+          "required": [
+            "first_read"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "read": {
+              "$ref": "#/$defs/ReadTree"
+            }
+          },
+          "required": [
+            "read"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "failing": {
+              "$ref": "#/$defs/FailingTree"
+            }
+          },
+          "required": [
+            "failing"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Trigger": {
+      "properties": {
+        "definition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TriggerDefinition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FinishedRun"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "running": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TriggerRun"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "was_restored": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "was_restored"
+      ],
+      "type": "object"
+    },
+    "TriggerDefinition": {
+      "properties": {
+        "command": {
+          "items": {
+            "$ref": "#/$defs/PathBytes"
+          },
+          "type": "array"
+        },
+        "expression": {},
+        "relative_root": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PathBytes"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "type": "object"
+    },
+    "TriggerRun": {
+      "properties": {
+        "files": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "started_ago_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "started_ago_ms",
+        "files"
+      ],
+      "type": "object"
+    },
     "UncoveredCount": {
       "properties": {
         "count": {
@@ -1479,6 +2506,45 @@
       "required": [
         "reason",
         "count"
+      ],
+      "type": "object"
+    },
+    "UncoveredExample": {
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/PathBytes"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "UncoveredGroup": {
+      "properties": {
+        "count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "examples": {
+          "items": {
+            "$ref": "#/$defs/UncoveredExample"
+          },
+          "type": "array"
+        },
+        "looked_at_by": {
+          "$ref": "#/$defs/LookedAtBy"
+        },
+        "reason": {
+          "$ref": "#/$defs/UncoveredReason"
+        }
+      },
+      "required": [
+        "reason",
+        "looked_at_by",
+        "count",
+        "examples"
       ],
       "type": "object"
     },
@@ -1541,6 +2607,26 @@
       "required": [
         "path",
         "error"
+      ],
+      "type": "object"
+    },
+    "UnreadablePaths": {
+      "properties": {
+        "count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "examples": {
+          "items": {
+            "$ref": "#/$defs/UnreadablePath"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "count",
+        "examples"
       ],
       "type": "object"
     },
@@ -1648,6 +2734,82 @@
       ],
       "type": "object"
     },
+    "WatchedRoot": {
+      "properties": {
+        "checks": {
+          "$ref": "#/$defs/CheckStatus"
+        },
+        "config": {
+          "$ref": "#/$defs/RootConfig"
+        },
+        "events": {
+          "$ref": "#/$defs/EventStatus"
+        },
+        "limits": {
+          "items": {
+            "$ref": "#/$defs/Limit"
+          },
+          "type": "array"
+        },
+        "queries": {
+          "$ref": "#/$defs/QueryStatus"
+        },
+        "size": {
+          "$ref": "#/$defs/TreeSize"
+        },
+        "states": {
+          "items": {
+            "$ref": "#/$defs/AssertedState"
+          },
+          "type": "array"
+        },
+        "subscriptions": {
+          "items": {
+            "$ref": "#/$defs/Subscription"
+          },
+          "type": "array"
+        },
+        "tree": {
+          "$ref": "#/$defs/TreeState"
+        },
+        "triggers": {
+          "items": {
+            "$ref": "#/$defs/Trigger"
+          },
+          "type": "array"
+        },
+        "uncovered": {
+          "items": {
+            "$ref": "#/$defs/UncoveredGroup"
+          },
+          "type": "array"
+        },
+        "unreadable": {
+          "$ref": "#/$defs/UnreadablePaths"
+        },
+        "watched_for_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tree",
+        "watched_for_ms",
+        "size",
+        "events",
+        "queries",
+        "checks",
+        "uncovered",
+        "unreadable",
+        "subscriptions",
+        "triggers",
+        "states",
+        "config",
+        "limits"
+      ],
+      "type": "object"
+    },
     "WatchedTree": {
       "properties": {
         "root": {
@@ -1663,14 +2825,37 @@
       ],
       "type": "object"
     },
+    "WholeTreeReads": {
+      "properties": {
+        "reason": {
+          "$ref": "#/$defs/LossReason"
+        },
+        "syncs_in_a_row": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "reason",
+        "syncs_in_a_row"
+      ],
+      "type": "object"
+    },
     "WillLookAgain": {
       "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "daemon-status": {
+      "$ref": "#/$defs/DaemonStatus"
+    },
     "request options": {
       "$ref": "#/$defs/RequestOptions"
+    },
+    "root-status": {
+      "$ref": "#/$defs/RootStatus"
     },
     "watchy-hello": {
       "$ref": "#/$defs/HelloAnswer"

@@ -73,7 +73,7 @@ fn golden_requests_are_accepted_but_no_field_more() {
     let requests = golden_requests(&mut daemon.connect());
     let commands: BTreeSet<_> =
         requests.iter().map(|request| request[0].as_str()).collect();
-    assert_eq!(commands.len(), 5, "each command has a request: {commands:?}");
+    assert_eq!(commands.len(), 7, "each command has a request: {commands:?}");
     let is_invalid = |answer: &Value| {
         let error = answer["error"].as_str().unwrap_or_default();
         error.contains("invalid request") || error.contains("invalid options")
@@ -139,6 +139,7 @@ fn whole_messages_of_version_1_never_change() {
     };
     let id = json!(id);
 
+    let root_status = json!(["root-status", "/", {"protocol_version": 1}]);
     let mut frames = vec![
         frame(
             "watchy-hello",
@@ -151,10 +152,17 @@ fn whole_messages_of_version_1_never_change() {
                 "root_directory",
             ],
         ),
+        frame("root-status", client.send(&root_status), &["version"]),
+        frame("root-status in BSER", client.send_bser(&root_status), &["version"]),
+        frame(
+            "root-status, refused",
+            client.send(&json!(["root-status", 7, {"protocol_version": 1}])),
+            &["version", "error"],
+        ),
         frame("unknown command", client.send(&json!(["watchy-future"])), &["version"]),
         frame(
             "unknown version",
-            client.send(&json!(["watchy-look-again", {"protocol_version": 1000}])),
+            client.send(&json!(["root-status", "/", {"protocol_version": 1000}])),
             &["version", "protocol_version", "error", "watchy_error"],
         ),
     ];
@@ -197,6 +205,10 @@ fn whole_messages_of_version_1_never_change() {
 fn unknown_fields_and_arguments_are_refused() {
     let daemon = Daemon::start();
     let mut client = daemon.connect();
+    let answer = client.send(&json!(["daemon-status", {"protocl_version": 1}]));
+    let expected = "unknown field `protocl_version`. If it's spelled correctly, it needs a \
+                    newer watchy";
+    assert!(error_in(&answer).ends_with(expected), "{answer}");
     let answer = client.send(&json!(["watchy-hello", {}]));
     assert!(error_in(&answer).ends_with("too many arguments for 'watchy-hello'"));
 
@@ -271,6 +283,11 @@ fn a_request_with_a_key_twice_is_refused() {
     for (request, key) in [
         (r#"["version", {"optional": ["a"], "optional": ["a"]}]"#.to_owned(), "optional"),
         (r#"["version", {"optional": [{"a": 1, "\u0061": 2}]}]"#.to_owned(), "a"),
+        (
+            r#"["daemon-status", {"protocol_version": 1, "protocol_version": 1}]"#
+                .to_owned(),
+            "protocol_version",
+        ),
         (
             format!(
                 r#"["watch", {root}, {{"unless_covered": true, "unless_covered": true}}]"#

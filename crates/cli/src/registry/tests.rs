@@ -373,8 +373,12 @@ fn a_root_that_has_ended_cant_be_found() {
         let root = block(test.registry.resolve(test.root.path(), IfNotWatched::Watch));
         let root = root.expect("the root can be watched");
         let (events, mut received) = EventSender::new();
-        let subscribed =
-            block(root.subscribe(SubscriptionName::new("sub"), Value::Null, events));
+        let subscribed = block(root.subscribe(
+            SubscriptionName::new("sub"),
+            None,
+            Value::Null,
+            events,
+        ));
         let _registration = subscribed.expect("the root is watched");
         thread::scope(|scope| {
             scope.spawn(|| block(test.registry.end_watch(&root, "the test ends it")));

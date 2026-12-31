@@ -136,6 +136,9 @@ fn watches_and_triggers_survive_a_restart() {
     assert_eq!(client.send(&json!(["watch-list"]))["roots"], json!([root]));
     let triggers = client.send(&json!(["trigger-list", root]));
     assert_eq!(triggers["triggers"], json!([trigger]));
+    let status = client.send(&json!(["root-status", root]));
+    let restored = &status["state"]["watched"]["triggers"][0];
+    assert_eq!(restored["was_restored"], json!(true), "{status}");
     runs.wait_for(|output| output == "since \na.c\nb.c\n");
     let answer = client.query(&root, &json!({"since": clock}));
     assert!(is_fresh(&answer), "{answer}");

@@ -124,7 +124,7 @@ fn request_options(
         // fields here and let the handler check for unknown ones.
         // </llm-prose>
         Protocol::Native => bser::from_value::<RequestOptions>,
-        Protocol::Watchman => bser::from_request,
+        Protocol::Status | Protocol::Watchman => bser::from_request,
     };
     let options = args.get(options).map(decode).transpose().map_err(|error| {
         CommandError::validation(format!("invalid options for '{name}': {error}"))

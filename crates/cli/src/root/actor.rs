@@ -50,6 +50,9 @@ use watchy::{
     mailbox::Inbox,
     view::{Failing, Tick, View},
 };
+use watchy_types::root_status::{
+    self as status, EventProblem, QueryStatus, Subscription,
+};
 
 pub(super) const RETRY_DELAY: Duration = Duration::from_secs(1);
 // <llm-prose>
@@ -117,6 +120,9 @@ pub(super) enum Message {
     DescribeQueries {
         reply: Reply<(Value, Value)>,
     },
+    Activity {
+        reply: Reply<RootActivity>,
+    },
     TellSubscribers {
         reply: Reply<()>,
     },
@@ -137,6 +143,14 @@ pub(super) struct RootStatus {
     pub(super) synced: Tick,
     pub(super) recrawls: u64,
     pub(super) ended: Option<WatchEnd>,
+}
+
+#[derive(Debug)]
+pub struct RootActivity {
+    pub queries: QueryStatus,
+    pub subscriptions: Vec<Subscription>,
+    pub states: Vec<status::AssertedState>,
+    pub event_problem: Option<EventProblem>,
 }
 
 #[derive(Debug)]
@@ -340,6 +354,16 @@ impl RootActor {
             Message::DescribeQueries { reply } => {
                 let not_recorded = self.root.started_queries.not_recorded();
                 let _ = reply.send(self.queries.describe(not_recorded));
+            }
+            Message::Activity { reply } => {
+                let subscriptions = self.subscribers.values().map(Subscriber::status);
+                let not_recorded = self.root.started_queries.not_recorded();
+                let _ = reply.send(RootActivity {
+                    queries: self.queries.status(not_recorded),
+                    subscriptions: subscriptions.collect(),
+                    states: self.states.to_status(),
+                    event_problem: self.barrier_failures.problem(),
+                });
             }
             Message::TellSubscribers { reply } => {
                 self.tell_subscribers();

@@ -27,7 +27,7 @@ impl Root {
             (status.recrawls, status.ended.is_some())
         };
         let uptime = i64::try_from(self.started.elapsed().as_secs()).unwrap_or(i64::MAX);
-        let stats = self.watched.stats().await.ok();
+        let stats = self.stats().await;
         let describe = |to_value: fn(&RootStats) -> Value| {
             stats.as_ref().map_or(Value::Null, to_value)
         };
@@ -58,7 +58,7 @@ impl Root {
     }
 
     pub async fn watcher_info(&self) -> Value {
-        let Ok(stats) = self.watched.stats().await else {
+        let Some(stats) = self.stats().await else {
             return no_watcher_info();
         };
         let watcher = Value::object([

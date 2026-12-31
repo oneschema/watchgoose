@@ -10,6 +10,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
+use watchy_types::{root_status, units::ProcessId};
 
 // <llm-prose>
 /// A client can replace a subscription under the same name while events from the old one
@@ -31,6 +32,7 @@ pub(super) struct Subscriber {
     id: SubscriberId,
     events: EventSender,
     has_unread_settle: Arc<AtomicBool>,
+    process: Option<ProcessId>,
     pub(super) info: Value,
 }
 
@@ -38,10 +40,18 @@ impl Subscriber {
     pub(super) fn new(
         name: SubscriptionName,
         id: SubscriberId,
+        process: Option<ProcessId>,
         info: Value,
         events: EventSender,
     ) -> Self {
-        Self { name, id, events, has_unread_settle: Arc::default(), info }
+        Self { name, id, events, has_unread_settle: Arc::default(), process, info }
+    }
+
+    pub(super) fn status(&self) -> root_status::Subscription {
+        root_status::Subscription {
+            name: self.name.to_string(),
+            process_id: self.process,
+        }
     }
 
     fn send(&self, event: RootEvent) {

@@ -60,8 +60,10 @@ mod search;
 mod server;
 mod session;
 mod states;
+mod status;
 #[cfg(test)]
 mod sync_gate;
+mod sysctl;
 mod system;
 mod terminal;
 mod trigger;

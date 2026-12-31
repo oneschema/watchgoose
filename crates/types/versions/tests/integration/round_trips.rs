@@ -6,12 +6,12 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::time::Duration;
 use watchy_types_versions::v1::{
-    config::IgnoreSource,
     error::{SystemError, SystemErrorKind},
     hello::HelloAnswer,
     paths::PathBytes,
     query::QueryResult,
-    units::{Nanos, Unsigned},
+    root_status::EventSource,
+    units::{Micros, Millis, Nanos, Unsigned},
     watch::SeenPath,
 };
 
@@ -39,14 +39,21 @@ fn json_keeps_every_path_that_is_utf8(tc: TestCase) {
 
 #[hegel::test]
 fn numbers_round_trip(tc: TestCase) {
-    let nanos = Nanos(tc.draw(gs::integers::<u64>().max_value(i64::MAX as u64)));
-    assert_eq!(through_bser(&nanos), nanos);
+    let millis = Millis(tc.draw(gs::integers::<u64>().max_value(i64::MAX as u64)));
+    assert_eq!(through_bser(&millis), millis);
     let error = SystemError {
         kind: SystemErrorKind::Other,
         code: tc.draw(gs::optional(gs::integers::<i32>())),
         message: tc.draw(gs::text().max_size(20)),
     };
     assert_eq!(through_bser(&error), error);
+}
+
+#[test]
+fn the_longest_times_fit_into_a_message() {
+    let longest = Duration::MAX;
+    assert_eq!(through_bser(&Millis::from(longest)), Millis(i64::MAX as u64));
+    assert_eq!(through_bser(&Micros::from(longest)), Micros(i64::MAX as u64));
 }
 
 #[test]
@@ -61,15 +68,15 @@ fn unknown_fields_are_ignored_and_unknown_variants_are_errors() {
 #[test]
 fn a_value_that_is_only_shown_can_be_a_new_name() {
     for (name, expected) in [
-        ("user_ignore_dirs", IgnoreSource::UserIgnoreDirs),
-        ("a_newer_one", IgnoreSource::Other("a_newer_one".to_owned())),
+        ("inotify", EventSource::Inotify),
+        ("a_newer_one", EventSource::Other("a_newer_one".to_owned())),
     ] {
-        let source: IgnoreSource =
+        let source: EventSource =
             serde_json::from_value(json!(name)).expect("each name is fine");
         assert_eq!(source, expected);
         assert_eq!(json!(source), json!(name));
     }
-    serde_json::from_value::<IgnoreSource>(json!({"fanotify": 1}))
+    serde_json::from_value::<EventSource>(json!({"fanotify": 1}))
         .expect_err("it has to be a name");
 }
 

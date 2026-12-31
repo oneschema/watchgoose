@@ -8,7 +8,7 @@ use std::{
     fs,
     path::Path,
 };
-use watchy_types_versions::ProtocolVersion;
+use watchy_types_versions::{ProtocolVersion, v1::hello::RequestOptions};
 
 #[derive(Default)]
 struct Golden {
@@ -94,6 +94,19 @@ fn messages_of_released_versions_never_change() {
 }
 
 fn add_v1(golden: &mut Golden) {
+    let options: Vec<(String, RequestOptions)> = samples::request_options()
+        .into_iter()
+        .map(|options| ("daemon-status".to_owned(), options))
+        .collect();
+    golden.add("daemon-status request", &options);
+    golden.add("daemon-status", &samples::daemon_statuses());
+    let with_path = |command: &str| {
+        let options = samples::request_options().pop().expect("there is a sample");
+        [(command.to_owned(), samples::path("/home/user/src"), options)]
+    };
+    golden.add("root-status request", &with_path("root-status"));
+    golden.add("root-status", &samples::root_statuses());
+
     golden.add("watchy-watch request", &native_samples::watch_requests());
     golden.add("watchy-watch", &native_samples::started_watches());
     golden.add("watchy-watch, at the end", &native_samples::watch_ends());
@@ -108,4 +121,26 @@ fn add_v1(golden: &mut Golden) {
     golden.add("refusal", &native_samples::refusals());
 
     golden.add_bser("watchy-watch request", &native_samples::watch_of_odd_path());
+    golden.add_bser("root-status", &samples::statuses_of_odd_paths());
+}
+
+// <llm-prose>
+/// The daemon puts fields like `error` alongside a status's own, so their names mustn't
+/// collide.
+// </llm-prose>
+#[test]
+fn a_status_has_none_of_the_fields_that_every_answer_can_have() {
+    let statuses = [json!(samples::daemon_statuses()), json!(samples::root_statuses())];
+    for status in statuses.iter().flat_map(|statuses| statuses.as_array()).flatten() {
+        for name in [
+            "error",
+            "fingerprint",
+            "protocol_version",
+            "version",
+            "warning",
+            "watchy_error",
+        ] {
+            assert_eq!(status.get(name), None, "{status}");
+        }
+    }
 }

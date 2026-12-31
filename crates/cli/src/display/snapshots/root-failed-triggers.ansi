@@ -1,0 +1,24 @@
+[33;1m▲[0m [1m~/dev/omicron[0m [33;1mis up to date, but the last run of a trigger failed[0m
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  [2mEvents[0m    inotify · nothing lost
+  [2mQueries[0m   1,204 · usually 1 ms · slowest 38 ms
+  [2mTriggers[0m  [1mexit[0m     [36mcargo fmt[0m
+                     runs for **/*.rs · last ran 12 seconds ago, for 1 file
+                     [33;1mfailed: exit code 101[0m
+            [1mwindows[0m  [36mcargo fmt[0m
+                     runs for **/*.rs · last ran 12 seconds ago, for 1 file
+                     [33;1mfailed: exit code 0xc0000005[0m
+            [1msignal[0m   [36mcargo fmt[0m
+                     runs for **/*.rs · last ran 12 seconds ago, for 1 file
+                     [33;1mfailed: ended by signal 9 (SIGKILL)[0m
+            [1mstart[0m    [36mcargo fmt[0m
+                     runs for **/*.rs · last ran 12 seconds ago, for 1 file
+                     [33;1mfailed: it couldn't start: can't run cargo in[0m
+                     [33;1m/home/user/dev/omicron: No such file or directory (os error[0m
+                     [33;1m2)[0m
+            [1munknown[0m  [36mcargo fmt[0m
+                     runs for **/*.rs · last ran 12 seconds ago, for 1 file
+                     [33;1mfailed: how it ended isn't known: Permission denied (os[0m
+                     [33;1merror 13)[0m
+            and 2 more

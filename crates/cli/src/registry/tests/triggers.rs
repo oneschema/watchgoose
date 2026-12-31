@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
-use crate::registry::testing::trigger_spec;
+use crate::{registry::testing::trigger_spec, trigger::Origin};
 use std::sync::Barrier;
 
 #[test]
@@ -97,6 +97,31 @@ fn a_new_trigger_takes_the_place_of_a_saved_one() {
     let disposition = block(registry.set_trigger(&root, spec));
     assert_eq!(disposition, Ok(Disposition::Created));
     assert!(saved.is_saved(), "{:?}", read_state(&saved.state_file));
+    block(registry.shut_down());
+}
+
+#[test]
+fn a_trigger_knows_whether_it_had_a_predecessor() {
+    let saved = SavedWatch::new();
+    let broken = Value::object([("name", Value::text("broken"))]);
+    let entry = state_entry(&saved.root, vec![trigger("t", "true"), broken]);
+    write_state(&saved.state_file, &state(vec![entry]));
+    let registry = load(&saved.state_file);
+    let root = block(registry.resolve(&saved.root, IfNotWatched::Fail));
+    let root = root.expect("the root is watched");
+    for (name, command, disposition, origin) in [
+        ("t", "true", Disposition::AlreadyDefined, Origin::StateFile),
+        ("t", "false", Disposition::Replaced, Origin::Replacement),
+        ("broken", "true", Disposition::Created, Origin::Replacement),
+        ("new", "true", Disposition::Created, Origin::New),
+    ] {
+        let spec = trigger_spec(&root, name, command);
+        assert_eq!(block(registry.set_trigger(&root, spec)), Ok(disposition));
+        let listed = block(registry.list()).expect("the registry is running");
+        let started =
+            listed[0].triggers.iter().find(|t| t.spec.name().to_string() == name);
+        assert_eq!(started.map(|t| t.origin), Some(origin), "{name} {command}");
+    }
     block(registry.shut_down());
 }
 

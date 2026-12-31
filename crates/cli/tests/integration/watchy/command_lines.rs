@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{answer, parse};
-use crate::harness::*;
+use crate::harness::{terminal::in_terminal, *};
 use serde_json::{Value, json};
 use std::{
     fs::{self},
@@ -9,6 +9,7 @@ use std::{
     path::Path,
     process::Command,
 };
+use watchy_types::daemon_status::DaemonStatus;
 
 fn installed() -> TempPath {
     let dir = temp_root();
@@ -36,6 +37,12 @@ fn a_symlink_called_watchman_is_watchman() {
     assert_eq!(answer["sockname"], json!(socket(dir.path())), "{answer}");
     let version = Outcome::of_success(command(dir.path()).arg("--version"));
     assert_eq!(watchman(&["--version"]), version);
+    let status = watchman(&["daemon-status"]);
+    parse::<DaemonStatus>(&status);
+    let (is_success, status) =
+        in_terminal(run_as(&bin.join("watchman"), &[], dir.path()).arg("daemon-status"));
+    assert!(is_success);
+    serde_json::from_str::<DaemonStatus>(&status).expect("it is JSON in a terminal too");
 }
 
 #[test]
@@ -80,9 +87,11 @@ fn a_mistake_says_what_to_type_instead() {
     let mistake = |args: &[&str]| Outcome::of_failure(watchy(dir.path()).args(args), 2);
     let of_watchman = mistake(&["watch-project", "/tmp"]);
     assert!(of_watchman.contains("  watchy watchman watch-project\n"), "{of_watchman}");
-    let typo = mistake(&["strat"]);
-    assert!(typo.contains("'start'"), "{typo}");
-    for args in [&["--no-spawn", "get-sockname"][..], &["-j"], &["start", "--pretty"]] {
+    let typo = mistake(&["root-statsu"]);
+    assert!(typo.contains("'root-status'"), "{typo}");
+    for args in
+        [&["--no-spawn", "get-sockname"][..], &["-j"], &["root-status", "--pretty"]]
+    {
         let option = mistake(args);
         assert!(option.contains("start with `watchy watchman`"), "{option}");
     }
@@ -90,7 +99,7 @@ fn a_mistake_says_what_to_type_instead() {
         let of_daemon = Outcome::of_failure(watchy(dir.path()).args(args), 1);
         assert!(of_daemon.contains("'abc' for '--log-level"), "{of_daemon}");
     }
-    let of_watch = mistake(&["start", "-f"]);
+    let of_watch = mistake(&["watch", "-f"]);
     assert!(of_watch.contains("'-f'"), "{of_watch}");
     let unknown = mistake(&["--no-such-option"]);
     assert!(!unknown.contains("Watchman"), "{unknown}");

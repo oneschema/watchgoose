@@ -1,0 +1,62 @@
+✓ ~/dev/omicron is up to date
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  Events    inotify · nothing lost
+  Queries   1,204 · usually 1 ms · slowest 38 ms
+  Triggers  demo    sh -c 'echo "$(date +%T) $# files:" "$@" >>
+                    /tmp/triggers-demo.log\nit'\''s' '~/x' ''
+                    runs for **/*.rs · last ran 12 seconds ago, for 1 file
+                    exit code 0
+            format  cargo fmt
+                    runs for a, b, c and 2 more in crates/cli
+                    running for 3 seconds, for 2 files
+                    last ran 12 seconds ago, for 1 file · stopped, because files
+                    changed. The next run includes its files
+            both    make
+                    runs for *.c, *.h, but not *.h · hasn't run yet
+            but     make
+                    runs for all files but *.h · hasn't run yet
+
+
+✓ ~/dev/omicron is up to date
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  Events    inotify · nothing lost
+  Queries   1,204 · usually 1 ms · slowest 38 ms
+  Triggers  all          make
+                         runs for all files
+                         hasn't run since the daemon started
+            size         make
+                         runs for files that match
+                 ["allof",["size","gt",5],["suffix",["c","h","xxxxxxxxxxxxxxx...
+                         hasn't run yet
+            long         'make long' 'make long' 'make long' 'make long' 'make
+                         long' 'make long' 'make long' 'make long' 'make long'
+                         'make long' 'make long' 'make lo...
+                         runs for all files · hasn't run yet
+            hidden       its command can't be shown because the trigger contains
+                         non-UTF-8 text
+                         hasn't run yet
+            a\u{1b}[31m  make
+                         runs for all files · hasn't run yet
+            and 1 more
+
+
+✓ ~/dev/omicron is up to date
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  Events    inotify · nothing lost
+  Queries   1,204 · usually 1 ms · slowest 38 ms
+  Triggers  shallow    make
+                       runs for *.rs in the root directory only · hasn't run yet
+            directory  make
+                       runs for *.rs in the directory crates/cli only
+                       hasn't run yet
+            two        make
+                       runs for *.rs, *.c · hasn't run yet
+            deep       make
+                       runs for ** · hasn't run yet
+            jj         make
+                       runs for files that match
+                 ["not",["anyof",["name",[".git",".jj"],"wholename"],["dirnam...
+                       hasn't run yet

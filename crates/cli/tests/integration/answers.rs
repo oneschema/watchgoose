@@ -2,6 +2,7 @@
 
 use crate::harness::{
     relay::{Relay, contains},
+    terminal::{terminal_tool, words},
     *,
 };
 use serde_json::{Value, json};
@@ -48,10 +49,16 @@ impl VersionFiles {
         requests.into_iter().next().expect("the command has a golden request")
     }
 
-    fn check(&self, command: &str, answer: Value) {
+    fn check(&self, command: &str, mut answer: Value) {
         let error = answer.get("error").filter(|error| !error.is_null());
         assert_eq!(error, None, "{command}: {answer}");
         assert_eq!(answer["protocol_version"], json!(self.version), "{command}");
+        if answer.get("answer").is_none() {
+            let status = answer.as_object_mut().expect("it is an object");
+            for name in ["version", "protocol_version", "fingerprint"] {
+                status.remove(name);
+            }
+        }
         let schema = &self.schema["properties"][command];
         assert!(schema.is_object(), "{command} is in the schema");
         let found = self.differences(schema, &answer, "");
@@ -134,6 +141,14 @@ fn each_answer_has_the_form_of_the_version_that_was_asked_for() {
     let instance = client.send(&json!(["watchy-hello"]))["instance_id"].clone();
     for version in ProtocolVersion::ALL {
         let files = VersionFiles::read(version);
+        let options = json!({"protocol_version": version});
+        for request in
+            [json!(["daemon-status", options]), json!(["root-status", &*root, options])]
+        {
+            let command = request[0].as_str().expect("it is a name");
+            files.check(command, client.send(&request));
+        }
+
         let ask = |client: &mut Client, command: &str, change: &dyn Fn(&mut Value)| {
             let mut request = files.request(command);
             request[1]["protocol_version"] = json!(version);
@@ -227,4 +242,52 @@ async fn the_library_passes_on_names_that_it_doesnt_know() {
     assert_eq!(rules.0[0].source, IgnoreSource::Other(name()));
     let file = RelPath::new(b"out/a").expect("path is valid");
     assert_eq!(rules.visibility(&file), Visibility::HiddenWithContents);
+}
+
+#[test]
+fn the_status_shows_names_that_it_doesnt_know() {
+    let (daemon, mut client, root) = start_watching_files(&["a"]);
+    let trigger = json!({"name": "t", "command": ["true"]});
+    set_trigger(&mut client, &root, &trigger, "created");
+    let relay = changed_relay(&daemon, "root-status", |status| {
+        let watched = &mut status["state"]["watched"];
+        watched["events"]["source"] = json!("source_7");
+        watched["events"]["problem"] = json!("problem_7");
+        watched["events"]["losses"] =
+            json!({"count": 1, "last_ago_ms": 1, "last_reason": "loss_7"});
+        watched["uncovered"] = json!([{
+            "reason": "reason_7", "looked_at_by": "only_checks", "count": 1, "examples": [],
+        }]);
+        watched["triggers"][0]["last_run"] =
+            json!({"ended_ago_ms": 1, "took_ms": 1, "files": 1, "outcome": "outcome_7"});
+        watched["config"]["ignored"][0]["source"] = json!("ignored_7");
+    });
+    let run = |args: &[&str]| {
+        let mut tool = terminal_tool(daemon.dir.path());
+        tool.arg("--socket").arg(&relay.socket).arg("root-status").arg(&*root).args(args);
+        let output = output(&mut tool);
+        String::from_utf8(output.stdout).expect("it is UTF-8")
+    };
+    let text = words(&run(&[])).join(" ");
+    for expected in [
+        "Events source_7",
+        "The daemon calls it problem_7.",
+        "1 path is uncovered for a reason that this version of watchy doesn't know: reason_7",
+        "failed: this version of watchy doesn't know how it ended: outcome_7",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+    let json: Value = serde_json::from_str(&run(&["--json"])).expect("it is JSON");
+    let watched = &json["state"]["watched"];
+    let names = [
+        &watched["events"]["source"],
+        &watched["events"]["problem"],
+        &watched["events"]["losses"]["last_reason"],
+        &watched["uncovered"][0]["reason"],
+        &watched["triggers"][0]["last_run"]["outcome"],
+        &watched["config"]["ignored"][0]["source"],
+    ];
+    let expected =
+        ["source_7", "problem_7", "loss_7", "reason_7", "outcome_7", "ignored_7"];
+    assert_eq!(names, expected.map(|name| json!(name)).each_ref());
 }

@@ -10,11 +10,13 @@ use crate::{
     value::{Object, Value},
 };
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
+    iter,
     path::{Path, PathBuf},
     sync::Arc,
 };
 use tracing::warn;
+use watchy::RelPath;
 
 // <llm-prose>
 /// `serde_bser` allows 128 nesting levels and `serde_json` (used by `watchy` for JSON)
@@ -215,6 +217,19 @@ impl TriggerSpec {
 
     pub fn definition(&self) -> &TriggerDefinition {
         &self.definition
+    }
+
+    pub fn words(&self) -> impl Iterator<Item = &OsStr> {
+        iter::once(&self.program).chain(&self.args).map(OsString::as_os_str)
+    }
+
+    pub fn relative_root(&self) -> &RelPath {
+        self.query.relative_root()
+    }
+
+    pub fn expression(&self) -> Option<&Value> {
+        let expression = self.definition.0.get("expression");
+        expression.filter(|expression| **expression != Value::Null)
     }
 }
 

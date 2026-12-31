@@ -1,0 +1,7 @@
+[33;1m▲[0m [1m~/dev/illumos-gate[0m   81,002 files  [33;1mparts of it can't be watched[0m
+[32;1m✓[0m [1m~/dev/omicron[0m       149,798 files  up to date
+
+
+No directory is watched.
+[36;1m→[0m To watch one, run:
+    [36mwatchy watch PATH[0m

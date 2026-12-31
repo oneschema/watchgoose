@@ -7,6 +7,7 @@ use crate::{
 };
 use std::collections::BTreeSet;
 use watchy::view::Tick;
+use watchy_types::root_status::{self, StatePhase};
 
 // <llm-prose>
 /// The states of one root, whether entering, asserted, or leaving.
@@ -90,6 +91,18 @@ impl States {
     pub fn announced(&self) -> BTreeSet<StateName> {
         let announced = self.assertions.iter().filter(|a| a.phase.was_announced());
         announced.map(|assertion| assertion.name.clone()).collect()
+    }
+
+    pub fn to_status(&self) -> Vec<root_status::AssertedState> {
+        let to_status = |assertion: &Assertion| root_status::AssertedState {
+            name: assertion.name.to_string(),
+            phase: match assertion.phase {
+                Phase::PendingEnter => StatePhase::Entering,
+                Phase::Asserted { .. } => StatePhase::Asserted,
+                Phase::PendingLeave => StatePhase::Leaving,
+            },
+        };
+        self.assertions.iter().map(to_status).collect()
     }
 
     pub fn to_values(&self) -> Vec<Value> {

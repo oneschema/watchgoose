@@ -18,7 +18,7 @@ pub(super) const PATIENCE: Duration = Duration::from_secs(30);
 pub(in crate::root) fn subscribe(root: &Arc<Root>) -> (Registration, EventReceiver) {
     let (events, received) = EventSender::new();
     let subscribed =
-        block(root.subscribe(SubscriptionName::new("sub"), Value::Null, events));
+        block(root.subscribe(SubscriptionName::new("sub"), None, Value::Null, events));
     let (registration, _) = subscribed.expect("the root is watched");
     (registration, received)
 }

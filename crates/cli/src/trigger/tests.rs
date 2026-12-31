@@ -91,6 +91,7 @@ impl TestTrigger {
                 PathBuf::from("/unused"),
                 CancellationToken::new(),
                 None,
+                watch::Sender::default(),
             )
         });
         Self { actor, output, test, _dir: dir }
@@ -672,6 +673,15 @@ fn a_command_whose_input_doesnt_fit_on_the_disk_is_tried_again() {
             assert_eq!(trigger.running_command(), None);
             assert!(!trigger.output.exists(), "no command has run");
         }
+        let last = trigger.actor.activity.borrow().last.clone().expect("it was tried");
+        assert_eq!(
+            last.outcome,
+            RunOutcome::NotStarted(Some(
+                "its input can't be written to a temporary file: No space left on device (os \
+                 error 28)"
+                    .to_owned()
+            ))
+        );
         trigger.write("b.c");
         drop(file);
         fs::remove_file(filler).expect("file removed");
@@ -691,4 +701,12 @@ fn a_missing_program_isnt_tried_again() {
     block(trigger.actor.evaluate());
     assert_eq!(trigger.running_command(), None);
     assert_eq!(trigger.actor.ready_at, None);
+    let last = trigger.actor.activity.borrow().last.clone().expect("it was tried");
+    assert_eq!(
+        last.outcome,
+        RunOutcome::NotStarted(Some(format!(
+            "can't run /missing in {}: No such file or directory (os error 2)",
+            trigger.test.root.path().display()
+        )))
+    );
 }

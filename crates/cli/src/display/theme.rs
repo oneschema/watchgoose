@@ -9,6 +9,9 @@ use owo_colors::Style;
 pub enum Level {
     Fine,
     Note,
+    Working,
+    Warning,
+    Problem,
 }
 
 // <llm-prose>
@@ -19,10 +22,16 @@ pub enum Level {
 pub struct Styles {
     pub fine: Style,
     pub note: Style,
+    pub working: Style,
     pub warning: Style,
     pub problem: Style,
+    pub path: Style,
     pub heading: Style,
+    pub count: Style,
+    pub label: Style,
+    pub secondary: Style,
     pub command: Style,
+    pub action: Style,
 }
 
 impl Styles {
@@ -30,10 +39,16 @@ impl Styles {
         Self {
             fine: Style::new().green().bold(),
             note: Style::new().blue().bold(),
+            working: Style::new().cyan().bold(),
             warning: Style::new().yellow().bold(),
             problem: Style::new().red().bold(),
+            path: Style::new().bold(),
             heading: Style::new().bold(),
+            count: Style::new().bold(),
+            label: Style::new().dimmed(),
+            secondary: Style::new().dimmed(),
             command: Style::new().cyan(),
+            action: Style::new().cyan().bold(),
         }
     }
 
@@ -41,6 +56,9 @@ impl Styles {
         match level {
             Level::Fine => self.fine,
             Level::Note => self.note,
+            Level::Working => self.working,
+            Level::Warning => self.warning,
+            Level::Problem => self.problem,
         }
     }
 }
@@ -49,18 +67,41 @@ impl Styles {
 pub struct Symbols {
     fine: &'static str,
     note: &'static str,
+    working: &'static str,
+    warning: &'static str,
+    problem: &'static str,
+    pub(super) action: &'static str,
     pub(super) separator: &'static str,
 }
 
 impl Symbols {
-    pub const ASCII: Self = Self { fine: "+", note: "-", separator: ", " };
+    pub const ASCII: Self = Self {
+        fine: "+",
+        note: "-",
+        working: "o",
+        warning: "!",
+        problem: "x",
+        action: "->",
+        separator: ", ",
+    };
 
-    pub const UNICODE: Self = Self { fine: "✓", note: "•", separator: " · " };
+    pub const UNICODE: Self = Self {
+        fine: "✓",
+        note: "•",
+        working: "○",
+        warning: "▲",
+        problem: "✗",
+        action: "→",
+        separator: " · ",
+    };
 
     pub(super) fn level(&self, level: Level) -> &'static str {
         match level {
             Level::Fine => self.fine,
             Level::Note => self.note,
+            Level::Working => self.working,
+            Level::Warning => self.warning,
+            Level::Problem => self.problem,
         }
     }
 }

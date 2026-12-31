@@ -4,7 +4,9 @@ mod command_lines;
 mod daemon;
 mod output;
 mod stop;
+mod strange_daemons;
 mod style;
+mod watches;
 
 use crate::harness::*;
 use serde::de::DeserializeOwned;
@@ -29,6 +31,10 @@ pub fn error(dir: &Path, args: &[&str]) -> String {
     let answer: Value =
         parse(&Outcome::of_failure(watchy(dir).arg("--json").args(args), 1));
     answer["error"].as_str().expect("there is an error").to_owned()
+}
+
+pub fn utf8(path: &Path) -> &str {
+    path.to_str().expect("it is UTF-8")
 }
 
 pub fn own_build() -> String {

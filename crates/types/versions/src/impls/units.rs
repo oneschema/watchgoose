@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use crate::latest::units::{Nanos, ProcessId, Unsigned};
+use crate::latest::units::{Micros, Millis, Nanos, ProcessId, Unsigned};
 use std::{fmt, process, time::Duration};
 
 // <llm-prose>
@@ -25,6 +25,8 @@ macro_rules! durations {
 }
 
 durations! {
+    Millis: as_millis, from_millis;
+    Micros: as_micros, from_micros;
     Nanos: as_nanos, from_nanos;
 }
 

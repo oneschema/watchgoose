@@ -1,0 +1,26 @@
+✓ ~/dev/omicron is up to date
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  Events   inotify · nothing lost
+  Queries  1,204 · usually 1 ms · slowest 38 ms
+
+
+✓ ~/dev/nextest is up to date
+  3,204 files in 411 directories · watched for 3 hours
+
+  Events         inotify · nothing lost
+  Queries        1,204 · usually 1 ms · slowest 38 ms
+  Checks         last 4 seconds ago · took 12 ms · next one in 6 seconds
+  Subscriptions  jj (process 4123) · language server
+  Triggers       build  make -C /home/user/dev/nextest
+                        runs for **/*.rs · hasn't run yet
+  States         hg.update
+  Ignored        target
+
+  • 312 paths have or had several hard links
+    Watchy looks at them itself before each answer, so answers can take longer.
+    Subscriptions and triggers hear about such changes after the next check. The
+    pause between checks is 10 seconds.
+      ~/dev/nextest/fixtures/a
+      ~/dev/nextest/fixtures/b
+      and 310 more

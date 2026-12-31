@@ -1,0 +1,5 @@
+• watchy isn't running
+  Nothing answers at /run/user/1000/watchy/sock.
+  → `watchy watch` starts the daemon when it needs it.
+  → Saved triggers need a running daemon. To resume them now, run
+    `watchy start`.

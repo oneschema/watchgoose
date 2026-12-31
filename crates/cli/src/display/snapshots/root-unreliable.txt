@@ -1,0 +1,73 @@
+▲ ~/dev/illumos-gate is missing changes, because the system lost events
+  81,002 files in 6,204 directories · watched for 1 day 2 hours
+
+  ▲ The system lost events 3 times, most recently 2 minutes ago
+    Too many events were waiting, and the system dropped some. Watchy has to
+    read the whole tree again.
+    → To give the system more room for events, raise the sysctl
+      `fs.inotify.max_queued_events`. In a container, this is only possible on
+      the host. The new value applies to watches that begin after that.
+
+  ▲ 1,505 paths may change without a report from the system
+    Watchy looks at them before each answer. Answers can take longer, and lack
+    what watchy can't read. Subscriptions and triggers hear about such changes
+    after the next check. The pause between checks is 10 seconds.
+    ▲ 1,204  can't be watched, because the system's limit is reached
+               ~/dev/illumos-gate/usr/src/uts
+               and 1,203 more
+             → The limit is 8,192. To see what you can do about it, run:
+                 watchy doctor
+    ▲     1  can't be read: Permission denied (os error 13)
+               ~/dev/illumos-gate/private
+             → Change the permissions, or list directories in `ignore_dirs` of
+               the root's `.watchmanconfig`. Only list those whose files no
+               client needs, because changes in them are never reported.
+    •   300  have or had several hard links
+               ~/dev/illumos-gate/proto/bin/sh
+               and 299 more
+
+  Events         inotify · lost 3 times, most recently 2 minutes ago
+  Queries        87 · 1 running · usually 45 ms · slowest 2.3 seconds
+  Checks         last 4 seconds ago · took 12 ms · next one in 6 seconds
+  Subscriptions  jj (process 4123) · language server
+  Triggers       build  make -C /home/user/dev/nextest
+                        runs for **/*.rs · hasn't run yet
+  States         hg.update
+  Ignored        target
+
+  • 12 paths may have been changing when watchy began to watch them
+    Watchy only looks at them in a check, so answers can miss a change until
+    then. The pause between checks is 10 seconds.
+      ~/dev/illumos-gate/new
+      and 11 more
+
+
+▲ D:\src can miss changes, because the drive's change journal can't be used
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  ▲ The change journal of the drive can't be used
+    The error is: Permission denied (os error 13). Without it, watchy can find a
+    deletion late, and can miss a change that has no event.
+
+  Events   ReadDirectoryChangesW · nothing lost
+  Queries  1,204 · usually 1 ms · slowest 38 ms
+
+
+▲ ~/dev/newer has a problem with events that this version of watchy doesn't
+  know: queue_shared
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  ▲ Events have an unknown problem
+    The daemon calls it queue_shared. It's newer than this program, so update
+    this program to see what it means.
+
+  Events   fanotify · nothing lost
+  Queries  1,204 · usually 1 ms · slowest 38 ms
+  Checks   last 4 seconds ago · took 12 ms · next one in 6 seconds
+
+  • 2 paths are uncovered for a reason that this version of watchy doesn't know:
+    snapshot
+    Watchy only looks at them in a check, so answers can miss a change until
+    then. The pause between checks is 10 seconds.
+      ~/dev/newer/a
+      ~/dev/newer/b

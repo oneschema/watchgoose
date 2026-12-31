@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use watchy::{Clock as LibraryClock, CrawlReason, LossReason, view::View};
+use watchy::{Clock as LibraryClock, CrawlReason, LossReason, view::View, wire::Wire};
+use watchy_types::root_status::{EventProblem, WholeTreeReads};
 
 #[derive(Debug, Default)]
 pub(super) struct Losses {
@@ -72,6 +73,16 @@ impl BarrierFailures {
                 | _,
             ) => None,
         }
+    }
+
+    pub(super) fn problem(&self) -> Option<EventProblem> {
+        if self.in_a_row < BARRIER_FAILURES_TO_REPORT {
+            return None;
+        }
+        Some(EventProblem::ReadsWholeTree(WholeTreeReads {
+            reason: self.latest.clone()?.to_message(),
+            syncs_in_a_row: self.in_a_row,
+        }))
     }
 }
 

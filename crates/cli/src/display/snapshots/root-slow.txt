@@ -1,0 +1,27 @@
+▲ /net/files/photos is up to date, but answers are slow
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  ▲ 48,211 paths are on a file system that doesn't report every change
+    Watchy looks at them itself before each answer, so answers can take longer.
+    → To make answers faster, list directories in `ignore_dirs` of the root's
+      `.watchmanconfig`. Only list those whose files no client needs, because
+      changes in them are never reported.
+
+  Events   inotify · nothing lost
+  Queries  1,204 · usually 1.9 seconds · slowest 12 seconds
+  Checks   last 4 seconds ago · took 12 ms · next one in 6 seconds
+
+
+▲ ~/dev/busy is slow, because events don't work
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  ▲ Events don't work
+    Too many events were waiting, and the system dropped some. So watchy has
+    read the whole tree in the last 14 syncs, and every query is slow.
+    → To give the system more room for events, raise the sysctl
+      `fs.inotify.max_queued_events`. In a container, this is only possible on
+      the host. The new value applies to watches that begin after that.
+
+  Events    inotify · nothing lost
+  Queries   1,204 · usually 1 ms · slowest 38 ms
+  Settings  each query reads the whole tree

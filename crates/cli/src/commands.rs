@@ -17,7 +17,7 @@ use crate::{
     query::Freshness,
     root::SyncError,
     session::{Mode, Reply, Session},
-    system,
+    status, system,
     value::Value,
 };
 use std::{
@@ -68,6 +68,10 @@ impl Command {
         Self { availability: Availability::DaemonOrCommandLine, ..self }
     }
 
+    const fn status(name: &'static str, path: PathArgument, run: Handler) -> Self {
+        Self { protocol: Protocol::Status, ..Self::owner(name, path, run) }
+    }
+
     pub async fn answer(
         &self,
         session: &mut Session,
@@ -75,7 +79,9 @@ impl Command {
     ) -> Result<Reply, CommandError> {
         match self.protocol {
             Protocol::Watchman => (self.run)(session, args).await,
-            Protocol::Native => Ok(protocol::answer(self, session, args).await),
+            Protocol::Status | Protocol::Native => {
+                Ok(protocol::answer(self, session, args).await)
+            }
         }
     }
 
@@ -89,7 +95,7 @@ impl Command {
 
     pub fn is_versioned(&self) -> bool {
         match self.protocol {
-            Protocol::Native => true,
+            Protocol::Status | Protocol::Native => true,
             Protocol::Watchman => false,
         }
     }
@@ -97,7 +103,9 @@ impl Command {
     pub fn has_path(&self) -> bool {
         match self.path_argument {
             PathArgument::None => false,
-            PathArgument::Required | PathArgument::RequiredAsGiven => true,
+            PathArgument::Required
+            | PathArgument::RequiredAsGiven
+            | PathArgument::AsGivenOrCurrent => true,
         }
     }
 
@@ -157,6 +165,7 @@ enum Availability {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Protocol {
     Watchman,
+    Status,
     Native,
 }
 
@@ -171,6 +180,11 @@ enum PathArgument {
     /// resolves it.
     // </llm-prose>
     RequiredAsGiven,
+    // <llm-prose>
+    /// Uses the client's current directory when no path is given, and otherwise behaves
+    /// like `RequiredAsGiven`.
+    // </llm-prose>
+    AsGivenOrCurrent,
 }
 
 macro_rules! run {
@@ -199,6 +213,12 @@ const COMMANDS: &[&[Command]] = &[
 ];
 
 const WATCHY_COMMANDS: &[Command] = &[
+    Command::status("daemon-status", PathArgument::None, run!(status::daemon_status)),
+    Command::status(
+        "root-status",
+        PathArgument::AsGivenOrCurrent,
+        run!(status::root_status),
+    ),
     Command::anyone("watchy-hello", PathArgument::None, run!(protocol::hello)),
     Command::native("watchy-look-again", run_native!(native::look_again)),
     Command::native("watchy-query", run_native!(native::query)),
@@ -227,13 +247,18 @@ fn sync_failed(error: SyncError) -> CommandError {
 /// Replaces the command's path argument with an absolute path, resolving symlinks unless
 /// the command takes it as given. Panics if `args` is empty.
 // </llm-prose>
-pub fn resolve_path_argument(args: &mut [Value]) -> Result<(), CommandError> {
+pub fn resolve_path_argument(args: &mut Vec<Value>) -> Result<(), CommandError> {
     let Some(command) = args[0].as_str().and_then(Command::find) else { return Ok(()) };
     let resolve: fn(&Path) -> io::Result<PathBuf> = match command.path_argument {
         PathArgument::None => return Ok(()),
         PathArgument::Required => system::canonicalize,
-        PathArgument::RequiredAsGiven => watchy_sys::absolute,
+        PathArgument::RequiredAsGiven | PathArgument::AsGivenOrCurrent => {
+            watchy_sys::absolute
+        }
     };
+    if command.path_argument == PathArgument::AsGivenOrCurrent && args.len() == 1 {
+        args.push(Value::text("."));
+    }
     let Some(path) = args.get(1) else {
         return Err(CommandError::validation("wrong number of arguments"));
     };
@@ -274,7 +299,9 @@ mod tests {
             let mut args = [command, "/no such directory"].map(Value::text).to_vec();
             resolve_path_argument(&mut args).map(|()| args[1].clone())
         };
-        for command in ["debug-root-status", "debug-watcher-info", "watch-del"] {
+        for command in
+            ["debug-root-status", "debug-watcher-info", "root-status", "watch-del"]
+        {
             let path = Value::path(Path::new("/no such directory"));
             assert_eq!(resolve(command), Ok(path), "{command}");
         }

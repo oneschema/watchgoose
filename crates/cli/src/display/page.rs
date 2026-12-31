@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
-    command_line::Shell,
+    command_line::{Arg, CommandLine, Shell},
+    human,
     printable::Printable,
     theme::{Level, Styles, Symbols},
     time::Clock,
@@ -47,6 +48,14 @@ impl<'a> Page<'a> {
 
     pub fn path(&self, path: &PathBytes) -> Printable {
         Printable::path(path, self.options.shell.home)
+    }
+
+    pub fn clock(&self) -> &'a Clock {
+        &self.options.clock
+    }
+
+    pub fn blank(&mut self) -> fmt::Result {
+        self.out.write_char('\n')
     }
 
     // <llm-prose>
@@ -103,9 +112,67 @@ impl<'a> Page<'a> {
         self.write(line)
     }
 
+    pub fn plain(&mut self, indent: usize, text: &str) -> fmt::Result {
+        self.line(Lead::indent(indent), &Text::new().plain(text))
+    }
+
+    // <llm-prose>
+    /// Leaves commands unwrapped, because copying a wrapped command wouldn't work.
+    // </llm-prose>
+    pub fn commands(&mut self, indent: usize, commands: &[CommandLine]) -> fmt::Result {
+        for command in commands {
+            let command = Printable::new(&command.to_string());
+            let line = Lead::indent(indent).then(self.styles().command, command.as_str());
+            self.write(line.0)?;
+        }
+        Ok(())
+    }
+
+    pub fn action(&mut self, indent: usize, action: &str) -> fmt::Result {
+        let lead =
+            Lead::indent(indent).then(self.styles().action, self.options.symbols.action);
+        self.line(lead.space(1), &Text::new().prose(self.styles(), action))
+    }
+
+    pub fn action_with_commands(
+        &mut self,
+        indent: usize,
+        action: &str,
+        commands: &[CommandLine],
+    ) -> fmt::Result {
+        self.action(indent, action)?;
+        self.commands(indent + 4, commands)
+    }
+
+    pub fn watchy(&self, args: &[Arg<'_>]) -> CommandLine {
+        self.options.shell.watchy(args)
+    }
+
     pub fn marked(&self, indent: usize, level: Level) -> Lead {
         let symbol = self.options.symbols.level(level);
         Lead::indent(indent).then(self.styles().level(level), symbol).space(1)
+    }
+
+    pub fn table(&mut self, indent: usize, rows: &[(&str, Text)]) -> fmt::Result {
+        self.table_with_labels(indent, Self::label_width(rows), rows)
+    }
+
+    pub fn label_width(rows: &[(&str, Text)]) -> usize {
+        rows.iter().map(|(label, _)| label.width()).max().unwrap_or(0)
+    }
+
+    pub fn table_with_labels(
+        &mut self,
+        indent: usize,
+        widest: usize,
+        rows: &[(&str, Text)],
+    ) -> fmt::Result {
+        for (label, text) in rows {
+            let padding = widest - label.width() + 2;
+            let lead = Lead::indent(indent).then(self.styles().label, label);
+            self.line(lead.space(padding), text)?;
+        }
+        Ok(())
     }
 
     fn write(&mut self, line: Line) -> fmt::Result {
@@ -139,6 +206,10 @@ impl Lead {
         self.0.space(columns);
         self
     }
+
+    pub fn right_aligned(self, style: Style, text: &str, columns: usize) -> Self {
+        self.space(columns.saturating_sub(text.width())).then(style, text)
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -163,6 +234,30 @@ impl Text {
         self
     }
 
+    pub fn prose(self, styles: &Styles, text: &str) -> Self {
+        self.prose_in(Style::new(), styles, text)
+    }
+
+    fn prose_in(mut self, base: Style, styles: &Styles, text: &str) -> Self {
+        let mut rest = text;
+        while let Some((before, (code, after))) = rest
+            .split_once('`')
+            .and_then(|(before, after)| Some((before, after.split_once('`')?)))
+        {
+            self = self.words(base, before);
+            let shown = if styles.command == Style::new() {
+                format!("`{code}`")
+            } else {
+                code.to_owned()
+            };
+            self = self.word(styles.command, Printable::new(&shown));
+            let end = after.find(char::is_whitespace).unwrap_or(after.len());
+            self = self.attached(base, &after[..end]);
+            rest = &after[end..];
+        }
+        self.words(base, rest)
+    }
+
     // <llm-prose>
     /// Appends `text` without wrapping inside it, even if it has spaces.
     // </llm-prose>
@@ -170,6 +265,26 @@ impl Text {
         let join = if self.after_separator { Join::Separator } else { Join::Space };
         self.words.push(Word { join, parts: vec![Part { style, text }] });
         self.after_separator = false;
+        self
+    }
+
+    pub fn attached(mut self, style: Style, text: &str) -> Self {
+        let word = self.words.last_mut().expect("there is a word before attached text");
+        if !text.is_empty() {
+            word.parts.push(Part { style, text: Printable::new(text) });
+        }
+        self
+    }
+
+    pub fn number(self, styles: &Styles, n: u64) -> Self {
+        self.words(styles.count, &human::number(n))
+    }
+
+    // <llm-prose>
+    /// Inserts a separator before the next word, except at the start of a line.
+    // </llm-prose>
+    pub fn separator(mut self) -> Self {
+        self.after_separator = !self.words.is_empty();
         self
     }
 

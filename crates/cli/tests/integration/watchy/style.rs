@@ -83,11 +83,21 @@ fn a_terminal_changes_only_the_style() {
     client.query(&root, &json!({}));
     let recorder = Recorder::start(&daemon);
     let stopped = ToolDir::new();
-    let commands: [&[&str]; 7] = [
+    let commands: [&[&str]; 17] = [
+        &[],
+        &["watch"],
+        &["watch", "src"],
+        &["watch", "missing"],
+        &["unwatch", "src"],
+        &["unwatch"],
+        &["list"],
         &["start"],
         &["socket"],
+        &["daemon-status"],
+        &["root-status"],
+        &["root-status", "/"],
         &["--help"],
-        &["help", "start"],
+        &["help", "root-status"],
         &["--version"],
         &["version"],
         &["statsu"],

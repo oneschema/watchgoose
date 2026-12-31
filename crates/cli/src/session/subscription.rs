@@ -57,8 +57,9 @@ impl Session {
             ("pid", Value::Int(self.peer.pid.map_or(0, |pid| pid.0.into()))),
             ("query", spec),
         ]);
-        let (registration, asserted) =
-            root.subscribe(name.clone(), info, self.events.clone()).await?;
+        let (registration, asserted) = root
+            .subscribe(name.clone(), self.peer.pid, info, self.events.clone())
+            .await?;
         let query = Arc::new(query);
         let output = root.query(&query, &self.caller).await?;
         if let Some(reason) = root.end_reason() {

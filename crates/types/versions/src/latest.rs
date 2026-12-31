@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 
 pub mod config {
+    pub use crate::v1::config::ConfigFile;
+    pub use crate::v1::config::DaemonConfig;
+    pub use crate::v1::config::DaemonSettings;
     pub use crate::v1::config::IgnoreRule;
     pub use crate::v1::config::IgnoreSource;
     pub use crate::v1::config::IgnoredPart;
+    pub use crate::v1::config::RootConfig;
+    pub use crate::v1::config::Setting;
+    pub use crate::v1::config::SettingSource;
 }
 
 pub mod daemon_status {
+    pub use crate::v1::daemon_status::DaemonStatus;
+    pub use crate::v1::daemon_status::LogTarget;
     pub use crate::v1::daemon_status::ProcessMemory;
 }
 
@@ -26,6 +34,7 @@ pub mod hello {
 }
 
 pub mod limits {
+    pub use crate::v1::limits::Limit;
     pub use crate::v1::limits::LimitKind;
 }
 
@@ -70,8 +79,35 @@ pub mod request {
 }
 
 pub mod root_status {
+    pub use crate::v1::root_status::AssertedState;
+    pub use crate::v1::root_status::CheckStatus;
+    pub use crate::v1::root_status::EventLosses;
+    pub use crate::v1::root_status::EventProblem;
+    pub use crate::v1::root_status::EventSource;
+    pub use crate::v1::root_status::EventStatus;
+    pub use crate::v1::root_status::FailingTree;
+    pub use crate::v1::root_status::FinishedRun;
+    pub use crate::v1::root_status::FirstRead;
+    pub use crate::v1::root_status::LastCheck;
     pub use crate::v1::root_status::LossReason;
+    pub use crate::v1::root_status::QueryStatus;
+    pub use crate::v1::root_status::QueryTimes;
+    pub use crate::v1::root_status::ReadTree;
+    pub use crate::v1::root_status::RootState;
+    pub use crate::v1::root_status::RootStatus;
+    pub use crate::v1::root_status::RunOutcome;
+    pub use crate::v1::root_status::Signal;
+    pub use crate::v1::root_status::StatePhase;
+    pub use crate::v1::root_status::Subscription;
+    pub use crate::v1::root_status::TreeSize;
+    pub use crate::v1::root_status::TreeState;
+    pub use crate::v1::root_status::Trigger;
+    pub use crate::v1::root_status::TriggerDefinition;
+    pub use crate::v1::root_status::TriggerRun;
     pub use crate::v1::root_status::UnreadablePath;
+    pub use crate::v1::root_status::UnreadablePaths;
+    pub use crate::v1::root_status::WatchedRoot;
+    pub use crate::v1::root_status::WholeTreeReads;
 }
 
 pub mod stat {
@@ -89,12 +125,17 @@ pub mod sync {
 }
 
 pub mod uncovered {
+    pub use crate::v1::uncovered::LookedAtBy;
     pub use crate::v1::uncovered::Refusal;
+    pub use crate::v1::uncovered::UncoveredExample;
+    pub use crate::v1::uncovered::UncoveredGroup;
     pub use crate::v1::uncovered::UncoveredReason;
 }
 
 pub mod units {
     pub use crate::v1::units::ByteSize;
+    pub use crate::v1::units::Micros;
+    pub use crate::v1::units::Millis;
     pub use crate::v1::units::Nanos;
     pub use crate::v1::units::ProcessId;
     pub use crate::v1::units::Unsigned;

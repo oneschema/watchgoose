@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::{error::CommandError, system::Exit};
+use nix::sys::signal::Signal as SignalName;
 use rustix::{
     io::retry_on_intr,
     process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid},
@@ -9,15 +10,16 @@ use std::{
     env,
     ffi::{OsStr, OsString},
     io, iter,
-    os::unix::process::CommandExt,
+    os::unix::process::{CommandExt, ExitStatusExt},
     path::Path,
-    process::{Child, Command},
+    process::{Child, Command, ExitStatus},
     time::Duration,
 };
 use tokio::{
     signal::unix::{Signal as SignalStream, SignalKind, signal},
     time::Instant,
 };
+use watchy_types::root_status::{self, RunOutcome};
 
 // <llm-prose>
 /// On Unix, file names are safe as arguments to any command, even `sh -c`.
@@ -95,6 +97,18 @@ impl ChildExits {
     // </llm-prose>
     pub async fn next(&mut self, _running: Option<&mut RunningCommand>) {
         self.0.recv().await;
+    }
+}
+
+pub fn outcome_of(status: ExitStatus) -> RunOutcome {
+    match (status.code(), status.signal()) {
+        (Some(code), _) => RunOutcome::Exited(code),
+        (None, Some(number)) => {
+            let known = SignalName::try_from(number).ok();
+            let name = known.map(|signal| signal.as_str().to_owned());
+            RunOutcome::Signalled(root_status::Signal { number, name })
+        }
+        (None, None) => unreachable!("the command has ended"),
     }
 }
 

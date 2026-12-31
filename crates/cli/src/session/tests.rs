@@ -332,7 +332,8 @@ fn no_command_mistakes_a_daemon_that_exits_for_one_without_watches() {
         ("trigger-list", vec![root.clone()]),
         ("trigger-del", vec![root.clone(), Value::text("t")]),
         ("debug-status", vec![]),
-        ("debug-root-status", vec![root]),
+        ("debug-root-status", vec![root.clone()]),
+        ("root-status", vec![root.clone()]),
     ] {
         let request = [Value::text(command)].into_iter().chain(args).collect();
         let answer = test.answer(request);

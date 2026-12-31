@@ -1,0 +1,56 @@
+• watchy isn't running
+  → To watch this directory, run `watchy watch`.
+  → Saved triggers need a running daemon. To resume them now, run
+    `watchy start`.
+  → For all commands, run `watchy --help`.
+
+
+✓ watchy 0.1.0 is running
+  up for 2 days · 84 MB of memory · process 41327
+
+  No directory is watched.
+
+  → To watch this directory, run `watchy watch`.
+  → To see more, run `watchy daemon-status`.
+  → For all commands, run `watchy --help`.
+
+
+▲ watchy 0.1.0 is running · 1 warning
+  up for 2 days · 84 MB of memory · process 41327
+
+  ▲ ~/dev/illumos-gate   81,002 files  parts of it can't be watched
+  ✓ ~/dev/project-00    149,798 files  up to date
+  ✓ ~/dev/project-01    149,798 files  up to date
+  ✓ ~/dev/project-02    149,798 files  up to date
+  ✓ ~/dev/project-03    149,798 files  up to date
+  ✓ ~/dev/project-04    149,798 files  up to date
+  ✓ ~/dev/project-05    149,798 files  up to date
+  ✓ ~/dev/project-06    149,798 files  up to date
+    and 93 more
+
+  → To watch this directory, run `watchy watch`.
+  → To see more, run `watchy daemon-status`.
+  → For all commands, run `watchy --help`.
+
+
+✓ ~/dev/omicron is up to date
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  → To see more, run `watchy root-status`.
+  → For all commands, run `watchy --help`.
+
+
+▲ /very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/
+  is up to date, but parts of it can't be watched
+  18,446,744,073,709,551,615 files in 18,446,744,073,709,551,615 directories
+  watched for 292,471,208 years
+
+  → To see more, run `watchy root-status`.
+  → For all commands, run `watchy --help`.
+
+
+✗ ~/dev/old isn't watched any more
+  The reason: the directory was deleted.
+  → To watch it again, run:
+      watchy watch ~/dev/old
+  → For all commands, run `watchy --help`.

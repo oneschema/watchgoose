@@ -15,10 +15,11 @@ use std::{
         process::CommandExt,
     },
     path::Path,
-    process::Command,
+    process::{Command, ExitStatus},
     ptr::null,
 };
 use tokio::{process::Child, time::Instant};
+use watchy_types::root_status::RunOutcome;
 use windows_sys::Win32::{
     Foundation::INVALID_HANDLE_VALUE,
     System::{
@@ -176,6 +177,10 @@ impl ChildExits {
             None => pending().await,
         }
     }
+}
+
+pub fn outcome_of(status: ExitStatus) -> RunOutcome {
+    RunOutcome::Exited(status.code().expect("processes always have an exit code here"))
 }
 
 pub struct RunningCommand {

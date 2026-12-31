@@ -1,0 +1,27 @@
+[33;1m▲[0m [1m/net/files/photos[0m [33;1mis up to date, but answers are slow[0m
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  [33;1m▲[0m [1m48,211[0m paths are on a file system that doesn't report every change
+    [2mWatchy looks at them itself before each answer, so answers can take longer.[0m
+    [36;1m→[0m To make answers faster, list directories in [36mignore_dirs[0m of the root's
+      [36m.watchmanconfig[0m. Only list those whose files no client needs, because
+      changes in them are never reported.
+
+  [2mEvents[0m   inotify · nothing lost
+  [2mQueries[0m  1,204 · usually 1.9 seconds · slowest 12 seconds
+  [2mChecks[0m   last 4 seconds ago · took 12 ms · next one in 6 seconds
+
+
+[33;1m▲[0m [1m~/dev/busy[0m [33;1mis slow, because events don't work[0m
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  [33;1m▲[0m Events don't work
+    [2mToo many events were waiting, and the system dropped some. So watchy has[0m
+    [2mread the whole tree in the last 14 syncs, and every query is slow.[0m
+    [36;1m→[0m To give the system more room for events, raise the sysctl
+      [36mfs.inotify.max_queued_events[0m. In a container, this is only possible on the
+      host. The new value applies to watches that begin after that.
+
+  [2mEvents[0m    inotify · nothing lost
+  [2mQueries[0m   1,204 · usually 1 ms · slowest 38 ms
+  [2mSettings[0m  each query reads the whole tree

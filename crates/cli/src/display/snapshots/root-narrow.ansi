@@ -1,0 +1,88 @@
+[32;1m✓[0m [1m~/dev/omicron[0m [32;1mis up to date[0m
+  149,798 files in 21,034 directories
+  watched for 3 hours
+
+  [2mEvents[0m   inotify · nothing lost
+  [2mQueries[0m  1,204 · usually 1 ms
+           slowest 38 ms
+
+
+[33;1m▲[0m [1m~/dev/illumos-gate[0m [33;1mis up to date, but[0m
+  [33;1mparts of it can't be watched[0m
+  81,002 files in 6,204 directories
+  watched for 1 day 2 hours
+
+  [33;1m▲[0m The system lost events 3 times, most
+    recently 2 minutes ago
+    [2mToo many events were waiting, and[0m
+    [2mthe system dropped some. Watchy[0m
+    [2mreads the whole tree again when this[0m
+    [2mhappens, so the next query can be[0m
+    [2mslow.[0m
+    [36;1m→[0m To give the system more room for
+      events, raise the sysctl
+      [36mfs.inotify.max_queued_events[0m. In a
+      container, this is only possible
+      on the host. The new value applies
+      to watches that begin after that.
+
+  [33;1m▲[0m [1m1,505[0m paths may change without a
+    report from the system
+    [2mWatchy looks at them before each[0m
+    [2manswer. Answers can take longer, and[0m
+    [2mlack what watchy can't read.[0m
+    [2mSubscriptions and triggers hear[0m
+    [2mabout such changes after the next[0m
+    [2mcheck. The pause between checks is[0m
+    [2m10 seconds.[0m
+    [33;1m▲[0m [1m1,204[0m  can't be watched, because
+             the system's limit is
+             reached
+          ~/dev/illumos-gate/usr/src/uts
+               [2mand 1,203 more[0m
+             [36;1m→[0m The limit is 8,192. To
+               see what you can do about
+               it, run:
+                 [36mwatchy doctor[0m
+    [33;1m▲[0m     [1m1[0m  can't be read: Permission
+             denied (os error 13)
+              ~/dev/illumos-gate/private
+             [36;1m→[0m Change the permissions,
+               or list directories in
+               [36mignore_dirs[0m of the root's
+               [36m.watchmanconfig[0m. Only
+               list those whose files no
+               client needs, because
+               changes in them are never
+               reported.
+    [34;1m•[0m   [1m300[0m  have or had several hard
+             links
+         ~/dev/illumos-gate/proto/bin/sh
+               [2mand 299 more[0m
+
+  [2mEvents[0m         inotify · lost 3 times,
+                 most recently 2 minutes
+                 ago
+  [2mQueries[0m        87 · 1 running
+                 usually 45 ms
+                 slowest 2.3 seconds
+  [2mChecks[0m         last 4 seconds ago
+                 took 12 ms
+                 next one in 6 seconds
+  [2mSubscriptions[0m  jj (process 4123)
+                 language server
+  [2mTriggers[0m       [1mbuild[0m  [36mmake -C[0m
+                  [36m/home/user/dev/nextest[0m
+                        runs for **/*.rs
+                        hasn't run yet
+  [2mStates[0m         hg.update
+  [2mIgnored[0m        target
+
+  [34;1m•[0m [1m12[0m paths may have been changing when
+    watchy began to watch them
+    [2mWatchy only looks at them in a[0m
+    [2mcheck, so answers can miss a change[0m
+    [2muntil then. The pause between checks[0m
+    [2mis 10 seconds.[0m
+      ~/dev/illumos-gate/new
+      [2mand 11 more[0m

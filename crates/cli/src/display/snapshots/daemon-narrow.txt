@@ -1,0 +1,30 @@
+✗ watchy 0.1.0 is running · 1 problem
+  2 warnings
+  up for 2 days · 84 MB of memory
+  process 41327
+
+  Socket    /run/user/1000/watchy/sock
+  Log       ~/.local/state/watchy/log
+  Settings  ~/.config/watchy/config.toml
+  Watches   27,238 of 524,288 used by
+            watchy
+
+  ✗ ~/dev/propolis
+    149,798 files
+    not readable for 3 minutes
+  ▲ ~/dev/illumos-gate
+    81,002 files
+    parts of it can't be watched
+  ▲ /net/files/photos
+    149,798 files · answers are slow
+  ○ ~/dev/linux
+    being read for the first time
+  ○ ~/dev/usb
+    still being restored
+  ✓ ~/dev/nextest
+    3,204 files · up to date
+  ✓ ~/dev/omicron
+    149,798 files · up to date
+
+  → To see more about a root, run:
+      watchy root-status ~/dev/propolis

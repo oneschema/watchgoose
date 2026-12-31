@@ -1,0 +1,24 @@
+▲ ~/dev/omicron is up to date, but the last run of a trigger failed
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  Events    inotify · nothing lost
+  Queries   1,204 · usually 1 ms · slowest 38 ms
+  Triggers  exit     cargo fmt
+                     runs for **/*.rs · last ran 12 seconds ago, for 1 file
+                     failed: exit code 101
+            windows  cargo fmt
+                     runs for **/*.rs · last ran 12 seconds ago, for 1 file
+                     failed: exit code 0xc0000005
+            signal   cargo fmt
+                     runs for **/*.rs · last ran 12 seconds ago, for 1 file
+                     failed: ended by signal 9 (SIGKILL)
+            start    cargo fmt
+                     runs for **/*.rs · last ran 12 seconds ago, for 1 file
+                     failed: it couldn't start: can't run cargo in
+                     /home/user/dev/omicron: No such file or directory (os error
+                     2)
+            unknown  cargo fmt
+                     runs for **/*.rs · last ran 12 seconds ago, for 1 file
+                     failed: how it ended isn't known: Permission denied (os
+                     error 13)
+            and 2 more

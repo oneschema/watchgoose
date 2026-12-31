@@ -60,6 +60,20 @@ fn a_root_that_is_watched_after_its_restore_failed_has_its_triggers() {
 }
 
 #[test]
+fn a_saved_trigger_with_an_unknown_field_is_restored() {
+    let saved = SavedWatch::new();
+    let mut definition = trigger("t", "true").as_object().expect("it is one").clone();
+    definition.insert("glob".to_owned(), Value::text("*.c"));
+    let contents = state(vec![state_entry(&saved.root, vec![Value::Object(definition)])]);
+    write_state(&saved.state_file, &contents);
+    let registry = load(&saved.state_file);
+    let listed = block(registry.list()).expect("the registry is running");
+    assert_eq!(listed[0].triggers.len(), 1);
+    assert!(read_state(&saved.state_file).is_same_as(&contents));
+    block(registry.shut_down());
+}
+
+#[test]
 fn a_saved_watch_that_cant_be_restored_can_be_deleted() {
     let dir = tempfile::tempdir().expect("directory created");
     let dir = dir.path().canonicalize().expect("directory exists");

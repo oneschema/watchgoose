@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+
+mod client;
 mod commands;
 mod output;
 
@@ -44,13 +46,16 @@ const STYLES: clap::builder::Styles = clap::builder::Styles::styled()
     .invalid(AnsiColor::Yellow.on_default().effects(Effects::BOLD));
 
 const AFTER_HELP: &str = "\
+Without a command, `watchy` shows a short status of the current directory
+or, if it isn't watched, of the daemon. This doesn't start the daemon.
 Human-readable output can change in any release, so scripts should use `--json`.
 New fields can appear in the JSON, so ignore those that you don't know.
 
 Exit codes:
   0  The command worked
   1  The command failed
-  2  The command line has a mistake";
+  2  The command line has a mistake
+  3  The daemon isn't running";
 
 /// Watches directories and tells programs what changed in them
 #[derive(Debug, Parser)]
@@ -67,7 +72,7 @@ struct Cli {
     globals: Globals,
 
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 const SOCKET_OPTIONS: [&str; 3] = ["--socket", "--sockname", "--unix-listener-path"];
@@ -125,6 +130,23 @@ impl Globals {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Watch a directory, and start the daemon if it isn't running
+    Watch {
+        /// The directory (default: the current directory)
+        #[arg(value_name = "DIR", default_value = ".", hide_default_value = true)]
+        directory: PathBuf,
+    },
+
+    /// Stop watching a directory, and delete its triggers
+    Unwatch {
+        /// The watched directory (default: the current directory)
+        #[arg(value_name = "DIR", default_value = ".", hide_default_value = true)]
+        directory: PathBuf,
+    },
+
+    /// List the watched directories
+    List,
+
     /// Start the daemon if it isn't running, and say where its socket is
     Start,
 
@@ -133,6 +155,16 @@ enum Command {
 
     /// Print the path of the daemon's socket, without starting the daemon
     Socket,
+
+    /// Show the daemon, its limits and everything that it watches
+    DaemonStatus,
+
+    /// Show how watching a directory is going
+    RootStatus {
+        /// A path in the watched directory (default: the current directory)
+        #[arg(default_value = ".", hide_default_value = true)]
+        path: PathBuf,
+    },
 
     /// Print the version of this program
     Version,
@@ -172,6 +204,9 @@ pub fn main(args: &[OsString]) -> ExitCode {
         }
     };
     let output = globals.output();
+    let Some(command) = command else {
+        return finish(&output, with_tool(globals, &output, Tool::overview));
+    };
     let result = match command {
         Command::Watchman { args: _ } => {
             let message =
@@ -186,9 +221,20 @@ pub fn main(args: &[OsString]) -> ExitCode {
             })
             .map_err(Failure::Failed),
         Command::Version => print_version(&output),
+        Command::Watch { directory } => {
+            with_tool(globals, &output, |tool| tool.watch(&directory))
+        }
+        Command::Unwatch { directory } => {
+            with_tool(globals, &output, |tool| tool.unwatch(&directory))
+        }
+        Command::List => with_tool(globals, &output, Tool::list),
         Command::Start => with_tool(globals, &output, Tool::start),
         Command::Stop => with_tool(globals, &output, Tool::stop),
         Command::Socket => with_tool(globals, &output, Tool::socket),
+        Command::DaemonStatus => with_tool(globals, &output, Tool::daemon_status),
+        Command::RootStatus { path } => {
+            with_tool(globals, &output, |tool| tool.root_status(&path))
+        }
     };
     finish(&output, result)
 }
@@ -280,6 +326,13 @@ fn describe_mistake(error: &clap::Error, args: &[OsString], shell: Shell<'_>) ->
             "`{name}` is a command of Watchman. To use it, run:\n\n  \
              {command}\n\n\
              To see watchy's own commands, run `watchy --help`."
+        ));
+    }
+    if context(ContextKind::InvalidSubcommand) == Some("status") {
+        let root_status = shell.watchy(&[Arg::Is("root-status")]);
+        return Failure::Mistake(format!(
+            "there is no command `status`. To see the status of this directory, run \
+             `{root_status}`"
         ));
     }
     let hint = "Watchman's command line has this option. To use it, start with `watchy watchman`.";

@@ -4,6 +4,17 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Limit {
+    pub kind: LimitKind,
+    // <llm-prose>
+    /// Other programs can share the same limit, such as inotify watches, so watchy can
+    /// hit the limit while this is below `allowed`.
+    // </llm-prose>
+    pub used_by_watchy: u64,
+    pub allowed: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LimitKind {
     InotifyWatches,

@@ -2,16 +2,115 @@
 
 use super::{
     build::build,
+    human,
     page::{Lead, Options, Page, Text},
     printable::Printable,
     theme::Level,
+    triggers,
 };
 use owo_colors::Style;
 #[cfg(test)]
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::fmt;
-use watchy_types::{paths::PathBytes, stat::Timestamp};
+use watchy_types::{
+    paths::PathBytes,
+    root_status::{RootState, RootStatus, TreeState},
+    stat::Timestamp,
+};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+pub struct WatchAnswer {
+    pub path: PathBytes,
+    pub root: PathBytes,
+    pub is_new: bool,
+}
+
+pub fn write_watch(
+    out: &mut dyn fmt::Write,
+    answer: &WatchAnswer,
+    options: &Options<'_>,
+) -> fmt::Result {
+    let WatchAnswer { path, root, is_new } = answer;
+    let mut page = Page::new(out, options);
+    let styles = page.styles();
+    let text = Text::new().word(styles.path, page.path(path));
+    let text = if path != root {
+        text.plain("is in")
+            .word(styles.path, page.path(root))
+            .attached(Style::new(), ",")
+            .plain("which is watched already")
+    } else if *is_new {
+        text.words(styles.fine, "is watched now")
+    } else {
+        text.plain("is watched already")
+    };
+    page.line(page.marked(0, Level::Fine), &text)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+pub struct UnwatchAnswer {
+    pub root: PathBytes,
+    // <llm-prose>
+    /// This is `None` when the count isn't known. With `--json`, it isn't requested.
+    // </llm-prose>
+    #[serde(skip)]
+    pub deleted_triggers: Option<u64>,
+}
+
+pub fn write_unwatch(
+    out: &mut dyn fmt::Write,
+    UnwatchAnswer { root, deleted_triggers }: &UnwatchAnswer,
+    options: &Options<'_>,
+) -> fmt::Result {
+    let mut page = Page::new(out, options);
+    let path = Text::new().word(page.styles().path, page.path(root));
+    page.line(page.marked(0, Level::Fine), &path.plain("isn't watched any more"))?;
+    let text = match deleted_triggers {
+        Some(0) | None => return Ok(()),
+        Some(1) => "Its trigger was deleted.".to_owned(),
+        Some(triggers) => {
+            format!("Its {} triggers were deleted.", human::number(*triggers))
+        }
+    };
+    page.line(Lead::indent(2), &Text::new().plain(&text))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+pub struct ListAnswer {
+    pub roots: Vec<ListedRoot>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+pub struct ListedRoot {
+    pub path: PathBytes,
+    pub files: Option<u64>,
+    pub failed_triggers: Option<u64>,
+}
+
+impl From<RootStatus> for ListedRoot {
+    fn from(RootStatus { path, state }: RootStatus) -> Self {
+        let watched = match state {
+            RootState::Watched(watched) => watched,
+            RootState::NotWatched | RootState::Restoring | RootState::Ended(_) => {
+                return Self { path, files: None, failed_triggers: None };
+            }
+        };
+        let failed = watched.triggers.iter().filter(|it| triggers::failure(it).is_some());
+        Self {
+            path,
+            files: match watched.tree {
+                TreeState::FirstRead(_) => None,
+                TreeState::Read(_) | TreeState::Failing(_) => Some(watched.size.files),
+            },
+            failed_triggers: Some(failed.count() as u64),
+        }
+    }
+}
 
 // <llm-prose>
 /// Another version of the `watchy` library can run `watchy start --json` and

@@ -1,0 +1,8 @@
+["watchy",{"daemon_status":null}]
+["watchy list",{"roots":[{"failed_triggers":1,"files":7,"path":"/home/user/src"}]}]
+["watchy socket",{"socket":"/run/user/1000/watchy/sock"}]
+["watchy start",{"is_new":true,"socket":"/run/user/1000/watchy/sock"}]
+["watchy stop",{"was_running":false}]
+["watchy unwatch",{"root":"/home/user/src"}]
+["watchy version",{"program_modified":{"nanos":5,"secs":1798592400},"version":"0.1.0"}]
+["watchy watch",{"is_new":false,"path":"/home/user/src/a","root":"/home/user/src"}]

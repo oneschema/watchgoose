@@ -302,6 +302,7 @@ pub enum Mode {
 
 #[derive(Clone, Debug)]
 pub struct DaemonStart {
+    pub at: Instant,
     pub instance_id: InstanceId,
     pub program_modified: Option<Timestamp>,
 }
@@ -311,7 +312,7 @@ impl DaemonStart {
         let at = Instant::now();
         let random = [0_u8, 1].map(|half| RandomState::new().hash_one((at, half)));
         let instance_id = InstanceId(random.map(|half| format!("{half:016x}")).concat());
-        Self { instance_id, program_modified: program_modified() }
+        Self { at, instance_id, program_modified: program_modified() }
     }
 }
 

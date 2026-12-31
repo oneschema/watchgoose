@@ -564,7 +564,7 @@ fn nothing_can_be_added_once_the_watch_has_ended() {
         end(&test);
         let (events, _) = EventSender::new();
         let name = SubscriptionName::new("sub");
-        let error = block(test.root.subscribe(name, Value::Null, events));
+        let error = block(test.root.subscribe(name, None, Value::Null, events));
         error.expect_err("the watch has ended");
         add_trigger(&test).expect_err("the watch has ended");
     }

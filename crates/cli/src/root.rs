@@ -15,7 +15,7 @@ mod subscriber;
 mod time_limit;
 mod warning;
 
-pub use actor::{End, RootActor};
+pub use actor::{End, RootActivity, RootActor};
 pub use error::{EndCause, SyncError, WatchEnd};
 pub use evaluation::Unsent;
 pub use guards::{AssertedState, Registration};
@@ -68,11 +68,12 @@ use watchy::{
     Changes, EndReason, Error as LibraryError, LocalRoot, Query as LibraryQuery,
     QueryResult, RelPath, SyncMode, UnreadablePath, Wait,
     mailbox::mailbox,
+    stats::RootStats,
     view::{Doubts, Tick, View},
     wire::Wire,
 };
 use watchy_sys::CaseSensitivity;
-use watchy_types::request::WatchId;
+use watchy_types::{request::WatchId, units::ProcessId};
 
 const RECRAWL_REASON: &str = "debug-recrawl";
 const RETIRED_SETTING: &str = "watchy_trust_fsevents";
@@ -197,6 +198,22 @@ impl Root {
 
     pub fn config(&self) -> &RootConfig {
         &self.config
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub fn watched_for(&self) -> Duration {
+        self.started.elapsed()
+    }
+
+    pub async fn stats(&self) -> Option<RootStats> {
+        self.watched.stats().await.ok()
+    }
+
+    pub async fn activity(&self) -> Option<RootActivity> {
+        self.ask(|reply| Message::Activity { reply }).await.ok()
     }
 
     pub fn registry(&self) -> &Registry {
@@ -684,11 +701,12 @@ impl Root {
     pub async fn subscribe(
         &self,
         name: SubscriptionName,
+        process: Option<ProcessId>,
         info: Value,
         events: EventSender,
     ) -> Result<(Registration, BTreeSet<StateName>), CommandError> {
         let registration = Registration::new(self);
-        let subscriber = Subscriber::new(name, registration.id(), info, events);
+        let subscriber = Subscriber::new(name, registration.id(), process, info, events);
         self.ask(|reply| Message::Subscribe { subscriber, registration, reply })
             .await
             .map_err(|_| CommandError::failed("root was cancelled"))

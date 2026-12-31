@@ -1,0 +1,7 @@
+✓ ~/dev/omicron is watched now
+
+
+✓ ~/dev/omicron is watched already
+
+
+✓ ~/dev/omicron/nexus is in ~/dev/omicron, which is watched already

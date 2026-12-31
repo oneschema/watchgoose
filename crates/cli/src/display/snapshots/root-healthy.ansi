@@ -1,0 +1,26 @@
+[32;1m✓[0m [1m~/dev/omicron[0m [32;1mis up to date[0m
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  [2mEvents[0m   inotify · nothing lost
+  [2mQueries[0m  1,204 · usually 1 ms · slowest 38 ms
+
+
+[32;1m✓[0m [1m~/dev/nextest[0m [32;1mis up to date[0m
+  3,204 files in 411 directories · watched for 3 hours
+
+  [2mEvents[0m         inotify · nothing lost
+  [2mQueries[0m        1,204 · usually 1 ms · slowest 38 ms
+  [2mChecks[0m         last 4 seconds ago · took 12 ms · next one in 6 seconds
+  [2mSubscriptions[0m  jj (process 4123) · language server
+  [2mTriggers[0m       [1mbuild[0m  [36mmake -C /home/user/dev/nextest[0m
+                        runs for **/*.rs · hasn't run yet
+  [2mStates[0m         hg.update
+  [2mIgnored[0m        target
+
+  [34;1m•[0m [1m312[0m paths have or had several hard links
+    [2mWatchy looks at them itself before each answer, so answers can take longer.[0m
+    [2mSubscriptions and triggers hear about such changes after the next check. The[0m
+    [2mpause between checks is 10 seconds.[0m
+      ~/dev/nextest/fixtures/a
+      ~/dev/nextest/fixtures/b
+      [2mand 310 more[0m

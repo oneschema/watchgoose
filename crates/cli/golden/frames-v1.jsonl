@@ -1,4 +1,7 @@
 ["watchy-hello",{"daemon_version":"...","instance_id":"...","program_modified":null,"protocol_versions":[0],"root_directory":{"dev":0,"ino":0,"ino_high":0},"version":"..."}]
+["root-status",{"path":"/","protocol_version":1,"state":"not_watched","version":"..."}]
+["root-status in BSER",{"path":"/","protocol_version":1,"state":"not_watched","version":"..."}]
+["root-status, refused",{"error":"...","protocol_version":1,"version":"..."}]
 ["unknown command",{"error":"watchman::CommandValidationError: failed to validate command: unknown command watchy-future","version":"..."}]
 ["unknown version",{"error":"...","protocol_version":0,"version":"...","watchy_error":{"unsupported_version":{"requested":0,"supported":[0]}}}]
 ["watchy-watch",{"answer":{"directory":{"dev":0,"ino":0,"ino_high":0},"ignore_rules":[{"directory":"...","part":"...","source":"..."}],"mounts":[],"target":{"root":"...","watch":0}},"error":null,"protocol_version":1,"watchy_error":null}]

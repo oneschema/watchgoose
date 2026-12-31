@@ -21,7 +21,8 @@ pub use background::{
     stop_sharing_handles,
 };
 pub use command::{
-    ArgsRoom, ChildExits, CommandId, RunningCommand, check_command, program_in,
+    ArgsRoom, ChildExits, CommandId, RunningCommand, check_command, outcome_of,
+    program_in,
 };
 pub use container::{check_vantage, vantage_fields};
 pub use errors::{describe_watch_limit, is_permanent, is_start_retryable};

@@ -7,11 +7,12 @@ pub use definition::{TriggerDefinition, TriggerSpec};
 
 use crate::{
     caller::Caller,
+    conversions::io_error,
     names::TriggerName,
     query::{Audience, Position},
     root::{QueryOutput, Readiness, Root},
     runtime::{blocking, sleep_until_time},
-    system::{ChildExits, CommandId, Exit, RunningCommand},
+    system::{ChildExits, CommandId, Exit, RunningCommand, outcome_of},
     utf8::AcceptedStrings,
 };
 use command::{Outputs, PipeReader, Prepared, StartError};
@@ -34,6 +35,7 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, debug, error, info, info_span, warn};
 use watchy::view::Tick;
+use watchy_types::root_status::RunOutcome;
 
 const FIRST_SYNC_RETRY: Duration = Duration::from_secs(1);
 const FIRST_START_RETRY: Duration = Duration::from_secs(1);
@@ -55,6 +57,8 @@ const UNDISTURBED: Duration = Duration::from_secs(10);
 #[derive(Debug)]
 pub struct Trigger {
     spec: Arc<TriggerSpec>,
+    origin: Origin,
+    activity: watch::Receiver<TriggerActivity>,
     stop: CancellationToken,
     stopping: StoppingTrigger,
 }
@@ -77,6 +81,7 @@ impl Trigger {
         let settled = root.settles();
         let label = format!("trigger {} {}", spec.name, root.path().display());
         let (report, stopped) = oneshot::channel();
+        let (activity, seen_activity) = watch::channel(TriggerActivity::default());
         let actor = TriggerActor::new(
             root,
             spec.clone(),
@@ -84,10 +89,17 @@ impl Trigger {
             socket,
             stop.clone(),
             predecessor,
+            activity,
         );
         let span = info_span!("trigger", label = %label);
         let task = tokio::spawn(actor.run(settled, report).instrument(span));
-        Self { spec, stop, stopping: StoppingTrigger { stopped, task } }
+        Self {
+            spec,
+            origin,
+            activity: seen_activity,
+            stop,
+            stopping: StoppingTrigger { stopped, task },
+        }
     }
 
     pub fn name(&self) -> &TriggerName {
@@ -96,6 +108,14 @@ impl Trigger {
 
     pub fn definition(&self) -> &TriggerDefinition {
         self.spec.definition()
+    }
+
+    pub fn listed(&self) -> ListedTrigger {
+        ListedTrigger {
+            spec: self.spec.clone(),
+            origin: self.origin,
+            activity: self.activity.borrow().clone(),
+        }
     }
 
     pub fn stop(self) -> StoppingTrigger {
@@ -123,6 +143,32 @@ pub enum Origin {
     // </llm-prose>
     Replacement,
     StateFile,
+}
+
+#[derive(Clone, Debug)]
+pub struct ListedTrigger {
+    pub spec: Arc<TriggerSpec>,
+    pub origin: Origin,
+    pub activity: TriggerActivity,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct TriggerActivity {
+    pub running: Option<Run>,
+    pub last: Option<EndedRun>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Run {
+    pub started: Instant,
+    pub files: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct EndedRun {
+    pub run: Run,
+    pub ended: Instant,
+    pub outcome: RunOutcome,
 }
 
 #[derive(Debug)]
@@ -190,6 +236,7 @@ struct TriggerActor {
     // </llm-prose>
     start_retry: Duration,
     command: CommandState,
+    activity: watch::Sender<TriggerActivity>,
 }
 
 impl TriggerActor {
@@ -200,6 +247,7 @@ impl TriggerActor {
         socket: PathBuf,
         stop: CancellationToken,
         predecessor: Option<JoinHandle<()>>,
+        activity: watch::Sender<TriggerActivity>,
     ) -> Self {
         Self {
             root,
@@ -220,6 +268,7 @@ impl TriggerActor {
             outputs: None,
             start_retry: FIRST_START_RETRY,
             command: CommandState::Nothing,
+            activity,
         }
     }
 
@@ -409,7 +458,7 @@ impl TriggerActor {
 
     async fn start(&mut self, changes: Changes) -> Start {
         let Changes { output, since, next } = changes;
-
+        let files = output.names.len();
         let root = self.root.clone();
         let spec = self.spec.clone();
         let socket = self.socket.clone();
@@ -448,17 +497,19 @@ impl TriggerActor {
                 self.known = Known::Through(next);
                 self.undisturbed_until =
                     self.was_stopped.then(|| Instant::now() + UNDISTURBED);
+                let run = Run { started: Instant::now(), files };
+                self.activity.send_modify(|activity| activity.running = Some(run));
                 debug!("posix_spawnp: {}", self.spec.name);
             }
             // <llm-prose>
             // We don't advance `self.known`, so the next run still includes these files.
             // </llm-prose>
-            Err(error) => self.handle_failed_start(error),
+            Err(error) => self.handle_failed_start(error, files),
         }
         Start::Tried
     }
 
-    fn handle_failed_start(&mut self, error: StartError) {
+    fn handle_failed_start(&mut self, error: StartError, files: usize) {
         let retry = error.is_retryable().then_some(self.start_retry);
         let next_try = retry.map_or_else(String::new, |pause| {
             format!(". It is tried again in {} s", pause.as_secs())
@@ -473,10 +524,16 @@ impl TriggerActor {
         // the log look for it.
         // </llm-prose>
         info!("posix_spawnp: {}", self.spec.name);
+        let now = Instant::now();
         if let Some(pause) = retry {
-            self.ready_at = Some(Instant::now() + pause);
+            self.ready_at = Some(now + pause);
             self.start_retry = (pause * 2).min(LAST_START_RETRY);
         }
+        self.note_end(EndedRun {
+            run: Run { started: now, files },
+            ended: now,
+            outcome: RunOutcome::NotStarted(Some(error.to_string())),
+        });
         if let StartError::RootMoved(end) = error {
             self.root.registry().request_end(&self.root, end);
         }
@@ -508,6 +565,10 @@ impl TriggerActor {
         }
     }
 
+    fn note_end(&self, ended: EndedRun) {
+        self.activity.send_replace(TriggerActivity { running: None, last: Some(ended) });
+    }
+
     async fn wait_until_started(&mut self) -> Result<(), StartError> {
         let CommandState::Starting(job) = &mut self.command else { return Ok(()) };
         let spawned = job.await.expect("the job that starts a command ends normally");
@@ -537,7 +598,7 @@ impl TriggerActor {
 
     fn reap_if_exited(&mut self) -> Option<FilesOfCommand> {
         let CommandState::Running(running) = &mut self.command else { return None };
-        let files = match running.reap_if_exited() {
+        let (files, outcome) = match running.reap_if_exited() {
             Exit::NotYet => return None,
             Exit::ByItself(status) => {
                 self.was_stopped = false;
@@ -548,12 +609,12 @@ impl TriggerActor {
                         self.root.path().display()
                     );
                 }
-                FilesOfCommand::Handled
+                (FilesOfCommand::Handled, outcome_of(status))
             }
             Exit::Stopped => {
                 self.was_stopped = true;
                 self.take_files_back();
-                FilesOfCommand::GivenBack
+                (FilesOfCommand::GivenBack, RunOutcome::Replaced)
             }
             Exit::Unknown(error) => {
                 error!(
@@ -561,11 +622,15 @@ impl TriggerActor {
                     self.spec.name
                 );
                 self.take_files_back();
-                FilesOfCommand::GivenBack
+                (FilesOfCommand::GivenBack, RunOutcome::Unknown(io_error(&error)))
             }
         };
         self.command = CommandState::Nothing;
         self.known_before_command = None;
+        let running = self.activity.borrow().running;
+        if let Some(run) = running {
+            self.note_end(EndedRun { run, ended: Instant::now(), outcome });
+        }
         Some(files)
     }
 

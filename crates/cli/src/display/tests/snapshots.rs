@@ -1,15 +1,41 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::samples::{HOME, bytes, daemon::socket, options};
+use super::samples::{
+    HOME, bytes,
+    daemon::{daemon, daemon_without_files, socket},
+    options,
+    root::{
+        busy_healthy_root, catching_up_root, ended, ended_root, extreme_root,
+        failing_root, first_read_root, healthy_root, lossy_root, missing_root,
+        restoring_root, root_of_a_newer_daemon, root_with_failed_triggers,
+        root_with_triggers, root_without_events, root_without_journal, slow_root,
+        trigger, troubled_root, unwatched_root,
+    },
+};
 use crate::display::{
-    answers::{StartAnswer, StopAnswer, write_start, write_stop},
+    answers::{
+        StartAnswer, StopAnswer, UnwatchAnswer, WatchAnswer, write_start, write_stop,
+        write_unwatch, write_watch,
+    },
+    daemon_status::{write_daemon_status, write_list, write_stopped_daemon},
+    overview::{Overview, write_overview},
     page::{Columns, Options, WriteText},
+    root_status::write_root_status,
     theme::{Styles, Symbols},
 };
 use owo_colors::Style;
+use serde_json::{Value as Json, json};
 use std::path::Path;
+use watchy_types::{
+    daemon_status::DaemonStatus,
+    paths::PathBytes,
+    root_status::{RootStatus, RunOutcome, Trigger, TriggerRun},
+    stat::Timestamp,
+    units::Millis,
+};
 
 pub const WIDTH: Columns = Columns(80);
+pub const NARROW: Columns = Columns(40);
 
 pub fn check<T>(name: &str, width: Columns, write: WriteText<T>, reports: &[T]) {
     let home = bytes(HOME);
@@ -20,6 +46,13 @@ pub fn check<T>(name: &str, width: Columns, write: WriteText<T>, reports: &[T]) 
         let text = compare(&format!("{name}.{extension}"), &options, write, reports);
         assert!(!has_colors || !text.contains('`'), "colors replace backticks: {text}");
     }
+}
+
+fn check_ascii<T>(name: &str, write: WriteText<T>, reports: &[T]) {
+    let home = bytes(HOME);
+    let options = options(WIDTH, Some(&home));
+    let text = compare(&format!("{name}.txt"), &options, write, reports);
+    assert!(text.is_ascii(), "{text}");
 }
 
 fn compare<T>(
@@ -40,6 +73,78 @@ fn compare<T>(
     text
 }
 
+// --- daemon-status ---
+
+const DAEMON: WriteText<DaemonStatus> = write_daemon_status;
+
+fn troubled_daemon() -> DaemonStatus {
+    daemon(vec![
+        healthy_root(),
+        busy_healthy_root(),
+        troubled_root(),
+        slow_root(),
+        first_read_root(),
+        failing_root(),
+        restoring_root(),
+    ])
+}
+
+#[test]
+fn daemon_healthy() {
+    let status = daemon(vec![healthy_root(), busy_healthy_root()]);
+    check("daemon-healthy", WIDTH, DAEMON, &[status]);
+}
+
+#[test]
+fn daemon_troubled() {
+    check("daemon-troubled", WIDTH, DAEMON, &[troubled_daemon()]);
+    check_ascii("daemon-troubled-ascii", DAEMON, &[troubled_daemon()]);
+}
+
+#[test]
+fn daemon_empty() {
+    let modified = Some(Timestamp { secs: 1_798_500_000, nanos: 0 });
+    let development =
+        DaemonStatus { program_modified: modified, ..daemon_without_files() };
+    check("daemon-empty", WIDTH, DAEMON, &[daemon_without_files(), development]);
+    check("daemon-stopped", WIDTH, write_stopped_daemon, &[socket()]);
+}
+
+#[test]
+fn daemon_extreme() {
+    let status = daemon(vec![extreme_root(), healthy_root()]);
+    check("daemon-extreme", WIDTH, DAEMON, &[status]);
+}
+
+#[test]
+fn daemon_narrow() {
+    check("daemon-narrow", NARROW, DAEMON, &[troubled_daemon()]);
+}
+
+#[test]
+fn list_of_roots() {
+    let daemons = [daemon(vec![troubled_root(), healthy_root()]), daemon(vec![])];
+    check("list", WIDTH, write_list, &daemons);
+}
+
+// --- watch, unwatch, start and stop ---
+
+#[test]
+fn watch() {
+    let root = bytes("/home/user/dev/omicron");
+    let answer = |path: &PathBytes, is_new| WatchAnswer {
+        path: path.clone(),
+        root: root.clone(),
+        is_new,
+    };
+    let inside = bytes("/home/user/dev/omicron/nexus");
+    let answers = [answer(&root, true), answer(&root, false), answer(&inside, false)];
+    check("watch", WIDTH, write_watch, &answers);
+    let unwatched = [None, Some(0), Some(1), Some(2)]
+        .map(|deleted_triggers| UnwatchAnswer { root: root.clone(), deleted_triggers });
+    check("unwatch", WIDTH, write_unwatch, &unwatched);
+}
+
 #[test]
 fn start_and_stop() {
     let started =
@@ -47,4 +152,141 @@ fn start_and_stop() {
     check("start", WIDTH, write_start, &started);
     let stopped = [true, false].map(|was_running| StopAnswer { was_running });
     check("stop", WIDTH, write_stop, &stopped);
+}
+
+// --- The overview ---
+
+#[test]
+fn overview() {
+    let mut many = vec![troubled_root()];
+    many.extend((0..100).map(|number| {
+        let path = bytes(&format!("/home/user/dev/project-{number:02}"));
+        RootStatus { path, ..healthy_root() }
+    }));
+    let overviews = [
+        Overview::Daemon(None),
+        Overview::Daemon(Some(Box::new(daemon(vec![])))),
+        Overview::Daemon(Some(Box::new(daemon(many)))),
+        Overview::Root(healthy_root()),
+        Overview::Root(extreme_root()),
+        Overview::Root(ended_root()),
+    ];
+    check("overview", WIDTH, write_overview, &overviews);
+    for overview in &overviews {
+        let mut text = String::new();
+        let options = Options { symbols: Symbols::UNICODE, ..options(WIDTH, None) };
+        write_overview(&mut text, overview, &options)
+            .expect("a String accepts all writes");
+        assert!(text.lines().count() <= 20, "it fits on a small screen: {text}");
+    }
+}
+
+// --- root-status ---
+
+const ROOT: WriteText<RootStatus> = write_root_status;
+
+#[test]
+fn root_healthy() {
+    check("root-healthy", WIDTH, ROOT, &[healthy_root(), busy_healthy_root()]);
+}
+
+#[test]
+fn root_troubled() {
+    check("root-troubled", WIDTH, ROOT, &[troubled_root()]);
+    check_ascii("root-troubled-ascii", ROOT, &[troubled_root()]);
+}
+
+#[test]
+fn root_triggers() {
+    let patterns = |patterns: &[&str]| {
+        let terms = patterns.iter().map(|pattern| json!(["match", pattern, "wholename"]));
+        let mut any = vec![json!("anyof")];
+        any.extend(terms);
+        json!(any)
+    };
+    let script = "echo \"$(date +%T) $# files:\" \"$@\" >> /tmp/triggers-demo.log\nit's";
+    let demo = Trigger {
+        last_run: ended(RunOutcome::Exited(0)),
+        ..trigger("demo", &["sh", "-c", script, "~/x", ""], patterns(&["**/*.rs"]))
+    };
+    let mut format = Trigger {
+        running: Some(TriggerRun { started_ago_ms: Millis(3000), files: 2 }),
+        last_run: ended(RunOutcome::Replaced),
+        ..trigger("format", &["cargo", "fmt"], patterns(&["a", "b", "c", "d", "e"]))
+    };
+    let definition = format.definition.as_mut().expect("it has one");
+    definition.relative_root = Some(bytes("crates/cli"));
+    let excluded = json!(["not", patterns(&["*.h"])]);
+    let waiting = |name, expression| trigger(name, &["make"], expression);
+    let first = vec![
+        demo,
+        format,
+        waiting("both", json!(["allof", excluded, patterns(&["*.c", "*.h"])])),
+        waiting("but", excluded),
+    ];
+    let mut in_directory = waiting("directory", patterns(&["*.rs"]));
+    let definition = in_directory.definition.as_mut().expect("it has one");
+    definition.relative_root = Some(bytes("crates/cli"));
+    let jj = json!([
+        "not",
+        ["anyof", ["name", [".git", ".jj"], "wholename"], ["dirname", ".git"]]
+    ]);
+    let shallow = vec![
+        waiting("shallow", patterns(&["*.rs"])),
+        in_directory,
+        waiting("two", patterns(&["*.rs", "*.c"])),
+        waiting("deep", patterns(&["**"])),
+        waiting("jj", jj),
+    ];
+    let long = "x".repeat(500);
+    let long_words = vec!["make long"; 30];
+    let second = vec![
+        Trigger { was_restored: true, ..waiting("all", Json::Null) },
+        waiting(
+            "size",
+            json!(["allof", ["size", "gt", 5], ["suffix", ["c", "h", long]]]),
+        ),
+        trigger("long", &long_words, Json::Null),
+        Trigger { definition: None, ..waiting("hidden", Json::Null) },
+        waiting("a\u{1b}[31m", Json::Null),
+        waiting("sixth", Json::Null),
+    ];
+    let roots = [first, second, shallow].map(root_with_triggers);
+    check("root-triggers", WIDTH, ROOT, &roots);
+    check("root-failed-triggers", WIDTH, ROOT, &[root_with_failed_triggers()]);
+}
+
+#[test]
+fn root_slow() {
+    check("root-slow", WIDTH, ROOT, &[slow_root(), root_without_events()]);
+}
+
+#[test]
+fn root_not_up_to_date() {
+    let roots = [
+        first_read_root(),
+        catching_up_root(),
+        failing_root(),
+        missing_root(),
+        ended_root(),
+        restoring_root(),
+        unwatched_root(),
+    ];
+    check("root-not-up-to-date", WIDTH, ROOT, &roots);
+}
+
+#[test]
+fn root_unreliable() {
+    let roots = [lossy_root(), root_without_journal(), root_of_a_newer_daemon()];
+    check("root-unreliable", WIDTH, ROOT, &roots);
+}
+
+#[test]
+fn root_extreme() {
+    check("root-extreme", WIDTH, ROOT, &[extreme_root()]);
+}
+
+#[test]
+fn root_narrow() {
+    check("root-narrow", NARROW, ROOT, &[healthy_root(), troubled_root()]);
 }

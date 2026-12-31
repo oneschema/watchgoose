@@ -10,11 +10,19 @@
 pub mod answers;
 pub mod build;
 pub mod command_line;
+pub mod daemon_status;
 pub mod human;
+mod loss;
+pub mod overview;
 pub mod page;
 pub mod printable;
+pub mod reason;
+pub mod root_status;
 pub mod theme;
 pub mod time;
+pub mod triggers;
+pub mod uncovered;
+mod verdict;
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests;

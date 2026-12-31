@@ -1,0 +1,55 @@
+[34;1m•[0m [1mwatchy[0m [34;1misn't running[0m
+  [36;1m→[0m To watch this directory, run [36mwatchy watch[0m.
+  [36;1m→[0m Saved triggers need a running daemon. To resume them now, run [36mwatchy start[0m.
+  [36;1m→[0m For all commands, run [36mwatchy --help[0m.
+
+
+[32;1m✓[0m [1mwatchy 0.1.0[0m [32;1mis running[0m
+  up for 2 days · 84 MB of memory · process 41327
+
+  No directory is watched.
+
+  [36;1m→[0m To watch this directory, run [36mwatchy watch[0m.
+  [36;1m→[0m To see more, run [36mwatchy daemon-status[0m.
+  [36;1m→[0m For all commands, run [36mwatchy --help[0m.
+
+
+[33;1m▲[0m [1mwatchy 0.1.0 is running[0m · [33;1m1 warning[0m
+  up for 2 days · 84 MB of memory · process 41327
+
+  [33;1m▲[0m [1m~/dev/illumos-gate[0m   81,002 files  [33;1mparts of it can't be watched[0m
+  [32;1m✓[0m [1m~/dev/project-00[0m    149,798 files  up to date
+  [32;1m✓[0m [1m~/dev/project-01[0m    149,798 files  up to date
+  [32;1m✓[0m [1m~/dev/project-02[0m    149,798 files  up to date
+  [32;1m✓[0m [1m~/dev/project-03[0m    149,798 files  up to date
+  [32;1m✓[0m [1m~/dev/project-04[0m    149,798 files  up to date
+  [32;1m✓[0m [1m~/dev/project-05[0m    149,798 files  up to date
+  [32;1m✓[0m [1m~/dev/project-06[0m    149,798 files  up to date
+    and 93 more
+
+  [36;1m→[0m To watch this directory, run [36mwatchy watch[0m.
+  [36;1m→[0m To see more, run [36mwatchy daemon-status[0m.
+  [36;1m→[0m For all commands, run [36mwatchy --help[0m.
+
+
+[32;1m✓[0m [1m~/dev/omicron[0m [32;1mis up to date[0m
+  149,798 files in 21,034 directories · watched for 3 hours
+
+  [36;1m→[0m To see more, run [36mwatchy root-status[0m.
+  [36;1m→[0m For all commands, run [36mwatchy --help[0m.
+
+
+[33;1m▲[0m [1m/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/[0m
+  [33;1mis up to date, but parts of it can't be watched[0m
+  18,446,744,073,709,551,615 files in 18,446,744,073,709,551,615 directories
+  watched for 292,471,208 years
+
+  [36;1m→[0m To see more, run [36mwatchy root-status[0m.
+  [36;1m→[0m For all commands, run [36mwatchy --help[0m.
+
+
+[31;1m✗[0m [1m~/dev/old[0m [31;1misn't watched any more[0m
+  The reason: the directory was deleted.
+  [36;1m→[0m To watch it again, run:
+      [36mwatchy watch ~/dev/old[0m
+  [36;1m→[0m For all commands, run [36mwatchy --help[0m.

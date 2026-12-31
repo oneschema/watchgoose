@@ -5,7 +5,8 @@ use crate::{
     cli::launch::LaunchError,
     conversation::JSON,
     display::{
-        command_line::Shell, page::WriteText, printable::Printable, theme::Styles,
+        command_line::Shell, daemon_status::write_stopped_daemon, page::WriteText,
+        printable::Printable, theme::Styles,
     },
     pdu::write_message,
     system::Warn,
@@ -26,6 +27,7 @@ pub enum Failure {
     Failed(String),
     Mistake(String),
     Usage { text: String, colored: String },
+    NotRunning { socket: PathBytes },
 }
 
 impl Failure {
@@ -33,6 +35,7 @@ impl Failure {
         ExitCode::from(match self {
             Self::Failed(_) => 1,
             Self::Mistake(_) | Self::Usage { .. } => 2,
+            Self::NotRunning { .. } => 3,
         })
     }
 
@@ -41,6 +44,7 @@ impl Failure {
             Self::Failed(message)
             | Self::Mistake(message)
             | Self::Usage { text: message, colored: _ } => message.clone(),
+            Self::NotRunning { .. } => "the daemon isn't running".to_owned(),
         }
     }
 }
@@ -100,6 +104,10 @@ impl Output {
     pub fn fail(&self, failure: &Failure) -> ExitCode {
         let mut stderr = io::stderr().lock();
         let _ = match (self.format, failure) {
+            (Format::Text, Failure::NotRunning { socket }) => {
+                let text = self.render(&stderr, socket, write_stopped_daemon);
+                stderr.write_all(text.as_bytes())
+            }
             (Format::Text, Failure::Failed(message) | Failure::Mistake(message)) => {
                 let styles = self.styles(&stderr);
                 writeln!(stderr, "{}", styled("error:", styles.problem, message, &styles))

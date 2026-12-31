@@ -22,7 +22,7 @@ use crate::{
     runtime::blocking,
     server::StopRequest,
     system::{self, is_known_to_be_canonical, plain_path},
-    trigger::{TriggerDefinition, TriggerSpec},
+    trigger::{ListedTrigger, TriggerDefinition, TriggerSpec},
     user_config::UserConfig,
     value::{Object, add_warning},
 };
@@ -794,6 +794,7 @@ impl Drop for RootInUse {
 #[derive(Debug)]
 pub struct ListedRoot {
     pub path: PathBuf,
+    pub triggers: Vec<ListedTrigger>,
     state: ListedState,
 }
 

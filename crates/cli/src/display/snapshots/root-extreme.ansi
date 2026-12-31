@@ -1,0 +1,71 @@
+[33;1m▲[0m [1m/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/[0m
+  [33;1mis up to date, but parts of it can't be watched[0m
+  18,446,744,073,709,551,615 files in 18,446,744,073,709,551,615 directories
+  watched for 292,471,208 years
+
+  [33;1m▲[0m The system lost events 18,446,744,073,709,551,615 times, most recently just
+    now
+    [2mEvents couldn't be read: Permission denied (os error 13). Watchy reads the[0m
+    [2mwhole tree again when this happens, so the next query can be slow.[0m
+
+  [33;1m▲[0m [1m18,446,744,073,709,551,615[0m paths may change without a report from the system
+    [2mWatchy looks at them before each answer. Answers can take longer, and lack[0m
+    [2mwhat watchy can't read. Subscriptions and triggers hear about such changes[0m
+    [2mafter the next check. The pause between checks is 292,471,208 years.[0m
+    [33;1m▲[0m [1m18,446,744,073,709,551,615[0m  can't be watched, because the system's limit
+                                  is reached
+                                  [36;1m→[0m The limit is 524,288. To see what you can do
+                                    about it, run:
+                                      [36mwatchy doctor[0m
+    [33;1m▲[0m [1m18,446,744,073,709,551,615[0m  can't be watched: Permission denied (os error
+                                  13)
+    [33;1m▲[0m [1m18,446,744,073,709,551,615[0m  can't be read
+                                  [36;1m→[0m Change the permissions, or list directories
+                                    in [36mignore_dirs[0m of the root's
+                                    [36m.watchmanconfig[0m. Only list those whose files
+                                    no client needs, because changes in them are
+                                    never reported.
+    [34;1m•[0m [1m18,446,744,073,709,551,615[0m  are on a file system that doesn't report every
+                                  change
+    [34;1m•[0m [1m18,446,744,073,709,551,615[0m  have or had several hard links
+    [34;1m•[0m [1m18,446,744,073,709,551,615[0m  have something mounted on top
+    [34;1m•[0m [1m18,446,744,073,709,551,615[0m  kept changing while watchy was reading
+
+  [2mEvents[0m    inotify
+            lost 18,446,744,073,709,551,615 times, most recently just now
+  [2mQueries[0m   18,446,744,073,709,551,615 · 18,446,744,073,709,551,615 running
+            usually under 1 ms · slowest 292,471 years
+  [2mChecks[0m    last 4 seconds ago · took 12 ms · next one in 6 seconds
+  [2mTriggers[0m  [1mtrigger-1[0m  [36mx x x x x x x x x x x x x x x x x x x x x x x x x x x x x[0m
+                       [36mx x x x x x x x x x x x x x x x x x x x x x x x x x x x x[0m
+                       [36mx x x x x x x x x x x x...[0m
+                       runs for files that match ["true"] · hasn't run yet
+            [1mtrigger-2[0m  [36mx x x x x x x x x x x x x x x x x x x x x x x x x x x x x[0m
+                       [36mx x x x x x x x x x x x x x x x x x x x x x x x x x x x x[0m
+                       [36mx x x x x x x x x x x x...[0m
+                       runs for files that match ["true"] · hasn't run yet
+            [1mtrigger-3[0m  [36mx x x x x x x x x x x x x x x x x x x x x x x x x x x x x[0m
+                       [36mx x x x x x x x x x x x x x x x x x x x x x x x x x x x x[0m
+                       [36mx x x x x x x x x x x x...[0m
+                       runs for files that match ["true"] · hasn't run yet
+            [1mtrigger-4[0m  [36mx x x x x x x x x x x x x x x x x x x x x x x x x x x x x[0m
+                       [36mx x x x x x x x x x x x x x x x x x x x x x x x x x x x x[0m
+                       [36mx x x x x x x x x x x x...[0m
+                       runs for files that match ["true"] · hasn't run yet
+            [1mtrigger-5[0m  [36mx x x x x x x x x x x x x x x x x x x x x x x x x x x x x[0m
+                       [36mx x x x x x x x x x x x x x x x x x x x x x x x x x x x x[0m
+                       [36mx x x x x x x x x x x x...[0m
+                       runs for files that match ["true"] · hasn't run yet
+            and 995 more
+
+  [34;1m•[0m [1m18,446,744,073,709,551,615[0m paths may change without a report from the system
+    [2mWatchy only looks at them in a check, so answers can miss a change until[0m
+    [2mthen. The pause between checks is 292,471,208 years.[0m
+    [34;1m•[0m [1m18,446,744,073,709,551,615[0m  may have been changing when watchy began to
+                                  watch them
+    [34;1m•[0m [1m18,446,744,073,709,551,615[0m  are beyond the limit on open directories
+                                  [36;1m→[0m If that is too late for you, raise
+                                    [36mmax-open-directories[0m in watchy's
+                                    [36mconfig.toml[0m.
+    [34;1m•[0m [1m18,446,744,073,709,551,615[0m  are on a drive that doesn't report every
+                                  deletion

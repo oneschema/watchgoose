@@ -1,0 +1,7 @@
+▲ ~/dev/illumos-gate   81,002 files  parts of it can't be watched
+✓ ~/dev/omicron       149,798 files  up to date
+
+
+No directory is watched.
+→ To watch one, run:
+    watchy watch PATH

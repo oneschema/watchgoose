@@ -64,6 +64,10 @@ impl Shell<'_> {
         CommandLine(line)
     }
 
+    pub fn restart(self) -> [CommandLine; 2] {
+        ["stop", "start"].map(|name| self.watchy(&[Arg::Is(name)]))
+    }
+
     fn quote(self, path: &PathBytes) -> String {
         const PLACEHOLDER: &str = "PATH";
         let whole = Printable::path(path, None);
@@ -88,6 +92,31 @@ impl Shell<'_> {
         } else {
             format!("'{}'", whole.replace('\'', r"'\''"))
         }
+    }
+}
+
+pub fn quoted_words(words: &[PathBytes]) -> Printable {
+    let mut line = Printable::new("");
+    for (index, word) in words.iter().enumerate() {
+        if index > 0 {
+            line.append(&Printable::new(" "));
+        }
+        line.append(&quoted_word(word));
+    }
+    line
+}
+
+fn quoted_word(PathBytes(word): &PathBytes) -> Printable {
+    let lines = word.split(|byte| *byte == b'\n').collect::<Vec<_>>();
+    let shown = Printable::path(&PathBytes(lines.join(&b"\\n"[..])), None);
+    let text = shown.as_str();
+    let is_plain = text.chars().all(is_plain) && !text.is_empty();
+    if is_plain && !text.starts_with('~') {
+        shown
+    } else if cfg!(windows) {
+        Printable::new(&format!("\"{}\"", text.replace('"', "\\\"")))
+    } else {
+        Printable::new(&format!("'{}'", text.replace('\'', r"'\''")))
     }
 }
 

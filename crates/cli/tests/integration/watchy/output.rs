@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{own_build, parse};
+use super::{answer, own_build, parse};
 use crate::harness::{
     terminal::{in_terminal, terminal_tool, words},
     *,
@@ -10,8 +10,71 @@ use std::{
     ffi::OsStr,
     fs::{self, File},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    path::Path,
 };
-use watchy_types::version::ProtocolVersion;
+use watchy_types::{
+    daemon_status::DaemonStatus, root_status::RootStatus, version::ProtocolVersion,
+};
+
+#[test]
+fn the_overview_is_about_the_current_directory() {
+    let (daemon, _client, root) = start_watching_files(&["src/a"]);
+    let elsewhere = temp_root();
+    let overview = |directory: &Path, args: &[&str]| {
+        let mut command = terminal_tool(daemon.dir.path());
+        Outcome::of_success(command.current_dir(directory).args(args))
+    };
+    let of_root = overview(&root.join("src"), &[]);
+    let headline = format!("✓ {} is up to date\n", root.path.display());
+    assert!(of_root.starts_with(&headline), "{of_root}");
+    let of_daemon = overview(&elsewhere, &[]);
+    assert!(of_daemon.starts_with("✓ watchy "), "{of_daemon}");
+    assert!(of_daemon.contains("run `watchy watch`"), "{of_daemon}");
+    for text in [&of_root, &of_daemon] {
+        assert!(text.contains("`watchy --help`"), "{text}");
+    }
+    let of_root: Value = parse(&overview(&root.join("src"), &["--json"]));
+    assert_eq!(of_root["root_status"]["path"], json!(*root), "{of_root}");
+    let of_daemon: Value = parse(&overview(&elsewhere, &["--json"]));
+    let pid = json!(daemon.child.id());
+    assert_eq!(of_daemon["daemon_status"]["process_id"], pid, "{of_daemon}");
+    let list = answer(daemon.dir.path(), &["list"]);
+    assert_eq!(paths_in(&list), [json!(*root)], "the overview watches nothing");
+}
+
+#[test]
+fn the_overview_starts_no_daemon() {
+    let dir = ToolDir::new();
+    let text = Outcome::of_success(&mut terminal_tool(dir.path()));
+    assert!(text.starts_with("• watchy isn't running\n"), "{text}");
+    assert_eq!(answer(dir.path(), &[]), json!({"daemon_status": null}));
+    assert!(!socket(dir.path()).exists());
+}
+
+#[test]
+fn colors_and_symbols_depend_on_the_terminal() {
+    let (daemon, _client, root) = start_watching();
+    let root_status = || {
+        let mut command = terminal_tool(daemon.dir.path());
+        command.arg("root-status").arg(&*root);
+        command
+    };
+    let path = root.path.display();
+    let colored = format!("\u{1b}[1m{path}\u{1b}[0m \u{1b}[32;1mis up to date");
+    let plain = format!("✓ {path} is up to date\n");
+    let (_, text) = in_terminal(&mut root_status());
+    assert!(text.contains(&colored), "{text}");
+    let (_, text) = in_terminal(root_status().env("NO_COLOR", "1"));
+    assert!(text.starts_with(&plain), "{text}");
+    let (_, text) = in_terminal(root_status().arg("--color=never"));
+    assert!(text.starts_with(&plain), "{text}");
+    let (_, text) = in_terminal(root_status().env("LC_ALL", "C").env("TERM", "dumb"));
+    assert!(text.starts_with('+') && text.is_ascii(), "{text}");
+    let text = Outcome::of_success(&mut root_status());
+    assert!(text.starts_with(&plain), "{text}");
+    let text = Outcome::of_success(root_status().arg("--color=always"));
+    assert!(text.contains(&colored), "{text}");
+}
 
 #[test]
 fn an_answer_that_cant_be_printed_is_an_error() {
@@ -24,8 +87,8 @@ fn an_answer_that_cant_be_printed_is_an_error() {
     });
     let of_watchy = [
         &["--help"][..],
-        &["help", "start"],
-        &["start", "--help"],
+        &["help", "watch"],
+        &["watch", "--help"],
         &["--version"],
         &["--version", "--json"],
         &["socket"],
@@ -58,6 +121,10 @@ fn the_version_names_the_build() {
     let modified = (!is_released).then_some(modified);
     assert_eq!(json["version"], json!(env!("CARGO_PKG_VERSION")));
     assert_eq!(json["program_modified"].get("secs"), modified.map(Value::from).as_ref());
+
+    let daemon = Daemon::start();
+    let status = answer(daemon.dir.path(), &["daemon-status"]);
+    assert_eq!(status["program_modified"], json["program_modified"], "{status}");
 }
 
 #[test]
@@ -65,7 +132,7 @@ fn errors_have_colors_but_never_those_of_an_argument() {
     let dir = ToolDir::new();
     let run = |args: &[&str]| Outcome::of(watchy(dir.path()).args(args)).stderr;
     for args in
-        [&["foo\u{1b}[31m"][..], &["start", "--no-pretty\u{1b}[31m"], &["version", "x"]]
+        [&["foo\u{1b}[31m"][..], &["list", "--no-pretty\u{1b}[31m"], &["version", "x"]]
     {
         let plain = run(&[args, &["--color=never"]].concat());
         assert!(plain.starts_with("error: ") && !plain.contains('\u{1b}'), "{plain}");
@@ -91,8 +158,55 @@ fn help_has_the_colors_that_the_user_wants() {
     };
     let (_, plain) = in_terminal(&mut help(&["--color=never", "--help"]));
     assert!(!plain.contains('\u{1b}'), "{plain}");
-    let colored = Outcome::of_success(&mut help(&["--color", "always", "help", "start"]));
+    let colored = Outcome::of_success(&mut help(&["--color", "always", "help", "watch"]));
     assert!(colored.contains('\u{1b}'), "{colored}");
+}
+
+#[test]
+fn names_in_errors_and_warnings_cant_control_the_terminal() {
+    let daemon = Daemon::start();
+    let root = temp_root();
+    let odd = root.join("x\u{1b}]0;owned\u{7}");
+    fs::create_dir(&odd).expect("directory created");
+    let error =
+        Outcome::of_failure(watchy(daemon.dir.path()).arg("unwatch").arg(&odd), 1);
+    assert!(error.contains(r"x\u{1b}]0;owned\u{7}"), "{error}");
+    set_mode(&odd, 0);
+    let watched = Outcome::of(watchy(daemon.dir.path()).arg("watch").arg(&*root));
+    set_mode(&odd, 0o700);
+    assert!(watched.stderr.contains(r"x\u{1b}]0;owned\u{7}"), "{}", watched.stderr);
+    for printed in [&error, &watched.stderr] {
+        assert!(!printed.contains(['\u{1b}', '\u{7}']), "{printed:?}");
+    }
+}
+
+#[test]
+fn hints_name_the_socket_that_the_user_gave() {
+    let dir = ToolDir::new();
+    let socket = dir.path().join("my sock");
+    let mut command = watchy(dir.path());
+    command.arg("--socket").arg(&socket);
+    let text = Outcome::of_success(&mut command);
+    let expected = format!("`watchy --socket '{}' watch`", socket.display());
+    assert!(text.contains(&expected), "{text}");
+}
+
+#[test]
+fn json_has_the_whole_status() {
+    let (daemon, _client, root) = start_watching_files(&["src/a"]);
+    let tool = |args: &[&str]| {
+        let mut command = terminal_tool(daemon.dir.path());
+        command.current_dir(root.join("src")).arg("--json").args(args);
+        Outcome::of_success(&mut command)
+    };
+    let status: DaemonStatus = parse(&tool(&["daemon-status"]));
+    assert_eq!(status.process_id.0, daemon.child.id());
+    let path = |path: &Path| path.to_str().expect("it is UTF-8").to_owned();
+    let status: RootStatus = parse(&tool(&["root-status"]));
+    assert_eq!(status.path.0, path(&root).into_bytes());
+    let answer: Value = parse(&tool(&["root-status"]));
+    let fields: Vec<_> = answer.as_object().expect("it is an object").keys().collect();
+    assert_eq!(fields, ["path", "state"], "nothing here is about the protocol");
 }
 
 #[test]
@@ -107,4 +221,45 @@ fn a_socket_that_json_cant_hold_is_an_error_before_a_daemon_starts() {
         assert!(error.starts_with("the answer has a path that isn't UTF-8"), "{error}");
     }
     assert!(!socket.exists(), "no daemon was started for this");
+}
+
+const NEEDS_DAEMON: [&[&str]; 4] =
+    [&["unwatch"], &["list"], &["daemon-status"], &["root-status"]];
+
+#[test]
+fn without_a_daemon_most_commands_fail_and_start_none() {
+    let dir = ToolDir::new();
+    for args in NEEDS_DAEMON {
+        let text = Outcome::of_failure(terminal_tool(dir.path()).args(args), 3);
+        assert!(text.starts_with("• watchy isn't running\n"), "{args:?}: {text}");
+        let mut command = terminal_tool(dir.path());
+        let json: Value =
+            parse(&Outcome::of_failure(command.arg("--json").args(args), 3));
+        assert_eq!(json, json!({"error": "the daemon isn't running"}), "{args:?}");
+        assert!(!socket(dir.path()).exists());
+    }
+}
+
+#[test]
+fn warnings_are_text_or_json() {
+    let daemon = Daemon::start();
+    write_config(daemon.dir.path(), "ignore_dirs = []");
+    let warning = "the daemon that is running keeps its settings";
+    let text = Outcome::of(watchy(daemon.dir.path()).arg("daemon-status"));
+    assert_eq!(text.code, Some(0));
+    assert!(text.stderr.starts_with(&format!("warning: {warning}")), "{}", text.stderr);
+    let json = Outcome::of(watchy(daemon.dir.path()).args(["daemon-status", "--json"]));
+    let json: Value = parse(&json.stderr);
+    let json = json["warning"].as_str().expect("there is a warning");
+    assert!(json.starts_with(warning), "{json}");
+}
+
+#[test]
+fn status_isnt_a_command_and_the_error_names_the_right_one() {
+    let dir = ToolDir::new();
+    let error = Outcome::of_failure(watchy(dir.path()).args(["status", "--json"]), 2);
+    let error: Value = parse(&error);
+    let expected = "there is no command `status`. To see the status of this directory, run \
+                    `watchy root-status`";
+    assert_eq!(error, json!({"error": expected}));
 }

@@ -394,6 +394,15 @@ impl Outcome {
     }
 }
 
+// <llm-prose>
+/// Extracts the root paths from `watchy list --json`. While a new daemon is still
+/// restoring a root, the other fields are null, so tests ignore them.
+// </llm-prose>
+pub fn paths_in(list: &Value) -> Vec<Value> {
+    let roots = list["roots"].as_array().expect("`roots` is a list");
+    roots.iter().map(|root| root["path"].clone()).collect()
+}
+
 pub fn output(command: &mut Command) -> Output {
     let output = command.output().expect("command ran");
     let stderr = String::from_utf8_lossy(&output.stderr);

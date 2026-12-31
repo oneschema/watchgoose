@@ -254,14 +254,18 @@ impl RegistryActor {
         match message {
             Message::List { reply } => {
                 let listed = self.directories.iter().filter_map(|(path, directory)| {
-                    let state = match directory {
+                    let (state, triggers) = match directory {
                         Directory::Watched(watched) => {
-                            ListedState::Watched(Arc::downgrade(&watched.root))
+                            let triggers = watched.triggers.iter().map(Trigger::listed);
+                            let root = Arc::downgrade(&watched.root);
+                            (ListedState::Watched(root), triggers.collect())
                         }
-                        Directory::Restoring { .. } => ListedState::Restoring,
+                        Directory::Restoring { .. } => {
+                            (ListedState::Restoring, Vec::new())
+                        }
                         Directory::NotRestored { .. } => return None,
                     };
-                    Some(ListedRoot { path: path.clone(), state })
+                    Some(ListedRoot { path: path.clone(), triggers, state })
                 });
                 let _ = reply.send(listed.collect());
             }

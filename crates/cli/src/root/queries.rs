@@ -5,6 +5,7 @@ use crate::{
     value::{Value, count, ms, precise_ms},
 };
 use std::{
+    collections::VecDeque,
     sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant},
 };
@@ -13,9 +14,13 @@ use tokio::sync::{
     mpsc::{self, error::TrySendError},
     watch,
 };
-use watchy_types::units::ProcessId;
+use watchy_types::{
+    root_status::{QueryStatus, QueryTimes},
+    units::ProcessId,
+};
 
 const MOST_RECENT: usize = 20;
+const USUAL_FROM: usize = 256;
 pub(super) const MAX_UNREAD: usize = 256;
 
 // <llm-prose>
@@ -38,8 +43,13 @@ impl StartedQueries {
             is_half_full: Notify::new(),
             not_recorded: AtomicUsize::new(0),
         };
-        let queries =
-            Queries { unread, recorded: 0, running: Vec::new(), recent: Vec::new() };
+        let queries = Queries {
+            unread,
+            recorded: 0,
+            running: Vec::new(),
+            recent: Vec::new(),
+            answered: AnsweredQueries::default(),
+        };
         (started, queries)
     }
 
@@ -124,6 +134,7 @@ pub(super) struct Queries {
     // </llm-prose>
     running: Vec<watch::Receiver<QueryRecord>>,
     recent: Vec<QueryRecord>,
+    answered: AnsweredQueries,
 }
 
 impl Queries {
@@ -141,10 +152,22 @@ impl Queries {
         for query in ended {
             let query = *query.borrow();
             self.recent.push(query);
+            if let Some(took) = query.answered_in() {
+                self.answered.add(took);
+            }
         }
         self.recent.sort_by_key(|query| query.ended);
         let excess = self.recent.len().saturating_sub(MOST_RECENT);
         self.recent.drain(..excess);
+    }
+
+    pub(super) fn status(&mut self, not_recorded: usize) -> QueryStatus {
+        self.read();
+        QueryStatus {
+            count: (self.recorded + not_recorded) as u64,
+            running: self.running.len() as u64,
+            times: self.answered.times(),
+        }
     }
 
     pub(super) fn describe(&mut self, not_recorded: usize) -> (Value, Value) {
@@ -161,6 +184,29 @@ impl Queries {
     }
 }
 
+#[derive(Debug, Default)]
+struct AnsweredQueries {
+    latest: VecDeque<Duration>,
+    slowest: Duration,
+}
+
+impl AnsweredQueries {
+    fn add(&mut self, took: Duration) {
+        if self.latest.len() == USUAL_FROM {
+            self.latest.pop_front();
+        }
+        self.latest.push_back(took);
+        self.slowest = self.slowest.max(took);
+    }
+
+    fn times(&self) -> Option<QueryTimes> {
+        let mut latest: Vec<_> = self.latest.iter().copied().collect();
+        latest.sort_unstable();
+        let usual = *latest.get(latest.len() / 2)?;
+        Some(QueryTimes { usual_us: usual.into(), slowest_us: self.slowest.into() })
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct QueryRecord {
     client: Option<ProcessId>,
@@ -172,6 +218,11 @@ struct QueryRecord {
 }
 
 impl QueryRecord {
+    fn answered_in(&self) -> Option<Duration> {
+        self.files?;
+        Some(self.ended? - self.settled)
+    }
+
     // <llm-prose>
     /// These are Watchman's field names.
     // </llm-prose>
@@ -260,6 +311,42 @@ mod tests {
         drop(running);
         queries.read();
         assert_eq!((queries.running.len(), queries.recent.len()), (0, MOST_RECENT));
+    }
+
+    #[test]
+    fn the_usual_time_follows_the_latest_queries_and_the_slowest_stays() {
+        let ms = Duration::from_millis;
+        let mut answered = AnsweredQueries::default();
+        assert_eq!(answered.times(), None);
+        answered.add(ms(900));
+        for _ in 0..USUAL_FROM {
+            answered.add(ms(3));
+        }
+        let times = |usual: Duration| QueryTimes {
+            usual_us: usual.into(),
+            slowest_us: ms(900).into(),
+        };
+        assert_eq!(answered.times(), Some(times(ms(3))));
+        for _ in 0..=USUAL_FROM / 2 {
+            answered.add(ms(5));
+        }
+        assert_eq!(answered.times(), Some(times(ms(5))));
+    }
+
+    #[test]
+    fn only_the_time_after_settling_counts_and_only_with_an_answer() {
+        let started = Instant::now();
+        let ms = Duration::from_millis;
+        let answered = QueryRecord {
+            client: None,
+            started,
+            settled: started + ms(500),
+            step: Step::Generating { waited: ms(1) },
+            ended: Some(started + ms(502)),
+            files: Some(0),
+        };
+        assert_eq!(answered.answered_in(), Some(ms(2)));
+        assert_eq!(QueryRecord { files: None, ..answered }.answered_in(), None);
     }
 
     #[test]

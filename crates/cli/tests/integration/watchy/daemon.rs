@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{answer, error, parse};
+use super::{answer, error, parse, utf8};
 use crate::harness::*;
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
-    os::unix::{fs::symlink, net::UnixListener},
+    os::unix::{
+        fs::{MetadataExt, symlink},
+        net::UnixListener,
+    },
     path::Path,
     thread,
+};
+use watchy_types::{
+    daemon_status::{DaemonStatus, LogTarget},
+    paths::PathBytes,
 };
 
 #[test]
@@ -82,7 +89,7 @@ fn a_daemon_that_ends_before_it_answers_hasnt_started() {
 fn users_daemon() -> (ToolDir, TempPath, Vec<u8>) {
     let dir = ToolDir::new();
     let root = temp_root();
-    Outcome::of_success(command(dir.path()).arg("watch").arg(&*root));
+    answer(dir.path(), &["watch", utf8(&root)]);
     let saved =
         fs::read(state_dir(dir.path()).join("state")).expect("the watch is saved");
     (dir, root, saved)
@@ -91,8 +98,39 @@ fn users_daemon() -> (ToolDir, TempPath, Vec<u8>) {
 fn assert_untouched(dir: &ToolDir, root: &Path, saved: &[u8]) {
     let state = fs::read(state_dir(dir.path()).join("state")).expect("file read");
     assert_eq!(state, saved);
-    let list: Value = parse(&Outcome::of_success(command(dir.path()).arg("watch-list")));
-    assert_eq!(list["roots"], json!([root]));
+    assert_eq!(paths_in(&answer(dir.path(), &["list"])), [json!(root)]);
+}
+
+#[test]
+fn a_socket_is_enough_for_a_separate_daemon() {
+    let (dir, root, saved) = users_daemon();
+    let place = temp_root();
+    let other = temp_root();
+    let socket = place.join("a.sock");
+    let files = place.join("a.sock.files");
+    let option = format!("--socket={}", socket.display());
+    let run = |args: &[&str]| answer(dir.path(), &[&[&*option], args].concat());
+
+    Outcome::of_failure(watchy(dir.path()).args([&option, "list"]), 3);
+    assert_eq!(run(&["stop"]), json!({"was_running": false}));
+    let left = fs::read_dir(&place).expect("directory read").count();
+    assert_eq!(left, 0, "only starting a daemon creates files");
+
+    let started = run(&["watch", utf8(&other)]);
+    assert_eq!(started["is_new"], json!(true), "{started}");
+    assert_eq!(paths_in(&run(&["list"])), [json!(*other)], "it has only its own watch");
+    let status: DaemonStatus =
+        serde_json::from_value(run(&["daemon-status"])).expect("valid");
+    let log = files.join("log").into_os_string().into_encoded_bytes();
+    assert_eq!(status.log, LogTarget::File(Some(PathBytes(log))));
+    assert_eq!(fs::metadata(&files).expect("there is one").mode() & 0o777, 0o700);
+    assert_untouched(&dir, &root, &saved);
+
+    assert_eq!(run(&["stop"]), json!({"was_running": true}));
+    assert_eq!(run(&["start"])["is_new"], json!(true));
+    assert_eq!(paths_in(&run(&["list"])), [json!(*other)], "it restores its own watch");
+    run(&["stop"]);
+    assert_untouched(&dir, &root, &saved);
 }
 
 #[test]
@@ -136,6 +174,7 @@ fn a_daemon_doesnt_start_with_the_state_of_a_newer_version() {
     write_config(dir.path(), "");
     assert_eq!(fs::read(&state).expect("file read"), newer);
     assert!(!state.with_added_extension("bad").exists(), "it isn't damaged");
+    Outcome::of_failure(watchy(dir.path()).arg("list"), 3);
 
     fs::write(&state, &saved).expect("file written");
     answer(dir.path(), &["start"]);

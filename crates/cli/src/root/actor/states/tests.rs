@@ -147,7 +147,7 @@ fn nothing_stays_behind_if_a_client_leaves_before_its_answer() {
     let (events, _) = EventSender::new();
     let registration = Registration::new(root);
     let name = SubscriptionName::new("other");
-    let subscriber = Subscriber::new(name, registration.id(), Value::Null, events);
+    let subscriber = Subscriber::new(name, registration.id(), None, Value::Null, events);
     let (reply, _) = oneshot::channel();
     root.send(Message::Subscribe { subscriber, registration, reply });
     // <llm-prose>
