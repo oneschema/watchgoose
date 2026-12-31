@@ -6,7 +6,8 @@ use crate::illumos::{IllumosDirs, IllumosPort};
 use crate::linux::{LinuxDirs, LinuxInotify};
 use crate::{
     convert::errno,
-    root::{OpenError, ResolvedRoot},
+    no_requests::RequestMemory,
+    root::{EventReach, OpenError, ResolvedRoot},
 };
 #[cfg(target_os = "macos")]
 use crate::{
@@ -44,7 +45,12 @@ pub struct Backend {
 
 impl Backend {
     #[cfg(target_os = "linux")]
-    pub fn open(root: ResolvedRoot, _fds: DirectoryFds) -> Result<Self, OpenError> {
+    pub fn open(
+        root: ResolvedRoot,
+        _reach: EventReach,
+        _fds: DirectoryFds,
+        _memory: &RequestMemory,
+    ) -> Result<Self, OpenError> {
         let inotify = LinuxInotify::new(root.as_path().to_owned())?;
         let event_sources = inotify.event_sources()?;
         let dirs = LinuxDirs::new(root.as_path().to_owned());
@@ -52,7 +58,12 @@ impl Backend {
     }
 
     #[cfg(target_os = "macos")]
-    pub fn open(root: ResolvedRoot, fds: DirectoryFds) -> Result<Self, OpenError> {
+    pub fn open(
+        root: ResolvedRoot,
+        _reach: EventReach,
+        fds: DirectoryFds,
+        _memory: &RequestMemory,
+    ) -> Result<Self, OpenError> {
         fds.fit(open_file_limits());
         let (dirs, stream) = macos::open(root.as_path())?;
         let kqueue = if fds.is_off() {
@@ -70,7 +81,12 @@ impl Backend {
     }
 
     #[cfg(target_os = "illumos")]
-    pub fn open(root: ResolvedRoot, _fds: DirectoryFds) -> Result<Self, OpenError> {
+    pub fn open(
+        root: ResolvedRoot,
+        _reach: EventReach,
+        _fds: DirectoryFds,
+        _memory: &RequestMemory,
+    ) -> Result<Self, OpenError> {
         let port = IllumosPort::new(root.as_path().to_owned())
             .map_err(|source| OpenError::Events { source })?;
         let event_sources = vec![port.event_source()];

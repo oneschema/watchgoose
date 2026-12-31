@@ -9,9 +9,12 @@
 
 mod backend;
 mod file;
+mod journal;
 pub(crate) mod nt;
+pub mod security;
+mod watch;
 
-pub use backend::EventSource;
+pub use backend::{Backend, EventSource, NativePlatform};
 pub use file::{Link, open_file, stat_path};
 use nt::{Directory, RawEntry, RawStat};
 use std::{
@@ -19,6 +22,9 @@ use std::{
     io,
     os::windows::io::{AsHandle, BorrowedHandle},
     time::{Duration, SystemTime, UNIX_EPOCH},
+};
+pub use watch::{
+    LatePackets, NativeWindows, RequestMemory, lost_request_blocks, request_memory,
 };
 use watchy_core::{
     errno::{Errno, ErrnoKind},

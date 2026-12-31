@@ -98,6 +98,24 @@ pub enum OpenError {
     // </llm-prose>
     #[error("can't watch `{}`, because FSEvents only accepts UTF-8 paths", path.display())]
     NotUtf8 { path: PathBuf },
+    // <llm-prose>
+    /// Returned only on Windows, for example for a root on a network share.
+    // </llm-prose>
+    #[error(
+        "can't watch `{}`, because it isn't on a local drive with a letter; \
+         watchy can't watch remote file systems on Windows",
+        path.display()
+    )]
+    NotOnLocalDrive { path: PathBuf },
+    // <llm-prose>
+    /// Returned only on Windows, for example for a USB stick with FAT32 or exFAT.
+    // </llm-prose>
+    #[error(
+        "can't watch `{}`, because the file system there ({file_system}) doesn't give files \
+         the IDs that watchy needs; use a directory on a drive with NTFS or ReFS",
+        path.display()
+    )]
+    NoFileIds { path: PathBuf, file_system: String },
 }
 
 #[cfg(unix)]

@@ -43,6 +43,8 @@ mod link;
 pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
+#[cfg(unix)]
+mod no_requests;
 mod open_files;
 mod regular_file;
 #[cfg(any(windows, test))]
@@ -69,10 +71,15 @@ pub use file::{open_file, stat_path};
 pub use link::Link;
 #[cfg(target_os = "linux")]
 pub use linux::mount_points_below;
+#[cfg(unix)]
+pub use no_requests::{LatePackets, RequestMemory, lost_request_blocks, request_memory};
 pub use open_files::{max_files_per_process, open_file_limits};
 pub use regular_file::{open_regular_file, read_regular_file};
 pub use root::{EventReach, LOST_REQUEST_LIMIT, OpenError, ResolvedRoot};
 #[cfg(not(target_os = "linux"))]
 pub use same_mounts::mount_points_below;
 #[cfg(windows)]
-pub use windows::{EventSource, Link, open_file, os_errno, stat_file, stat_path};
+pub use windows::{
+    Backend, EventSource, LatePackets, Link, NativePlatform, RequestMemory,
+    lost_request_blocks, open_file, os_errno, request_memory, stat_file, stat_path,
+};

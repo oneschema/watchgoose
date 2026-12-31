@@ -25,6 +25,7 @@ tempfile = "3"
 thiserror = "2"
 unicode-normalization = "0.1"
 watchy-core = { path = "crates/core" }
+watchy-sim = { path = "crates/sim" }
 windows-sys = { version = "0.61.2", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_WindowsProgramming"] }
 
 [workspace.lints.rust]
