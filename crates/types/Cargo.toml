@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "watchy-types"
+description = "Types that watchy's daemon and its clients share"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_bser.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

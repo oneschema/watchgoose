@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "watchy-cli"
+description = "A daemon and command-line tool that speak Watchman's protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "watchy_cli"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_bser.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+watchy-types.workspace = true
+
+[dev-dependencies]
+hegeltest.workspace = true
+
+[lints]
+workspace = true

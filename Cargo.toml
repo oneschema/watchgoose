@@ -12,6 +12,7 @@ license = "MPL-2.0"
 publish = false
 
 [workspace.dependencies]
+anyhow = "1"
 dhat = "0.3.3"
 dispatch2 = { version = "0.3.1", default-features = false, features = ["std"] }
 globset = "0.4.22"
@@ -23,6 +24,8 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 objc2-core-services = { version = "0.3.2", default-features = false, features = ["std", "FSEvents", "dispatch2"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSError", "NSFileManager", "NSPathUtilities", "NSString", "NSURL"] }
 rustix = { version = "1.1.7", features = ["event", "fs", "pipe", "process", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_bser = "0.4"
 # <llm-prose>
 # `float_roundtrip` makes parsing exact. Without it, a float can change in its last
 # digit.
@@ -43,6 +46,7 @@ watchy = { path = "crates/watchy" }
 watchy-core = { path = "crates/core" }
 watchy-sim = { path = "crates/sim" }
 watchy-sys = { path = "crates/sys" }
+watchy-types = { path = "crates/types" }
 windows-sys = { version = "0.61.2", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_WindowsProgramming"] }
 
 [workspace.lints.rust]
