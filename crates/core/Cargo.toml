@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "watchy-core"
+description = "Platform-independent engine and platform event logic for watchy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+dhat.workspace = true
+hegeltest.workspace = true
+
+[lints]
+workspace = true
