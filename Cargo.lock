@@ -643,6 +643,7 @@ name = "watchy-sys"
 version = "0.1.0"
 dependencies = [
  "dispatch2",
+ "hegeltest",
  "kstat-rs",
  "libc",
  "objc2-core-foundation",

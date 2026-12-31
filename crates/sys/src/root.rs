@@ -12,6 +12,24 @@ use thiserror::Error;
 use watchy_core::errno::Errno;
 
 // <llm-prose>
+/// Maximum number of memory blocks from closed roots' requests allowed on Windows before
+/// no other root can be opened.
+// </llm-prose>
+pub const LOST_REQUEST_LIMIT: usize = 64;
+
+// <llm-prose>
+/// How much of a root the system should generate events for.
+///
+/// Only Windows has this choice. On Linux and illumos, each watch is for one directory,
+/// and macOS always watches the whole tree.
+// </llm-prose>
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventReach {
+    Tree,
+    Directory,
+}
+
+// <llm-prose>
 /// The canonical path of a root.
 ///
 /// Symlinks are resolved because watchy looks up existing watches by this path and

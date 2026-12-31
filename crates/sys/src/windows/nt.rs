@@ -14,7 +14,10 @@ use std::{
     ptr::{null, null_mut},
     slice,
 };
-use watchy_core::errno::{Errno, ErrnoKind};
+use watchy_core::{
+    errno::{Errno, ErrnoKind},
+    platform::FileSystem,
+};
 use windows_sys::{
     Wdk::{
         Foundation::OBJECT_ATTRIBUTES,
@@ -22,19 +25,20 @@ use windows_sys::{
             FILE_DIRECTORY_FILE, FILE_ID_BOTH_DIR_INFORMATION,
             FILE_ID_EXTD_BOTH_DIR_INFORMATION, FILE_ID_INFORMATION,
             FILE_INFORMATION_CLASS, FILE_OPEN, FILE_OPEN_REPARSE_POINT,
-            FILE_STAT_INFORMATION, FILE_SYNCHRONOUS_IO_NONALERT,
+            FILE_STAT_INFORMATION, FILE_SYNCHRONOUS_IO_NONALERT, FS_INFORMATION_CLASS,
+            FileFsAttributeInformation, FileFsDeviceInformation,
             FileIdBothDirectoryInformation, FileIdExtdBothDirectoryInformation,
             FileIdInformation, FileStatInformation, NtCreateFile, NtQueryDirectoryFile,
-            NtQueryInformationFile,
+            NtQueryInformationFile, NtQueryVolumeInformationFile,
         },
     },
     Win32::{
         Foundation::{
             ERROR_INVALID_DATA, HANDLE, NTSTATUS, OBJ_CASE_INSENSITIVE, OBJ_DONT_REPARSE,
-            STATUS_INVALID_DEVICE_REQUEST, STATUS_INVALID_INFO_CLASS,
-            STATUS_INVALID_PARAMETER, STATUS_NO_MORE_FILES, STATUS_NO_SUCH_FILE,
-            STATUS_NOT_IMPLEMENTED, STATUS_NOT_SUPPORTED, STATUS_OBJECT_NAME_INVALID,
-            UNICODE_STRING,
+            STATUS_BUFFER_OVERFLOW, STATUS_INVALID_DEVICE_REQUEST,
+            STATUS_INVALID_INFO_CLASS, STATUS_INVALID_PARAMETER, STATUS_NO_MORE_FILES,
+            STATUS_NO_SUCH_FILE, STATUS_NOT_IMPLEMENTED, STATUS_NOT_SUPPORTED,
+            STATUS_OBJECT_NAME_INVALID, UNICODE_STRING,
         },
         Storage::FileSystem::{
             FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
@@ -59,6 +63,20 @@ pub(super) fn open(
 ) -> Result<OwnedHandle, NTSTATUS> {
     let flags = OBJ_DONT_REPARSE | OBJ_CASE_INSENSITIVE;
     create(root.as_raw_handle(), name, access, options | FILE_OPEN_REPARSE_POINT, flags)
+}
+
+pub(crate) const DIRECTORY_ONLY: u32 = FILE_DIRECTORY_FILE;
+
+// <llm-prose>
+/// Opens a full path such as `\??\D:\src`. Unlike `open`, this follows links because a
+/// root's path may pass through them.
+// </llm-prose>
+pub(crate) fn open_path(
+    path: &[u16],
+    access: u32,
+    options: u32,
+) -> Result<OwnedHandle, NTSTATUS> {
+    create(null_mut(), path, access, options, OBJ_CASE_INSENSITIVE)
 }
 
 fn create(
@@ -199,6 +217,92 @@ pub(super) fn is_refusal(status: NTSTATUS) -> bool {
         STATUS_NOT_SUPPORTED,
     ]
     .contains(&status)
+}
+
+pub(crate) fn file_system(file: BorrowedHandle<'_>) -> Result<FileSystem, NTSTATUS> {
+    Ok(match file_system_name(file)?.as_deref() {
+        Some("NTFS") => FileSystem::Ntfs,
+        Some("ReFS") => FileSystem::Refs,
+        Some(_) | None => FileSystem::Other,
+    })
+}
+
+// <llm-prose>
+/// Returns `Ok(None)` if the file system name is longer than 32 UTF-16 units.
+// </llm-prose>
+pub(crate) fn file_system_name(
+    file: BorrowedHandle<'_>,
+) -> Result<Option<String>, NTSTATUS> {
+    #[derive(Default)]
+    #[repr(C)]
+    struct AttributeInformation {
+        attributes: u32,
+        longest_component: i32,
+        name_bytes: u32,
+        name: [u16; 32],
+    }
+    // <llm-prose>
+    // SAFETY: `AttributeInformation` matches `FileFsAttributeInformation`'s three leading
+    // integers followed by the name's `u16` units, and every bit pattern is valid for
+    // integers.
+    // </llm-prose>
+    let answer =
+        unsafe { query_volume::<AttributeInformation>(file, FileFsAttributeInformation) };
+    let information = match answer {
+        Ok(information) => information,
+        Err(STATUS_BUFFER_OVERFLOW) => return Ok(None),
+        Err(status) => return Err(status),
+    };
+    let units = (information.name_bytes as usize / 2).min(information.name.len());
+    Ok(Some(String::from_utf16_lossy(&information.name[..units])))
+}
+
+pub(crate) fn is_remote(file: BorrowedHandle<'_>) -> Result<bool, NTSTATUS> {
+    #[derive(Default)]
+    #[repr(C)]
+    struct DeviceInformation {
+        device_type: u32,
+        characteristics: u32,
+    }
+    const FILE_REMOTE_DEVICE: u32 = 0x10;
+    // <llm-prose>
+    // SAFETY: `DeviceInformation` matches `FileFsDeviceInformation`'s layout, and every
+    // bit pattern is valid for its two `u32` fields.
+    // </llm-prose>
+    let information =
+        unsafe { query_volume::<DeviceInformation>(file, FileFsDeviceInformation)? };
+    Ok(information.characteristics & FILE_REMOTE_DEVICE != 0)
+}
+
+// <llm-prose>
+/// # Safety
+///
+/// `T` must be a struct the kernel can write for `class`, and every bit pattern must be
+/// valid for `T`.
+// </llm-prose>
+unsafe fn query_volume<T: Default>(
+    file: BorrowedHandle<'_>,
+    class: FS_INFORMATION_CLASS,
+) -> Result<T, NTSTATUS> {
+    let mut status_block = IO_STATUS_BLOCK::default();
+    let mut information = T::default();
+    // <llm-prose>
+    // SAFETY: `file` is an open handle, and the kernel writes at most `size_of::<T>()`
+    // bytes to `information`, which the caller guarantees matches `class` and accepts any
+    // bit pattern. As in `query`, the kernel finishes writing to `status_block` and
+    // `information` before returning, even for a handle opened for overlapped I/O (read
+    // in `ntoskrnl.exe`, Windows 11, ARM64).
+    // </llm-prose>
+    let status = unsafe {
+        NtQueryVolumeInformationFile(
+            file.as_raw_handle(),
+            &raw mut status_block,
+            (&raw mut information).cast(),
+            size_of::<T>() as u32,
+            class,
+        )
+    };
+    if status < 0 { Err(status) } else { Ok(information) }
 }
 
 pub(super) struct RawEntry<'a> {

@@ -45,6 +45,8 @@ pub mod linux;
 pub mod macos;
 mod open_files;
 mod regular_file;
+#[cfg(any(windows, test))]
+mod requests;
 mod root;
 #[cfg(not(target_os = "linux"))]
 mod same_mounts;
@@ -69,7 +71,7 @@ pub use link::Link;
 pub use linux::mount_points_below;
 pub use open_files::{max_files_per_process, open_file_limits};
 pub use regular_file::{open_regular_file, read_regular_file};
-pub use root::{OpenError, ResolvedRoot};
+pub use root::{EventReach, LOST_REQUEST_LIMIT, OpenError, ResolvedRoot};
 #[cfg(not(target_os = "linux"))]
 pub use same_mounts::mount_points_below;
 #[cfg(windows)]
