@@ -14,6 +14,7 @@ pub mod coverage;
 mod links;
 mod looks;
 mod losses;
+mod notes;
 pub mod observed;
 pub mod seen;
 mod watches;
@@ -25,8 +26,9 @@ use crate::{
         observed::Observed,
         seen::{Seen, diff, everything, visible, walk},
     },
-    fs::{Object, SimFs, Version},
+    fs::{EMFILE, Object, SimFs, Version},
     hidden::Hidden,
+    kqueue::KqueueKernel,
     owed::{Owed, Report},
     path::SimPath,
     platform::SimPlatform,
@@ -59,6 +61,11 @@ pub struct Checker<P> {
     // </llm-prose>
     hidden_links: BTreeSet<Object>,
     // <llm-prose>
+    // Files still open for writing when the current sync started. macOS reports those
+    // writes only when the file is closed.
+    // </llm-prose>
+    held_writes: BTreeSet<Object>,
+    // <llm-prose>
     // Watchy notices a setback only at the end of a sync, so the sync can have relied on
     // repeated timestamps.
     // </llm-prose>
@@ -81,6 +88,7 @@ pub struct Checker<P> {
     hidden: Option<Hidden>,
     unread: BTreeSet<RelPath>,
     owed: Owed,
+    unheard: Touched,
 }
 
 impl<P: SimPlatform> Checker<P> {
@@ -94,6 +102,7 @@ impl<P: SimPlatform> Checker<P> {
             store: Store::new(),
             changes_left_after_sync: 0,
             hidden_links: BTreeSet::new(),
+            held_writes: BTreeSet::new(),
             has_setback: false,
             known_links: Vec::new(),
             discoverable: BTreeMap::new(),
@@ -109,6 +118,7 @@ impl<P: SimPlatform> Checker<P> {
             hidden: None,
             unread: BTreeSet::new(),
             owed: Owed::default(),
+            unheard: Touched::default(),
         }
     }
 
@@ -175,14 +185,39 @@ impl<P: SimPlatform> Checker<P> {
         }
     }
 
+    // <llm-prose>
+    /// Runs a sync when a second root shares the open file descriptor limit.
+    ///
+    /// Returns `false` if the sync ran out of descriptors. In that case, results must be
+    /// right only where they have no error.
+    // </llm-prose>
+    pub fn crowded_round(
+        &mut self,
+        during: Vec<Scheduled>,
+        mode: SyncMode,
+    ) -> Result<bool, String> {
+        let (synced, touched) = self.sync_during(during, mode)?;
+        let had_descriptors = match synced {
+            Err(RootUnavailable(error)) => error != EMFILE,
+            Ok(()) => {
+                let unreadable = self.store.unreadable_paths();
+                unreadable.iter().all(|(_, error)| *error != EMFILE)
+            }
+        };
+        self.check_after_failures(synced, &touched, mode, had_descriptors)?;
+        self.finish_round();
+        Ok(had_descriptors)
+    }
+
     fn check_after_failures(
         &mut self,
         synced: Result<(), RootUnavailable>,
         touched: &Touched,
         mode: SyncMode,
+        had_descriptors: bool,
     ) -> Result<(), String> {
         let is_answer = answers_a_query(mode);
-        let has_failed = !self.world.borrow().injected.is_empty();
+        let has_failed = !had_descriptors || !self.world.borrow().injected.is_empty();
         if is_answer && !has_failed {
             return self.check_promises(synced, touched, mode);
         }
@@ -225,7 +260,7 @@ impl<P: SimPlatform> Checker<P> {
         mode: SyncMode,
     ) -> Result<(), String> {
         let (synced, touched) = self.sync_during(during, mode)?;
-        self.check_after_failures(synced, &touched, mode)?;
+        self.check_after_failures(synced, &touched, mode, true)?;
         self.finish_round();
         Ok(())
     }
@@ -260,7 +295,7 @@ impl<P: SimPlatform> Checker<P> {
         self.early_caller
             .fold(&self.store, Doubts::Include)
             .map_err(|error| format!("early caller: {error}"))?;
-        self.note_collected_events();
+        let unheard_changes = self.note_collected_events();
         self.world.borrow_mut().wait();
         let has_dropped_hints = self.has_dropped_hints();
         let had_loss =
@@ -280,7 +315,7 @@ impl<P: SimPlatform> Checker<P> {
             self.named_in_failed_syncs.extend(named);
         }
         self.has_setback = self.world.borrow().setbacks != setbacks_before;
-        let touched = self.note_synced(synced);
+        let touched = self.note_synced(synced, unheard_changes);
         if let Some(paths_before) = &paths_before
             && synced.is_ok()
             && touched.is_empty()
@@ -291,6 +326,7 @@ impl<P: SimPlatform> Checker<P> {
         }
         self.check_unopened()?;
         self.check_associations()?;
+        self.check_notes()?;
         Ok((synced, touched))
     }
 
@@ -314,14 +350,25 @@ impl<P: SimPlatform> Checker<P> {
         }
     }
 
-    fn note_collected_events(&mut self) {
+    fn note_collected_events(&mut self) -> usize {
         let mut world = self.world.borrow_mut();
-        self.owed.events_collected(world.take_reports());
+        let undelivered = world.fsevents.unread().collect();
+        self.owed.events_collected(world.take_reports(), undelivered);
+        self.unheard = world.take_heard();
+        world.unheard.len()
     }
 
-    fn note_synced(&mut self, synced: Result<(), RootUnavailable>) -> Touched {
+    fn note_synced(
+        &mut self,
+        synced: Result<(), RootUnavailable>,
+        unheard_changes: usize,
+    ) -> Touched {
         let mut world = self.world.borrow_mut();
         self.changes_left_after_sync = world.pending_changes();
+        if synced.is_ok() && self.has_crawled() {
+            world.unheard.drain(..unheard_changes);
+            self.unheard = Touched::default();
+        }
         let thrown_away = mem::take(&mut world.ports.thrown_away);
         world.ports.made.clear();
         let new = world.take_reports();
@@ -430,10 +477,9 @@ impl<P: SimPlatform> Checker<P> {
         let world = self.world.borrow();
         let is_unheard_copy = world.system.reports_every_link()
             && world.ports.is_unheard_copy(&world.fs, stat);
-        let has_unknown_change = world
-            .fs
-            .object_of(stat)
-            .is_some_and(|file| self.hidden_links.contains(&file));
+        let has_unknown_change = world.fs.object_of(stat).is_some_and(|file| {
+            self.hidden_links.contains(&file) || self.held_writes.contains(&file)
+        });
         // <llm-prose>
         // `has_unknown_change` applies only to covered files, because a check finds
         // changes without events in uncovered ones anyway.
@@ -458,11 +504,19 @@ impl<P: SimPlatform> Checker<P> {
         // `hidden_links` files that changed during it.
         // </llm-prose>
         if self.has_crawled() {
+            self.held_writes.clear();
             self.hidden_links.retain(|file| touched.objects.contains(file));
         }
         self.fold(mode)?;
         self.check_owed(mode)?;
         self.check_links(touched)?;
+        // <llm-prose>
+        // Because a kqueue's notes are never late, names must still be right even when
+        // events are late.
+        // </llm-prose>
+        if !self.unheard.is_empty() {
+            self.check_names(touched, mode)?;
+        }
         let real = {
             let world = self.world.borrow();
             match world.root_ino() {
@@ -680,6 +734,7 @@ impl<P: SimPlatform> Checker<P> {
             let actual = seen.get(path);
             let is_right = expected == actual
                 || self.is_touched(path, touched)
+                || self.unheard.contains(path)
                 || self.is_known_limit(path, expected, actual)
                 || self.is_unnoticed_mount(path, expected, actual)
                 || self.is_left_to_check(path, real, seen, mode);
@@ -703,7 +758,7 @@ impl<P: SimPlatform> Checker<P> {
     }
 
     // <llm-prose>
-    /// illumos may report a mount on a directory only to a process watching it.
+    /// illumos and macOS may report a mount on a directory only to a process watching it.
     // </llm-prose>
     fn is_unnoticed_mount(
         &self,
@@ -714,7 +769,7 @@ impl<P: SimPlatform> Checker<P> {
         let world = self.world.borrow();
         let has_mount_table = match world.system {
             System::Linux => true,
-            System::Illumos => false,
+            System::MacOs | System::Illumos => false,
         };
         let is_dir = |seen: Option<&Seen>| {
             seen.and_then(Seen::stat).is_some_and(|stat| stat.kind == FileKind::Dir)
@@ -758,6 +813,39 @@ impl<P: SimPlatform> Checker<P> {
         }
     }
 
+    fn check_names(&self, touched: &Touched, mode: SyncMode) -> Result<(), String> {
+        let world = self.world.borrow();
+        let Ok(root) = world.root_ino() else { return Ok(()) };
+        let real = self.walk_visible(&world.fs, root);
+        let seen = self.view();
+        #[derive(Debug, PartialEq, Eq)]
+        enum NamedFile {
+            Leaf { id: FileId, kind: FileKind, nlink: Option<u64> },
+            Other(Seen),
+        }
+        let find = |tree: &BTreeMap<RelPath, Seen>, path: &RelPath| {
+            tree.get(path).map(|seen| match seen {
+                Seen::Known { stat, .. } if stat.kind != FileKind::Dir => {
+                    let is_excused = self.is_hidden_link(&world.fs, stat);
+                    let nlink = (!is_excused).then_some(stat.nlink);
+                    NamedFile::Leaf { id: stat.id, kind: stat.kind, nlink }
+                }
+                Seen::Known { .. } | Seen::Failed(_) => NamedFile::Other(seen.clone()),
+            })
+        };
+        let is_untouched = |path: &&RelPath| !self.is_touched(path, touched);
+        for path in real.keys().chain(seen.keys()).filter(is_untouched) {
+            let expected = find(&real, path);
+            let actual = find(&seen, path);
+            if expected != actual && !self.is_left_to_check(path, &real, &seen, mode) {
+                return Err(format!(
+                    "P1: the name {path:?} is {expected:?}, but the view has {actual:?}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn check_unreadable_paths(&self) -> Result<(), String> {
         let listed: BTreeMap<_, _> = self.store.unreadable_paths().into_iter().collect();
         let unread: BTreeMap<_, _> = everything(&self.store)
@@ -795,12 +883,19 @@ impl<P: SimPlatform> Checker<P> {
         let paths = all.len();
         let dirs = all.values().filter(|state| state.is_dir()).count();
         let watches = world.inotify.watch_count();
+        let kqueue = world.kqueues.first();
+        let registrations = kqueue.map_or(0, KqueueKernel::registration_count);
         let associations = world.ports.association_count();
-        if watches > dirs || associations > paths {
+        if watches > dirs || registrations > dirs || associations > paths {
             return Err(format!(
-                "leaked: {watches} watches for {dirs} directories, and {associations} \
-                 associations for {paths} paths"
+                "leaked: {watches} watches and {registrations} registrations for {dirs} \
+                 directories, and {associations} associations for {paths} paths"
             ));
+        }
+        let platform = &self.engine.platform().platform;
+        let known = all.keys().filter(|path| platform.reports_names(path)).count();
+        if known != registrations {
+            return Err(format!("{registrations} are registered, and not {known}"));
         }
         let mut uncovered = self.engine.uncovered().iter();
         if let Some((path, _)) =
@@ -848,6 +943,7 @@ impl<P: SimPlatform> Checker<P> {
                 looks_alike
                     || self.unread.contains(path)
                     || touched.contains(path)
+                    || self.unheard.contains(path)
                     || self.is_excused(path, state)
                     || self.is_left_to_check(path, real, seen, mode)
             };

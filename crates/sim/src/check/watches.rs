@@ -13,7 +13,7 @@ impl<P: SimPlatform> Checker<P> {
         let world = self.world.borrow();
         match world.system {
             System::Linux => {}
-            System::Illumos => return Ok(()),
+            System::MacOs | System::Illumos => return Ok(()),
         }
         for (path, state) in self.store.dirs() {
             let Some(known) = self.known_ino(&path) else { continue };

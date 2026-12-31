@@ -59,6 +59,10 @@ impl InotifyKernel {
         self.watches.len()
     }
 
+    pub fn take_events(&mut self) -> Vec<InotifyEvent> {
+        self.queue.drain(..).collect()
+    }
+
     pub fn add_watch(&mut self, ino: Ino) -> Result<Wd, Errno> {
         if let Some(wd) = self.wd_of(ino) {
             return Ok(wd);
@@ -112,6 +116,7 @@ impl InotifyKernel {
             // writes through `mmap`, which the simulation doesn't have.
             // </llm-prose>
             Effect::WrittenWithoutName(_)
+            | Effect::ClosedAfterWrite(_)
             | Effect::UnmountAttempted
             | Effect::RolledBack => {}
             Effect::AttributesChanged(entry) => {

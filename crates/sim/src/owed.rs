@@ -7,7 +7,7 @@
 //! [`Report`] for each change watchy has a sign of, and a result must list its path.
 // </llm-prose>
 
-use crate::{hidden::Hidden, world::World};
+use crate::{fsevents::EventNumber, hidden::Hidden, world::World};
 use std::collections::BTreeSet;
 use watchy_core::{path::RelPath, ports::AssociationId, store::Store};
 
@@ -23,6 +23,7 @@ pub(crate) enum Sign {
     /// Watchy must report this path even if nothing exists there anymore.
     // </llm-prose>
     Named,
+    NamedBy(EventNumber),
     Association(AssociationId),
     // <llm-prose>
     /// Watchy removed the association before reading the event, leaving the path
@@ -33,7 +34,7 @@ pub(crate) enum Sign {
     /// A directory above the path moved, so watchy reports the path only if it remembers
     /// it.
     // </llm-prose>
-    Below,
+    Below(Option<EventNumber>),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -44,6 +45,7 @@ pub(crate) struct Owed {
     /// them.
     // </llm-prose>
     due_later: Vec<Report>,
+    undelivered: BTreeSet<EventNumber>,
 }
 
 impl Owed {
@@ -58,7 +60,9 @@ impl Owed {
                 as_before.contains(&report.path)
                     || world.ports.was_about_volume(&world.fs, id)
             }
-            Sign::Named | Sign::Association(_) | Sign::Below => false,
+            Sign::Named | Sign::NamedBy(_) | Sign::Association(_) | Sign::Below(_) => {
+                false
+            }
         };
         self.due.retain(|report| !is_undone(report));
         self.due_later.retain(|report| !is_undone(report));
@@ -75,16 +79,21 @@ impl Owed {
                 && hidden.is_none_or(|hidden| hidden.is_reported(&report.path))
         });
         self.due.extend(new.filter(|report| match report.sign {
-            Sign::Named => true,
+            Sign::Named | Sign::NamedBy(_) => true,
             Sign::Association(_) | Sign::ThrownAway(_) => {
                 store.get(&report.path).is_some()
             }
-            Sign::Below => store.record(&report.path).is_some(),
+            Sign::Below(_) => store.record(&report.path).is_some(),
         }));
     }
 
-    pub(crate) fn events_collected(&mut self, new: Vec<Report>) {
+    pub(crate) fn events_collected(
+        &mut self,
+        new: Vec<Report>,
+        undelivered: BTreeSet<EventNumber>,
+    ) {
         self.due_later.extend(new);
+        self.undelivered = undelivered;
     }
 
     // <llm-prose>
@@ -108,7 +117,9 @@ impl Owed {
         }
         self.due_later.extend(new.extract_if(.., |report| match report.sign {
             Sign::ThrownAway(_) => true,
-            Sign::Named | Sign::Association(_) | Sign::Below => false,
+            Sign::Named | Sign::NamedBy(_) | Sign::Association(_) | Sign::Below(_) => {
+                false
+            }
         }));
         self.forget_undone(world);
         new
@@ -129,14 +140,18 @@ impl Owed {
         store: &Store,
         looks_at_uncovered: bool,
     ) -> Option<&Report> {
+        let is_delivered = |event: EventNumber| !self.undelivered.contains(&event);
         self.due.iter().find(|report| match report.sign {
             Sign::Named | Sign::Association(_) => true,
+            Sign::NamedBy(event) => is_delivered(event),
             Sign::ThrownAway(_) => looks_at_uncovered,
             // <llm-prose>
             // Watchy may have dropped the tombstone since then. A caller with a clock
             // older than that gets a fresh result.
             // </llm-prose>
-            Sign::Below => store.record(&report.path).is_some(),
+            Sign::Below(event) => {
+                event.is_none_or(is_delivered) && store.record(&report.path).is_some()
+            }
         })
     }
 }

@@ -9,15 +9,25 @@
 
 use crate::{
     fs::{EACCES, ENOENT, Object, SimFs},
-    world::SharedWorld,
+    world::{OpenDescriptor, SharedWorld, System},
 };
 use std::{collections::BTreeSet, time::Duration};
 use watchy_core::{
     dirs::{DirSys, Entry, EventSupport, Found, Mount},
     errno::Errno,
     path::{Name, RelPath},
-    stat::{Ino, Stat, Timestamp},
+    stat::{FileKind, Ino, Stat, Timestamp},
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListedMetadata {
+    None,
+    // <llm-prose>
+    /// Includes metadata only for regular files. This models watchy's macOS listing,
+    /// where metadata for other kinds might not match a stat.
+    // </llm-prose>
+    Files,
+}
 
 #[derive(Clone, Debug)]
 pub struct SimDirs {
@@ -45,15 +55,17 @@ impl DirSys for SimDirs {
     fn open_root(&mut self) -> Result<DirHandle, Errno> {
         let mut world = self.world.borrow_mut();
         world.enter_call(format_args!("open root"))?;
-        DirHandle::open(&world.fs, world.root_ino()?)
+        let file = world.take_descriptor()?;
+        DirHandle::open(&world.fs, world.root_ino()?, file)
     }
 
     fn open_dir(&mut self, root: &DirHandle, path: &RelPath) -> Result<DirHandle, Errno> {
         let mut world = self.world.borrow_mut();
         world.enter_call(format_args!("open {path:?}"))?;
+        let file = world.take_descriptor()?;
         let root = root.live_ino(&world.fs).ok_or(ENOENT)?;
         let ino = world.fs.resolve_from(root, path)?;
-        DirHandle::open(&world.fs, ino)
+        DirHandle::open(&world.fs, ino, file)
     }
 
     fn open_parent(
@@ -84,6 +96,14 @@ impl DirSys for SimDirs {
         world.enter_call(format_args!("fstat"))?;
         world.looks.stats += 1;
         let mount = (!world.hides_mounts).then_some(dir.mount);
+        // <llm-prose>
+        // On macOS, watchy opens directories with `O_EVTONLY`, and a deleted directory
+        // can't be statted through such a file descriptor. This also fails for a root
+        // from `open_root`, even though the real one doesn't use `O_EVTONLY`.
+        // </llm-prose>
+        if world.system == System::MacOs && dir.live_ino(&world.fs).is_none() {
+            return Err(ENOENT);
+        }
         Ok(Found { stat: dir.stat(&world.fs), mount })
     }
 
@@ -91,7 +111,13 @@ impl DirSys for SimDirs {
         let mut world = self.world.borrow_mut();
         world.enter_call(format_args!("open for reading"))?;
         world.looks.listings += 1;
-        DirReader::open(&world.fs, dir)
+        // <llm-prose>
+        // Real listings open a second descriptor, except on macOS when `getattrlistbulk`
+        // works.
+        // </llm-prose>
+        let opens_again = world.system != System::MacOs || world.lists_names_only;
+        let file = if opens_again { Some(world.take_descriptor()?) } else { None };
+        DirReader::open(&world.fs, dir, file)
     }
 
     fn read_dir(&mut self, reader: &mut DirReader) -> Result<Option<Vec<Entry>>, Errno> {
@@ -102,18 +128,30 @@ impl DirSys for SimDirs {
         // names.
         // </llm-prose>
         let Some((name, _)) = reader.next_entry(&world.fs) else { return Ok(None) };
-        Ok(Some(vec![Entry { name, found: None }]))
+        let found = match world.listed_metadata {
+            ListedMetadata::None => None,
+            ListedMetadata::Files if world.lists_names_only => None,
+            ListedMetadata::Files => reader.find_file(&world.fs, &name),
+        };
+        Ok(Some(vec![Entry { name, found }]))
     }
 
     fn event_support(&mut self, dir: &DirHandle) -> Result<EventSupport, Errno> {
         let mut world = self.world.borrow_mut();
         world.enter_call(format_args!("fstatfs"))?;
-        Ok(if dir.is_remote { EventSupport::Partial } else { EventSupport::Local })
+        Ok(if dir.is_remote || world.has_no_cookies(dir.mount.id) {
+            EventSupport::Partial
+        } else if world.system == System::MacOs {
+            EventSupport::LocalWithNotes
+        } else {
+            EventSupport::Local
+        })
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct DirHandle {
+    _file: OpenDescriptor,
     dir: Object,
     opened: Stat,
     mount: Mount,
@@ -121,10 +159,11 @@ pub struct DirHandle {
 }
 
 impl DirHandle {
-    fn open(fs: &SimFs, ino: Ino) -> Result<Self, Errno> {
+    fn open(fs: &SimFs, ino: Ino, file: OpenDescriptor) -> Result<Self, Errno> {
         let inode = fs.inode(ino).ok_or(ENOENT)?;
         fs.entries(ino)?;
         Ok(Self {
+            _file: file,
             dir: fs.object(ino).ok_or(ENOENT)?,
             opened: fs.stat_inode(ino),
             mount: inode.mount,
@@ -152,19 +191,32 @@ impl DirHandle {
 
 #[derive(Debug)]
 pub struct DirReader {
+    _file: Option<OpenDescriptor>,
     dir: DirHandle,
     returned: BTreeSet<(Name, Ino)>,
 }
 
 impl DirReader {
-    fn open(fs: &SimFs, dir: &DirHandle) -> Result<Self, Errno> {
+    fn open(
+        fs: &SimFs,
+        dir: &DirHandle,
+        file: Option<OpenDescriptor>,
+    ) -> Result<Self, Errno> {
         if let Some(ino) = dir.live_ino(fs) {
             if !fs.is_readable(ino) {
                 return Err(EACCES);
             }
             fs.entries(ino)?;
         }
-        Ok(Self { dir: dir.clone(), returned: BTreeSet::new() })
+        Ok(Self { _file: file, dir: dir.clone(), returned: BTreeSet::new() })
+    }
+
+    fn find_file(&self, fs: &SimFs, name: &Name) -> Option<Found> {
+        let dir = self.dir.live_ino(fs)?;
+        let ino = fs.lookup_in(dir, name.as_bytes()).ok()?;
+        let stat = fs.stat_inode(ino);
+        let mount = Some(fs.inode(ino)?.mount);
+        (stat.kind == FileKind::File).then_some(Found { stat, mount })
     }
 
     // <llm-prose>

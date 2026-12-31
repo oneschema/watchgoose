@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use crate::fs::{Body, EACCES, SimFs};
+use crate::{
+    fs::{Body, EACCES, SimFs},
+    world::World,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use watchy_core::{
     errno::Errno,
@@ -76,6 +79,27 @@ pub(super) fn everything(store: &Store) -> BTreeMap<RelPath, State> {
         found.extend(store.get(&path).map(|state| (path, state)));
     }
     found
+}
+
+// <llm-prose>
+/// Checks that the paths and IDs in `store` match `world`.
+///
+/// Call this only if nothing changed during or after the last sync and `store` hides no
+/// paths.
+// </llm-prose>
+pub fn check_names(world: &World, store: &Store) -> Result<(), String> {
+    let root = match world.root_ino() {
+        Ok(root) if world.fs.entries(root).is_ok() && world.fs.is_readable(root) => root,
+        Ok(_) | Err(_) => return Ok(()),
+    };
+    let id_of = |(path, seen): (RelPath, Seen)| (path, seen.stat().map(|stat| stat.id));
+    let expected: BTreeMap<_, _> = walk(&world.fs, root).into_iter().map(id_of).collect();
+    let actual: BTreeMap<_, _> = visible(store).into_iter().map(id_of).collect();
+    if expected == actual {
+        Ok(())
+    } else {
+        Err(format!("names: {expected:?}, but the view has {actual:?}"))
+    }
 }
 
 pub(super) fn walk(fs: &SimFs, root: Ino) -> BTreeMap<RelPath, Seen> {

@@ -58,6 +58,11 @@ pub enum CaseRule {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InodeReuse {
+    // <llm-prose>
+    /// Tests choose this to simulate another process keeping every deleted directory
+    /// open.
+    // </llm-prose>
+    Never,
     AtOnce,
     // <llm-prose>
     /// Reuses an inode number only after the system clock has moved past the deletion
@@ -220,6 +225,7 @@ struct OpenFile {
     dir: Object,
     name: Name,
     is_name_removed: bool,
+    has_written: bool,
     is_closed: bool,
 }
 
@@ -286,6 +292,7 @@ pub enum Effect {
     /// while the file still exists under another name.
     // </llm-prose>
     WrittenWithoutName(Ino),
+    ClosedAfterWrite(Ino),
     AttributesChanged(Dirent),
     // <llm-prose>
     /// The `Dirent` has the inode that the name now refers to.
@@ -578,6 +585,11 @@ impl SimFs {
         self.open_files().any(|open| open.file.ino == ino && open.is_name_removed)
     }
 
+    pub(crate) fn written_open_files(&self) -> BTreeSet<Object> {
+        let written = self.open_files().filter(|open| open.has_written);
+        written.map(|open| open.file).collect()
+    }
+
     // <llm-prose>
     /// Returns whether a file is open anywhere below `dir`, with three caveats:
     ///
@@ -615,6 +627,7 @@ impl SimFs {
             | Effect::Written(_)
             | Effect::WrittenWhileOpen(_)
             | Effect::WrittenWithoutName(_)
+            | Effect::ClosedAfterWrite(_)
             | Effect::AttributesChanged(_)
             | Effect::MountChanged(_)
             | Effect::UnmountAttempted
@@ -743,6 +756,7 @@ impl SimFs {
             dir: self.object(entry.dir).expect("the entry's directory exists"),
             name: entry.name,
             is_name_removed: false,
+            has_written: false,
             is_closed: false,
         });
         Ok(Vec::new())
@@ -750,6 +764,7 @@ impl SimFs {
 
     fn write_open(&mut self, descriptor: Descriptor) -> Result<Vec<Effect>, Errno> {
         let open = self.open_file(descriptor)?;
+        open.has_written = true;
         let OpenFile { file, dir, name, .. } = open.clone();
         if !self.exists(file) {
             return Ok(Vec::new());
@@ -765,6 +780,10 @@ impl SimFs {
     fn close(&mut self, descriptor: Descriptor) -> Result<Vec<Effect>, Errno> {
         let open = self.open_file(descriptor)?;
         open.is_closed = true;
+        let OpenFile { file, has_written, .. } = *open;
+        if has_written && self.exists(file) {
+            return Ok(vec![Effect::ClosedAfterWrite(file.ino)]);
+        }
         Ok(Vec::new())
     }
 
@@ -822,6 +841,7 @@ impl SimFs {
         };
         let now = self.coarse_now();
         let is_reusable = |freed_at: Timestamp| match reuse {
+            InodeReuse::Never => false,
             InodeReuse::AtOnce => true,
             InodeReuse::WithNewTimestamp => freed_at < now,
         };

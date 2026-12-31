@@ -504,7 +504,7 @@ impl<D: DirSys, S: PortSys<D::Dir>> Ports<D, S> {
             .existing_coverage(target, stat)
             .unwrap_or_else(|| self.associate(target, stat));
         let coverage = match self.dirs.event_support(dir)? {
-            EventSupport::Local => armed,
+            EventSupport::Local | EventSupport::LocalWithNotes => armed,
             EventSupport::Partial => Coverage::Uncovered(Uncovered::NoEvents),
         };
         let stat = self.dirs.stat_dir(dir)?.stat;

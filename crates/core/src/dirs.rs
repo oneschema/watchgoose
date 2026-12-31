@@ -147,6 +147,15 @@ pub enum EventSupport {
     // </llm-prose>
     Local,
     // <llm-prose>
+    /// APFS on macOS, where watchy also registers directories with a kqueue (see
+    /// [`crate::kqueue`]).
+    ///
+    /// When a create, delete, or rename in a registered directory returns, a note is
+    /// already posted to the kqueue. HFS+ is only `Local`, because on HFS+ a failed
+    /// rename can remove a name without generating a note.
+    // </llm-prose>
+    LocalWithNotes,
+    // <llm-prose>
     /// Watchy doesn't rely on events here, and background checks periodically reread the
     /// directory. This applies to:
     ///
@@ -222,6 +231,10 @@ impl<D> OpenDirs<D> {
         &self.open.last().expect("a directory was just added").dir
     }
 
+    pub(crate) fn close_all(&mut self) {
+        self.open.clear();
+    }
+
     fn close(&mut self, path: &RelPath) {
         self.open.retain(|open| !open.path.is_at_or_below(path));
     }
@@ -254,6 +267,35 @@ impl<D> OpenDirs<D> {
             }
         };
         Ok(Observation { observed, found })
+    }
+
+    // <llm-prose>
+    /// On illumos, the event-port code relies on `stat` to open the parent directory, so
+    /// it uses `read_names`, which drops the metadata.
+    // </llm-prose>
+    pub(crate) fn read_entries<S: DirSys<Dir = D>>(
+        &mut self,
+        dirs: &mut S,
+        path: &RelPath,
+    ) -> Result<BTreeSet<Name>, Errno> {
+        let mut reader = dirs.start_reading(self.dir(path))?;
+        let mut names = Vec::new();
+        loop {
+            let observed = dirs.now();
+            let Some(batch) = dirs.read_dir(&mut reader)? else {
+                return Ok(names.into_iter().collect());
+            };
+            for Entry { name, found } in batch {
+                let child = path.join(&name);
+                match found {
+                    Some(found) => {
+                        self.seen.insert(child, Observation { observed, found })
+                    }
+                    None => self.seen.remove(&child),
+                };
+                names.push(name);
+            }
+        }
     }
 
     pub(crate) fn dir(&self, path: &RelPath) -> &D {
@@ -293,4 +335,104 @@ pub(crate) fn read_names<D: DirSys>(
         names.extend(batch.into_iter().map(|entry| entry.name));
     }
     Ok(names.into_iter().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stat::{DeviceId, FileId, Gid, Ino, Permissions, Uid};
+    use std::mem;
+
+    #[derive(Debug)]
+    struct SlowDirs {
+        clock: i64,
+        listed_metadata: bool,
+    }
+
+    impl SlowDirs {
+        fn look(&mut self) -> Found {
+            let time = Timestamp { secs: self.clock, nanos: 0 };
+            self.clock += 10;
+            let stat = Stat {
+                kind: FileKind::File,
+                id: FileId::from_unix(DeviceId(1), Ino(1)),
+                size: 0,
+                permissions: Permissions::new(0o644),
+                uid: Uid(0),
+                gid: Gid(0),
+                nlink: 1,
+                mtime: time,
+                ctime: time,
+                birth: None,
+            };
+            Found { stat, mount: None }
+        }
+    }
+
+    impl DirSys for SlowDirs {
+        type Dir = ();
+        type Reader = bool;
+
+        fn now(&mut self) -> Timestamp {
+            Timestamp { secs: self.clock, nanos: 0 }
+        }
+
+        fn uptime(&mut self) -> Duration {
+            Duration::ZERO
+        }
+
+        fn open_root(&mut self) -> Result<(), Errno> {
+            Ok(())
+        }
+
+        fn open_dir(&mut self, _root: &(), _path: &RelPath) -> Result<(), Errno> {
+            Ok(())
+        }
+
+        fn open_parent(&mut self, _root: &(), _path: &RelPath) -> Result<(), Errno> {
+            Ok(())
+        }
+
+        fn stat_in(&mut self, _dir: &(), _name: &Name) -> Result<Found, Errno> {
+            Ok(self.look())
+        }
+
+        fn stat_dir(&mut self, _dir: &()) -> Result<Found, Errno> {
+            Ok(self.look())
+        }
+
+        fn start_reading(&mut self, _dir: &()) -> Result<bool, Errno> {
+            Ok(true)
+        }
+
+        fn read_dir(&mut self, is_first: &mut bool) -> Result<Option<Vec<Entry>>, Errno> {
+            if !mem::take(is_first) {
+                return Ok(None);
+            }
+            let found = self.look();
+            let found = self.listed_metadata.then_some(found);
+            let name = Name::new(b"file").expect("name is valid");
+            Ok(Some(vec![Entry { name, found }]))
+        }
+
+        fn event_support(&mut self, _dir: &()) -> Result<EventSupport, Errno> {
+            Ok(EventSupport::Local)
+        }
+    }
+
+    #[test]
+    fn an_observation_has_a_time_from_before_the_look() {
+        let file = RelPath::new(b"file").expect("path is valid");
+        for listed_metadata in [false, true] {
+            let mut dirs = SlowDirs { clock: 100, listed_metadata };
+            let mut open = OpenDirs { root: (), open: Vec::new(), seen: HashMap::new() };
+            let names = open
+                .read_entries(&mut dirs, &RelPath::root())
+                .expect("the directory is readable");
+            assert_eq!(names.len(), 1);
+            let Observation { observed, found } =
+                open.stat(&mut dirs, &file).expect("the file is there");
+            assert_eq!(observed, found.stat.ctime, "listed_metadata: {listed_metadata}");
+        }
+    }
 }

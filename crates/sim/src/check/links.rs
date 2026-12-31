@@ -6,6 +6,7 @@ use crate::{
         coverage::looks_at,
         seen::{everything, walk},
     },
+    fs::SimFs,
     platform::SimPlatform,
     world::Touched,
 };
@@ -13,7 +14,7 @@ use std::{collections::BTreeSet, mem};
 use watchy_core::{
     engine::SyncMode,
     path::RelPath,
-    stat::{FileKind, Ino},
+    stat::{FileKind, Ino, Stat},
     store::State,
     uncovered::Uncovered,
 };
@@ -22,6 +23,7 @@ impl<P: SimPlatform> Checker<P> {
     pub(super) fn find_hidden_links(&mut self) {
         let mut world = self.world.borrow_mut();
         let linked = mem::take(&mut world.linked);
+        self.held_writes = world.unreported_writes();
         let uncovered = self.engine.uncovered().iter();
         self.known_links = uncovered
             .filter(|(_, reason)| *reason == Uncovered::SeveralLinks)
@@ -121,5 +123,9 @@ impl<P: SimPlatform> Checker<P> {
             let had_a_chance = settled_names > 1 && !touched.objects.contains(file);
             world.fs.exists(*file) && !had_a_chance && !known.contains(&file.ino)
         });
+    }
+
+    pub(super) fn is_hidden_link(&self, fs: &SimFs, stat: &Stat) -> bool {
+        fs.object_of(stat).is_some_and(|file| self.hidden_links.contains(&file))
     }
 }

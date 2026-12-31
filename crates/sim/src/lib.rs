@@ -7,8 +7,10 @@
 pub mod check;
 pub mod dirs;
 pub mod fs;
+pub mod fsevents;
 mod hidden;
 pub mod inotify;
+pub mod kqueue;
 mod owed;
 pub mod path;
 pub mod platform;

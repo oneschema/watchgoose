@@ -2,5 +2,6 @@
 
 mod helpers;
 mod inotify;
+mod macos;
 mod platforms;
 mod ports;

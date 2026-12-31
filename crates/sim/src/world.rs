@@ -11,23 +11,29 @@
 // </llm-prose>
 
 use crate::{
+    dirs::ListedMetadata,
     fs::{
-        Body, CaseRule, Dirent, Effect, Object, Op, Place, PortFailure, SimFs, Version,
+        Body, CaseRule, Dirent, EMFILE, Effect, Object, Op, Place, PortFailure, SimFs,
+        TOP, Version,
     },
+    fsevents::{EventNumber, FseventsKernel, Spelling},
     inotify::InotifyKernel,
+    kqueue::{KqueueKernel, QueueId},
     owed::{Report, Sign},
     path::SimPath,
     ports::{PortKernel, SentEvent},
 };
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet, VecDeque},
     fmt, mem,
     rc::Rc,
     time::Duration,
 };
 use watchy_core::{
+    dirs::MountId,
     errno::Errno,
+    kqueue::RegistrationId,
     path::RelPath,
     stat::{Ino, Stat},
 };
@@ -91,17 +97,25 @@ impl Scheduled {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum System {
     Linux,
+    MacOs,
     Illumos,
 }
 
 impl System {
+    fn reports_writes_at_close(self) -> bool {
+        match self {
+            Self::MacOs => true,
+            Self::Linux | Self::Illumos => false,
+        }
+    }
+
     // <llm-prose>
     /// On illumos, watchy watches the files themselves, and events have no names.
     // </llm-prose>
     pub(crate) fn reports_every_link(self) -> bool {
         match self {
             Self::Illumos => true,
-            Self::Linux => false,
+            Self::Linux | Self::MacOs => false,
         }
     }
 }
@@ -111,7 +125,34 @@ pub struct World {
     pub fs: SimFs,
     pub inotify: InotifyKernel,
     pub ports: PortKernel,
+    pub fsevents: FseventsKernel,
+    pub kqueues: Vec<KqueueKernel>,
+    // <llm-prose>
+    /// Withholds macOS kqueue notes from the parent directory on mount.
+    ///
+    /// Every mount method we tried on macOS did post a note, but we haven't tried them
+    /// all.
+    // </llm-prose>
+    pub hides_mounts_from_parent: bool,
+    // <llm-prose>
+    /// Limits open file descriptors. This applies only on macOS, because watchy keeps
+    /// many directories open only there.
+    // </llm-prose>
+    pub descriptor_limit: usize,
+    open_descriptors: OpenDescriptors,
+    // <llm-prose>
+    /// Omits metadata from directory listings, matching macOS when `getattrlistbulk`
+    /// fails.
+    // </llm-prose>
+    pub lists_names_only: bool,
+    // <llm-prose>
+    /// Fails a future attempt to take a descriptor (`take_descriptor`) with `EMFILE`: `1`
+    /// fails the next attempt, `2` fails the one after it, and `0` fails none.
+    // </llm-prose>
+    pub failing_descriptor: Cell<u64>,
+    pub(crate) refused_descriptors: Cell<usize>,
     pub(crate) overflows_read: usize,
+    pub listed_metadata: ListedMetadata,
     // <llm-prose>
     /// Hides mounts, matching Linux before version 5.8.
     // </llm-prose>
@@ -131,9 +172,10 @@ pub struct World {
     // <llm-prose>
     /// Files whose writes watchy may miss, so tests accept stale results for them.
     ///
-    /// On Linux, an event names only the path a program used, so watchy can miss writes
-    /// through an unknown hard link or a deleted name. `check::Checker` clears this set
-    /// before each sync.
+    /// On Linux and macOS, an event names only the path a program used, so watchy can
+    /// miss writes through an unknown hard link or a deleted name. On macOS, closing a
+    /// file that has had several hard links can generate an event with any of those
+    /// names, or no event at all. `check::Checker` clears this set before each sync.
     // </llm-prose>
     pub(crate) linked: BTreeSet<Object>,
     pub(crate) ever_linked: BTreeSet<Object>,
@@ -152,7 +194,15 @@ pub struct World {
     pub(crate) setbacks: usize,
     pub(crate) name_changes: Vec<NameChange>,
     pub(crate) reports: Vec<Report>,
+    // <llm-prose>
+    /// macOS changes whose events watchy hasn't read yet, or will never receive.
+    // </llm-prose>
+    pub(crate) unheard: Vec<Unheard>,
     log: Vec<String>,
+    // <llm-prose>
+    /// Enables recording the run log.
+    // </llm-prose>
+    pub logging: bool,
 }
 
 impl World {
@@ -169,7 +219,16 @@ impl World {
             fs,
             inotify: InotifyKernel::default(),
             ports: PortKernel::default(),
+            fsevents: FseventsKernel::default(),
+            kqueues: Vec::new(),
+            hides_mounts_from_parent: false,
+            descriptor_limit: usize::MAX,
+            open_descriptors: OpenDescriptors::default(),
+            lists_names_only: false,
+            failing_descriptor: Cell::new(0),
+            refused_descriptors: Cell::new(0),
             overflows_read: 0,
+            listed_metadata: ListedMetadata::None,
             hides_mounts: false,
             changed_mounts: BTreeSet::new(),
             ever_mounted: BTreeSet::new(),
@@ -192,12 +251,16 @@ impl World {
             setbacks: 0,
             name_changes: Vec::new(),
             reports: Vec::new(),
+            unheard: Vec::new(),
             log: Vec::new(),
+            logging: true,
         }))
     }
 
     pub fn note<F: FnOnce() -> String>(&mut self, line: F) {
-        self.log.push(line());
+        if self.logging {
+            self.log.push(line());
+        }
     }
 
     pub fn log(&self) -> String {
@@ -248,12 +311,61 @@ impl World {
         !self.faults.is_empty()
     }
 
+    // <llm-prose>
+    /// In the simulator, watchy's cookie files are on `TOP`'s volume, and on macOS watchy
+    /// relies on events only from the volume that has them.
+    // </llm-prose>
+    pub(crate) fn has_no_cookies(&self, volume: MountId) -> bool {
+        let top = self.fs.inode(TOP).expect("the top directory is never removed");
+        self.system == System::MacOs && volume != top.mount.id
+    }
+
     pub fn clear_faults(&mut self) {
         self.faults.clear();
     }
 
     pub(crate) fn take_touched(&mut self) -> Touched {
         mem::take(&mut self.touched)
+    }
+
+    pub fn take_descriptor(&self) -> Result<OpenDescriptor, Errno> {
+        let open = self.open_descriptors.0.borrow().len();
+        let failing = self.failing_descriptor.get();
+        self.failing_descriptor.set(failing.saturating_sub(1));
+        if failing == 1 || self.system == System::MacOs && open >= self.descriptor_limit {
+            self.refused_descriptors.set(self.refused_descriptors.get() + 1);
+            return Err(EMFILE);
+        }
+        Ok(self.open_descriptors.open())
+    }
+
+    pub fn add_kqueue(&mut self) -> QueueId {
+        self.kqueues.push(KqueueKernel::default());
+        QueueId(self.kqueues.len() - 1)
+    }
+
+    pub fn kqueue(&mut self, QueueId(queue): QueueId) -> &mut KqueueKernel {
+        &mut self.kqueues[queue]
+    }
+
+    pub fn register(&mut self, queue: QueueId, id: RegistrationId, ino: Ino) {
+        self.kqueue(queue).register(id, ino);
+    }
+
+    // <llm-prose>
+    /// Because macOS reports a write only when the file closes, watchy may not have the
+    /// latest contents for these files yet.
+    // </llm-prose>
+    pub(crate) fn unreported_writes(&self) -> BTreeSet<Object> {
+        if self.system.reports_writes_at_close() {
+            self.fs.written_open_files()
+        } else {
+            BTreeSet::new()
+        }
+    }
+
+    pub fn calls(&self) -> u64 {
+        self.calls
     }
 
     pub fn run_scheduled(&mut self) {
@@ -440,6 +552,12 @@ impl World {
             {
                 self.linked.extend(self.fs.object(*ino));
             }
+            Effect::ClosedAfterWrite(ino)
+                if self.system.reports_writes_at_close()
+                    && self.fsevents.was_linked(*ino) =>
+            {
+                self.linked.extend(self.fs.object(*ino));
+            }
             Effect::Created(_)
             | Effect::Removed { .. }
             | Effect::Renamed { .. }
@@ -447,6 +565,7 @@ impl World {
             | Effect::Written(_)
             | Effect::WrittenWhileOpen(_)
             | Effect::WrittenWithoutName(_)
+            | Effect::ClosedAfterWrite(_)
             | Effect::AttributesChanged(_)
             | Effect::MountChanged(_)
             | Effect::UnmountAttempted
@@ -473,6 +592,10 @@ impl World {
             self.note_name_changes(&effect);
             self.inotify.deliver(&self.fs, &effect);
             self.ports.deliver(&self.fs, &effect);
+            self.fsevents.deliver(&self.fs, &effect);
+            for kqueue in &mut self.kqueues {
+                kqueue.deliver(&self.fs, &effect, self.hides_mounts_from_parent);
+            }
             self.note_reports(&effect, first_new);
         }
         self.ports.hooked_on_entry = None;
@@ -493,31 +616,82 @@ impl World {
     fn note_reports(&mut self, effect: &Effect, first_new: usize) {
         let mut reports = match self.system {
             System::Linux => self.inotify.reports(&self.fs, effect),
+            System::MacOs => {
+                self.note_unheard(effect);
+                self.fsevents.reports()
+            }
             System::Illumos => Vec::new(),
         };
         for change in &self.name_changes[first_new..] {
-            let has_name = match self.system {
-                System::Linux => change.has_event,
-                System::Illumos => false,
+            let (has_name, event) = match self.system {
+                System::Linux => (change.has_event, None),
+                System::MacOs => {
+                    let event = self.fsevents.event_about(&change.path_in_event);
+                    (event.is_some(), event)
+                }
+                System::Illumos => (false, None),
             };
             if !has_name {
                 continue;
             }
-            let path = change.path.clone();
-            reports.push(Report { path, sign: Sign::Named });
-            reports.extend(
-                change
-                    .contents
-                    .iter()
-                    .map(|path| Report { path: path.clone(), sign: Sign::Below }),
-            );
+            if self.system != System::MacOs {
+                let path = change.path_in_event.clone();
+                reports.push(Report { path, sign: Sign::Named });
+            }
+            // <llm-prose>
+            // Watchy looks up remembered descendants under the event's path, so a
+            // different spelling from the listed name misses them, which is a known
+            // limit.
+            // </llm-prose>
+            if self.fsevents.spelling == Spelling::AsListed {
+                reports.extend(
+                    change.contents.iter().map(|path| Report {
+                        path: path.clone(),
+                        sign: Sign::Below(event),
+                    }),
+                );
+            }
         }
         self.reports.extend(reports);
+    }
+
+    fn note_unheard(&mut self, effect: &Effect) {
+        let events = self.fsevents.sent_events();
+        if events.is_empty() {
+            return;
+        }
+        let mut touched = Touched::default();
+        touched.add(&self.fs, effect);
+        // <llm-prose>
+        // `Touched::add` skips `ClosedAfterWrite`, and on macOS watchy hears about those
+        // writes only on close.
+        // </llm-prose>
+        if let Effect::ClosedAfterWrite(ino) = effect {
+            touched.add_aliases(&self.fs, *ino);
+        }
+        self.unheard.push(Unheard { events, touched });
     }
 
     pub(crate) fn take_reports(&mut self) -> Vec<Report> {
         self.note_port_reports();
         mem::take(&mut self.reports)
+    }
+
+    // <llm-prose>
+    /// Removes changes from `unheard` once watchy has read all their events from
+    /// FSEvents, and returns the paths touched by the remaining unheard changes.
+    // </llm-prose>
+    pub(crate) fn take_heard(&mut self) -> Touched {
+        let unread: BTreeSet<EventNumber> = self.fsevents.unread().collect();
+        let is_heard = |event: &Option<EventNumber>| {
+            event.is_some_and(|event| !unread.contains(&event))
+        };
+        self.unheard.retain(|change| !change.events.iter().all(is_heard));
+        let mut paths = Touched::default();
+        for change in &self.unheard {
+            paths.extend(&change.touched);
+        }
+        paths
     }
 
     fn note_port_reports(&mut self) {
@@ -554,6 +728,7 @@ impl World {
             Effect::Written(_)
             | Effect::WrittenWhileOpen(_)
             | Effect::WrittenWithoutName(_)
+            | Effect::ClosedAfterWrite(_)
             | Effect::AttributesChanged(_)
             | Effect::MountChanged(_)
             | Effect::UnmountAttempted
@@ -569,6 +744,7 @@ impl World {
                 let has_event = !self.fs.is_remote(entry.dir)
                     && match self.system {
                         System::Linux => self.inotify.names_change(entry, &path),
+                        System::MacOs => self.fsevents.names_change(effect),
                         System::Illumos => self.ports.reports_move(effect),
                     };
                 self.name_changes.push(NameChange {
@@ -576,7 +752,7 @@ impl World {
                         .iter()
                         .map(|below| path.join_path(below))
                         .collect(),
-                    path,
+                    path_in_event: self.fsevents.spelled(effect, entry, &path),
                     has_event,
                 });
             }
@@ -594,7 +770,7 @@ impl World {
 
 #[derive(Clone, Debug)]
 pub(crate) struct NameChange {
-    pub(crate) path: RelPath,
+    pub(crate) path_in_event: RelPath,
     // <llm-prose>
     /// For a moved directory, the paths below `path` right before or right after the
     /// change.
@@ -621,11 +797,68 @@ struct Unreported {
 }
 
 // <llm-prose>
+/// Clones of a `World` share this.
+// </llm-prose>
+#[derive(Clone, Debug, Default)]
+struct OpenDescriptors(Rc<RefCell<BTreeMap<DescriptorNumber, usize>>>);
+
+impl OpenDescriptors {
+    fn open(&self) -> OpenDescriptor {
+        let mut clones = self.0.borrow_mut();
+        let number = (0..)
+            .map(DescriptorNumber)
+            .find(|number| !clones.contains_key(number))
+            .expect("there are more numbers than open descriptors");
+        clones.insert(number, 1);
+        OpenDescriptor { number, all: self.clone() }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct DescriptorNumber(usize);
+
+#[derive(Debug)]
+pub struct OpenDescriptor {
+    number: DescriptorNumber,
+    all: OpenDescriptors,
+}
+
+impl Clone for OpenDescriptor {
+    fn clone(&self) -> Self {
+        *self.all.0.borrow_mut().entry(self.number).or_default() += 1;
+        Self { number: self.number, all: self.all.clone() }
+    }
+}
+
+impl Drop for OpenDescriptor {
+    fn drop(&mut self) {
+        let mut clones = self.all.0.borrow_mut();
+        if let Some(count) = clones.get_mut(&self.number) {
+            *count -= 1;
+            if *count == 0 {
+                clones.remove(&self.number);
+            }
+        }
+    }
+}
+
+// <llm-prose>
+/// `None` in `events` means FSEvents never delivers that event.
+// </llm-prose>
+#[derive(Clone, Debug)]
+pub(crate) struct Unheard {
+    events: Vec<Option<EventNumber>>,
+    touched: Touched,
+}
+
+// <llm-prose>
 /// A set of paths and objects that some changes touched.
 ///
-/// `World::touched` is reset at the start of each sync and holds what changed during it.
-/// Watchy guarantees correct results only for paths unchanged during a sync, so
-/// `check::Checker` accepts wrong results for these.
+/// - `World::touched` is reset at the start of each sync and holds what changed during
+///   it. Watchy guarantees correct results only for paths unchanged during a sync, so
+///   `check::Checker` accepts wrong results for these.
+/// - `Unheard::touched` and the result of `World::take_heard` hold what was touched by
+///   changes whose events watchy hasn't read yet, including changes from before the sync.
 // </llm-prose>
 #[derive(Clone, Debug, Default)]
 pub struct Touched {
@@ -665,7 +898,10 @@ impl Touched {
                 self.add_aliases(fs, entry.ino);
             }
             Effect::WrittenWithoutName(ino) => self.add_aliases(fs, *ino),
-            Effect::UnmountAttempted => {}
+            // <llm-prose>
+            // `ClosedAfterWrite`'s write was already recorded when it happened.
+            // </llm-prose>
+            Effect::ClosedAfterWrite(_) | Effect::UnmountAttempted => {}
             Effect::RolledBack => {
                 self.subtrees.insert(SimPath::top());
                 let live = fs.live_paths().into_iter();
@@ -685,6 +921,12 @@ impl Touched {
         if fs.inode(ino).is_some() {
             self.subtrees.extend(fs.paths_of(ino));
         }
+    }
+
+    pub(crate) fn extend(&mut self, other: &Self) {
+        self.exact.extend(other.exact.iter().cloned());
+        self.subtrees.extend(other.subtrees.iter().cloned());
+        self.objects.extend(&other.objects);
     }
 
     pub fn is_empty(&self) -> bool {

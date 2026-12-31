@@ -40,6 +40,7 @@ impl Losses {
             Err(LossReason::EventsDropped) => {
                 now.overflows_read > self.explained_overflows
             }
+            Err(LossReason::TimedOut) => now.time_outs > before.time_outs,
             Err(LossReason::OutOfMemory) => {
                 now.known_allocation_failures != before.known_allocation_failures
             }
@@ -49,16 +50,15 @@ impl Losses {
                     || !world.ports.has_mount_table
             }
             Err(LossReason::SystemCall(error)) => {
-                !faults.is_empty() || self.last_errors.contains(&error)
+                !faults.is_empty()
+                    || now.refused_descriptors > before.refused_descriptors
+                    || self.last_errors.contains(&error)
             }
             // <llm-prose>
-            // The engine reports `TooManyPaths`, not a platform.
+            // The simulated kernels never generate enough events for `TooManyEvents`, and
+            // the engine reports `TooManyPaths`, not a platform.
             // </llm-prose>
-            Err(
-                LossReason::TimedOut
-                | LossReason::TooManyEvents
-                | LossReason::TooManyPaths,
-            ) => false,
+            Err(LossReason::TooManyEvents | LossReason::TooManyPaths) => false,
         };
         if let Err(reason) = barrier
             && !is_explained
@@ -88,6 +88,8 @@ impl Losses {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct KernelState {
     overflows_read: usize,
+    time_outs: usize,
+    refused_descriptors: usize,
     known_allocation_failures: FailedAllocations,
     faults: usize,
 }
@@ -96,6 +98,8 @@ impl KernelState {
     pub(super) fn new(world: &World) -> Self {
         Self {
             overflows_read: world.overflows_read,
+            time_outs: world.fsevents.time_outs,
+            refused_descriptors: world.refused_descriptors.get(),
             known_allocation_failures: world.ports.seen_failures,
             faults: world.injected.len(),
         }

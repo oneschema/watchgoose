@@ -385,7 +385,9 @@ impl<D: DirSys, S: InotifySys<D::Dir>> Platform for Inotify<D, S> {
         let coverage = match (refused, support) {
             (Some(error), _) => Coverage::Uncovered(Uncovered::Refused(error)),
             (None, EventSupport::Partial) => Coverage::Uncovered(Uncovered::NoEvents),
-            (None, EventSupport::Local) => self.coverage(path, &found),
+            (None, EventSupport::Local | EventSupport::LocalWithNotes) => {
+                self.coverage(path, &found)
+            }
         };
         let names = read_names(&mut self.dirs, dir)?;
         Ok(Listed { stat: found.stat, names, ids: Default::default(), coverage, mount })

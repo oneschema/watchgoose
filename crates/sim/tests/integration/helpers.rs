@@ -5,7 +5,7 @@ use watchy_core::{
     engine::{Limits, SyncMode},
     errno::Errno,
     path::RelPath,
-    store::{Store, Tick},
+    store::{Delta, Store, Tick},
 };
 use watchy_sim::{
     check::Checker,
@@ -16,6 +16,7 @@ use watchy_sim::{
 };
 
 pub const EAGAIN: Errno = Errno::from_unix(11);
+pub const ENOMEM: Errno = Errno::from_unix(12);
 pub const A_DAY: Duration = Duration::from_secs(24 * 3_600);
 pub const NANOSECOND: Duration = Duration::from_nanos(1);
 
@@ -23,6 +24,15 @@ pub const NANOSECOND: Duration = Duration::from_nanos(1);
 /// On illumos, a new association takes 30 seconds to settle.
 // </llm-prose>
 pub const LONG_ENOUGH_TO_SETTLE: Duration = Duration::from_secs(40);
+
+// <llm-prose>
+/// Fails one system call of a sync with `error`. `call` is 1-based.
+// </llm-prose>
+#[derive(Clone, Copy, Debug)]
+pub struct Fault {
+    pub call: u64,
+    pub error: Errno,
+}
 
 pub fn rel(path: &str) -> RelPath {
     RelPath::new(path.as_bytes()).expect("path is valid")
@@ -49,6 +59,17 @@ pub fn check_and_settle<P: SimPlatform>(
 
 pub fn has_failed_sync(world: &SharedWorld) -> bool {
     world.borrow().log().contains("=== synced Err")
+}
+
+pub fn lose_events(world: &SharedWorld) {
+    let mut world = world.borrow_mut();
+    world.inotify.take_events();
+    world.inotify.queue_limit = 0;
+    world.fsevents.take_events();
+    world.fsevents.queue_limit = 0;
+    world.apply(&Op::Create("root/lost".into()));
+    world.inotify.queue_limit = usize::MAX;
+    world.fsevents.queue_limit = usize::MAX;
 }
 
 pub fn swap_for_a_moment(
@@ -92,12 +113,13 @@ where
     });
     check_and_settle(&world, &mut checker, 2);
     world.borrow_mut().apply_all(before);
+    world.borrow_mut().fsevents.cookie_overtakes = 1;
     // <llm-prose>
     // The sync finishes well before call 1,000.
     // </llm-prose>
     world.borrow_mut().fail_call(1_000, EIO);
     // <llm-prose>
-    // On Linux, the barrier takes fewer than 7 calls.
+    // On Linux and macOS, the barrier takes fewer than 7 calls.
     // </llm-prose>
     let delay = |index: usize| if index == 0 { 7 } else { 0 };
     let during = during.iter().enumerate();
@@ -108,6 +130,15 @@ where
 pub fn changed_since(store: &Store, before: Tick) -> BTreeSet<RelPath> {
     let deltas = store.since(before).expect("nothing is forgotten");
     deltas.map(|(path, ..)| path).collect()
+}
+
+pub fn deleted_since(store: &Store, before: Tick) -> BTreeSet<RelPath> {
+    let deltas = store.since(before).expect("nothing is forgotten");
+    let deleted = deltas.filter_map(|(path, delta, _)| match delta {
+        Delta::Deleted { .. } => Some(path),
+        Delta::Present(_) => None,
+    });
+    deleted.collect()
 }
 
 pub fn cases(base: u64) -> u64 {

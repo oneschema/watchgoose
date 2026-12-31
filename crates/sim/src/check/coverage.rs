@@ -103,7 +103,7 @@ impl<P: SimPlatform> Checker<P> {
         for (path, reason) in self.engine.uncovered().iter() {
             let is_possible = match reason {
                 Uncovered::Unsettled => world.system == System::Illumos,
-                Uncovered::Unregistered => false,
+                Uncovered::Unregistered => world.system == System::MacOs,
                 // <llm-prose>
                 // The mount table records paths, whereas a stat goes through an open
                 // directory that may have been moved before something was mounted in it.
@@ -143,7 +143,11 @@ impl<P: SimPlatform> Checker<P> {
                     !world.inotify.is_watched_as(entry.ino, path)
                         && self.engine.platform().platform.association_id(path).is_none()
                 }
-                Uncovered::NoEvents => world.fs.is_remote(entry.ino),
+                Uncovered::NoEvents => {
+                    let inode = world.fs.inode(entry.ino);
+                    let volume = inode.expect("the entry was just read").mount.id;
+                    world.fs.is_remote(entry.ino) || world.has_no_cookies(volume)
+                }
                 Uncovered::Unreadable => {
                     self.store.get(path).is_some_and(|state| state.error().is_some())
                 }

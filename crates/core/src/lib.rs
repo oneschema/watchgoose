@@ -8,7 +8,8 @@
 //! lists the path to see what is there.
 //!
 //! - [`engine`] updates the view of the watched tree, and [`store`] holds it.
-//! - [`inotify`] (Linux) and [`ports`] (illumos) implement [`platform::Platform`].
+//! - [`inotify`] (Linux), [`ports`] (illumos), and [`fsevents`] (macOS, with [`kqueue`])
+//!   implement [`platform::Platform`].
 //! - `watchy-sys` implements traits such as [`dirs::DirSys`] with system calls, and
 //!   `watchy-sim` uses a simulated kernel.
 //!
@@ -18,11 +19,14 @@
 #![cfg_attr(not(test), deny(clippy::print_stderr, clippy::print_stdout))]
 
 pub mod clock;
+pub mod directory_fds;
 pub mod dirs;
 pub mod engine;
 pub mod errno;
+pub mod fsevents;
 pub mod inotify;
 pub mod inotify_wire;
+pub mod kqueue;
 pub mod path;
 pub mod platform;
 pub mod ports;
