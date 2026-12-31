@@ -4,6 +4,7 @@
 //! `Schedule` never reads the current time itself, so tests can supply any `Instant`.
 // </llm-prose>
 
+use crate::stats::{self, CheckStatus};
 use std::time::{Duration, Instant};
 use watchy_core::{
     engine::{CrawlReason, SyncMode},
@@ -187,6 +188,23 @@ impl Schedule {
         self.next_check(demand).into_iter().chain(self.next_events(demand)).min()
     }
 
+    pub(crate) fn check_status(&self, demand: Demand, now: Instant) -> CheckStatus {
+        let ago = |at| now.saturating_duration_since(at);
+        CheckStatus {
+            last: self.last_check.map(|LastCheck { started, ended, took }| {
+                stats::LastCheck {
+                    started_ago: ago(started),
+                    ended_ago: ago(ended),
+                    took,
+                }
+            }),
+            next_due_in: self
+                .next_check(demand)
+                .map(|due| due.saturating_duration_since(now)),
+            pause: self.rest,
+        }
+    }
+
     pub(crate) fn note_use(&mut self, now: Instant) {
         self.last_use = Some(now);
     }
@@ -280,7 +298,7 @@ impl Schedule {
                 let has_looked_at_all = mode == SyncMode::Check || crawl.is_some();
                 if has_looked_at_all && !has_doubts {
                     self.last_use = self.last_use.filter(|used| *used > started);
-                    self.last_check = Some(LastCheck { ended });
+                    self.last_check = Some(LastCheck { started, ended, took });
                     self.note_check(crawl, took);
                 }
             }
@@ -313,7 +331,9 @@ impl Schedule {
 
 #[derive(Clone, Copy, Debug)]
 struct LastCheck {
+    started: Instant,
     ended: Instant,
+    took: Duration,
 }
 
 // <llm-prose>

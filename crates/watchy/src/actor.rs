@@ -5,9 +5,11 @@ use crate::{
     error::Error,
     events::EventSources,
     mailbox::{Inbox, mailbox},
+    reasons::CrawlReason,
     root::{Published, RootHandle},
     runtime::{catch_panic, now, sleep_until_time},
     schedule::{Checks, Demand, Requested, Schedule, SyncOutcome},
+    stats::{PastLoss, PastSync, RootStats, SyncStats},
     sync::WaitOutcome,
     ticks::RootTicks,
     view::{Failing, View},
@@ -27,7 +29,7 @@ use tokio::{
     task::{JoinError, JoinHandle, spawn_blocking},
 };
 use watchy_core::{
-    engine::{Engine, RootUnavailable, SyncMode},
+    engine::{self, Engine, RootUnavailable, SyncMode},
     path::RelPath,
     platform::Platform,
 };
@@ -49,6 +51,7 @@ pub(crate) enum Message {
     Wait(Waiter),
     ForgetDeleted(ForgetRequest),
     LookAgain { paths: Vec<RelPath>, reply: Reply<()> },
+    Stats(Reply<RootStats>),
 }
 
 #[derive(Debug)]
@@ -179,6 +182,7 @@ pub(crate) struct RootActor<P: Platform, S> {
     peek_is_due: bool,
     waiters: Vec<Waiter>,
     schedule: Schedule,
+    history: SyncHistory,
 }
 
 impl<P, S> RootActor<P, S>
@@ -213,6 +217,7 @@ where
             peek_is_due: false,
             waiters: Vec::new(),
             schedule: Schedule::new(now()),
+            history: SyncHistory::default(),
         };
         (actor, handle, stop)
     }
@@ -319,6 +324,47 @@ where
                 self.note_suspects();
                 let _ = reply.send(());
             }
+            Message::Stats(reply) => {
+                let _ = reply.send(self.stats(now()));
+            }
+        }
+    }
+
+    fn stats(&self, now: Instant) -> RootStats {
+        let SyncHistory {
+            worked,
+            failed,
+            crawls,
+            losses,
+            last_loss_noticed,
+            last,
+            slowest,
+            last_crawl,
+        } = &self.history;
+        let ago = |at: Instant| now.saturating_duration_since(at);
+        let past =
+            |sync: &EndedSync| PastSync { ended_ago: ago(sync.ended), took: sync.took };
+        let last_loss = self.view.last_loss().zip(*last_loss_noticed);
+        let running = self.job.as_ref().filter(|job| job.syncs_view);
+        RootStats {
+            syncs: SyncStats {
+                worked: *worked,
+                failed: *failed,
+                crawls: crawls.clone(),
+                last: last.as_ref().map(past),
+                last_crawl: last_crawl.as_ref().map(past),
+                slowest: *slowest,
+                running_for: running.map(|job| ago(job.started)),
+            },
+            losses: *losses,
+            last_loss: last_loss.map(|(loss, noticed)| PastLoss {
+                reason: loss.reason,
+                noticed_ago: ago(noticed),
+            }),
+            watcher: *self.view.watcher(),
+            view: self.view.size(),
+            uncovered: self.view.uncovered(),
+            checks: self.schedule.check_status(self.demand(), now),
         }
     }
 
@@ -356,7 +402,7 @@ where
         view.note_news_since(&self.view, now);
         let old_view = mem::replace(&mut self.view, Arc::new(view));
         if let Some(synced) = synced {
-            self.note_sync(synced, engine, job.started, now);
+            self.note_sync(synced, engine, &old_view, job.started, now);
         }
 
         // <llm-prose>
@@ -382,6 +428,7 @@ where
         &mut self,
         synced: Synced,
         engine: &Engine<P>,
+        old_view: &View,
         started: Instant,
         now: Instant,
     ) {
@@ -389,15 +436,22 @@ where
         let outcome = match result {
             Ok(took) => {
                 let crawl = engine.last_crawl();
+                let sync = EndedSync { ended: now, took: now - started };
+                self.history.note(sync, crawl);
                 let has_doubts = self.view.has_doubts();
                 SyncOutcome::Worked { took, crawl, has_doubts }
             }
             Err(RootUnavailable(_)) => {
+                self.history.failed += 1;
                 self.suspects.add(suspects);
                 SyncOutcome::Failed
             }
         };
         self.schedule.note_sync(mode, outcome, started, now);
+        if self.view.last_loss() != old_view.last_loss() {
+            self.history.losses += 1;
+            self.history.last_loss_noticed = Some(now);
+        }
         // <llm-prose>
         // We skip rearming event sources after a failed sync because the schedule retries
         // it after a second.
@@ -468,6 +522,7 @@ where
             };
             SyncWork { mode, suspects, started: now }
         });
+        let syncs_view = sync.is_some();
         // <llm-prose>
         // A due check can run even when a caller requested a crawl. Unless events were
         // lost, a check reads less than a crawl, so crawl callers keep waiting.
@@ -481,7 +536,8 @@ where
         let work = Work::Update { min_age, sync };
         let view = self.view.clone();
         let task = (self.start_job)(Job { engine, view, work });
-        self.job = Some(RunningJob { syncs, forgets, ..RunningJob::new(task, now) });
+        self.job =
+            Some(RunningJob { syncs_view, syncs, forgets, ..RunningJob::new(task, now) });
     }
 
     fn answer_waiters(&mut self, now: Instant) {
@@ -580,6 +636,36 @@ where
     }
 }
 
+#[derive(Debug, Default)]
+struct SyncHistory {
+    worked: u64,
+    failed: u64,
+    crawls: BTreeMap<CrawlReason, u64>,
+    losses: u64,
+    last_loss_noticed: Option<Instant>,
+    last: Option<EndedSync>,
+    slowest: Option<Duration>,
+    last_crawl: Option<EndedSync>,
+}
+
+impl SyncHistory {
+    fn note(&mut self, sync: EndedSync, crawl: Option<engine::CrawlReason>) {
+        self.worked += 1;
+        self.last = Some(sync);
+        self.slowest = self.slowest.max(Some(sync.took));
+        if let Some(reason) = crawl {
+            *self.crawls.entry(reason.into()).or_default() += 1;
+            self.last_crawl = Some(sync);
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct EndedSync {
+    ended: Instant,
+    took: Duration,
+}
+
 pub(crate) struct RootParts<P> {
     pub(crate) root: PathBuf,
     pub(crate) view: Arc<View>,
@@ -661,13 +747,14 @@ struct Synced {
 struct RunningJob<P> {
     task: JoinHandle<JobResult<P>>,
     started: Instant,
+    syncs_view: bool,
     syncs: Vec<SyncRequest>,
     forgets: Vec<ForgetRequest>,
 }
 
 impl<P> RunningJob<P> {
     fn new(task: JoinHandle<JobResult<P>>, started: Instant) -> Self {
-        Self { task, started, syncs: Vec::new(), forgets: Vec::new() }
+        Self { task, started, syncs_view: false, syncs: Vec::new(), forgets: Vec::new() }
     }
 
     async fn finished(job: &mut Option<Self>) -> Result<JobResult<P>, JoinError> {

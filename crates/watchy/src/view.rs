@@ -11,6 +11,7 @@ use crate::{
     reasons::{CrawlReason, LossReason, Uncovered},
     runtime::now,
     schedule::{Requested, ViewFacts},
+    stats::ViewSize,
     sync::UnreadablePath,
 };
 use std::{
@@ -23,7 +24,7 @@ use watchy_core::{
     engine::{self, Engine, LostEvents, RootUnavailable, SyncMode},
     errno::Errno,
     path::{PathRef, RelPath},
-    platform::{self, Platform},
+    platform::{self, Platform, WatcherStats},
     stat::{FileKind, Stat},
     store::{Delta, HiddenPaths, Record, Records, Store},
     uncovered::UncoveredPaths,
@@ -56,6 +57,7 @@ pub struct View {
     lost_events: Option<LostEvents>,
     last_loss: Option<Loss>,
     failing: Option<Failing>,
+    watcher: WatcherStats,
 }
 
 impl View {
@@ -70,6 +72,7 @@ impl View {
             lost_events: None,
             last_loss: None,
             failing: None,
+            watcher: WatcherStats::default(),
         }
     }
 
@@ -105,6 +108,7 @@ impl View {
             since: self.failing.map_or_else(now, |failing| failing.since),
             error,
         });
+        self.watcher = engine.platform().watcher_stats();
         result
     }
 
@@ -320,6 +324,17 @@ impl View {
     }
 
     // <llm-prose>
+    /// Returns statistics about the watch as of the sync that produced this view.
+    ///
+    /// On Windows, these report whether watchy is reading the volume's change journal.
+    /// When it isn't, the view can miss changes (see
+    /// [`JournalUse::Unusable`](crate::stats::JournalUse::Unusable)).
+    // </llm-prose>
+    pub fn watcher(&self) -> &WatcherStats {
+        &self.watcher
+    }
+
+    // <llm-prose>
     /// Returns a clock if events were lost, or may have been lost, and no sync has
     /// crawled since.
     ///
@@ -409,6 +424,15 @@ impl View {
     // </llm-prose>
     pub fn path_count(&self) -> usize {
         self.store.live_len()
+    }
+
+    pub(crate) fn size(&self) -> ViewSize {
+        let directories = self.store.live_dirs_len();
+        ViewSize {
+            files: self.store.live_len() - directories,
+            directories,
+            deleted: self.store.tombstone_count(),
+        }
     }
 
     // <llm-prose>

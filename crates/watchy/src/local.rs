@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::{
+    actor::Message,
     clock::Clock,
     error::Error,
     options::{Options, WatchOptions},
     root::RootHandle,
     roots::RootsHandle,
     schedule::Checks,
+    stats::RootStats,
     sync::{SyncMode, Synced, Wait, WaitOutcome},
     view::View,
 };
@@ -199,6 +201,14 @@ impl LocalRoot {
     // </llm-prose>
     pub async fn clock(&self) -> Result<Clock, Error> {
         self.sync(SyncMode::Normal, None).await.map(|synced| synced.clock)
+    }
+
+    // <llm-prose>
+    /// Returns statistics about the root's view, syncs, and checks, without waiting for a
+    /// sync.
+    // </llm-prose>
+    pub async fn stats(&self) -> Result<RootStats, Error> {
+        self.root.ask(Message::Stats).await
     }
 
     // <llm-prose>

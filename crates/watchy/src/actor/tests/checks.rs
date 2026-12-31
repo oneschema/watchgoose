@@ -6,10 +6,11 @@ use super::helpers::{
     next_check_job, settle, simulate, wait_from,
 };
 use crate::{
-    actor::{MAX_SUSPECTS, Suspects},
+    actor::{MAX_SUSPECTS, Message, Suspects},
     reasons::CrawlReason,
     runtime::now,
     schedule::{CHECK_INTERVAL, Checks},
+    stats::CheckStatus,
     sync::{SyncMode as QuerySync, Wait, WaitOutcome},
     view::View,
 };
@@ -151,6 +152,26 @@ fn a_query_after_a_failed_sync_finds_a_change_without_an_event() {
 }
 
 #[test]
+fn a_query_that_looks_at_uncovered_paths_is_no_check() {
+    simulate(async {
+        let mut test = TestRoot::synced(&hard_link()).await;
+        let root = test.root.clone();
+        let checks = async || {
+            let stats = root.ask(Message::Stats).await.expect("the root is watched");
+            stats.checks
+        };
+        let started = async || {
+            let last = checks().await.last.expect("the tree has been read");
+            now() - last.started_ago
+        };
+        let before = started().await;
+        advance(SECOND).await;
+        test.sync(QuerySync::Normal).await.expect("the root is there");
+        assert_eq!(started().await, before);
+    });
+}
+
+#[test]
 fn a_crawl_that_replaces_a_check_answers_everyone() {
     simulate(async {
         let mut test = TestRoot::synced(&hard_link()).await;
@@ -249,6 +270,45 @@ fn a_query_shares_a_check_that_is_due() {
         let view = query.await.expect("no panic").expect("the root is there");
         assert!(Arc::ptr_eq(&view, &test.view()));
         assert_eq!(test.started_jobs().await.len(), 0);
+    });
+}
+
+#[test]
+fn the_status_says_when_checks_run() {
+    simulate(async {
+        let mut test = TestRoot::new(&hard_link());
+        let started = now();
+        let first = test.next_job(EVENTS_ONLY).await;
+        let stats = test.root.ask(Message::Stats).await.expect("the root is watched");
+        assert_eq!(
+            stats.checks,
+            CheckStatus { last: None, next_due_in: None, pause: CHECK_INTERVAL }
+        );
+        advance(SECOND).await;
+        first.finish(Finish::Normally);
+        settle().await;
+        let read = (started, now());
+        let root = test.root.clone();
+        let status = async || {
+            let stats = root.ask(Message::Stats).await.expect("the root is watched");
+            let CheckStatus { last, next_due_in, pause } = stats.checks;
+            assert_eq!(pause, CHECK_INTERVAL);
+            let last = last.expect("the tree has been read");
+            let ended = (now() - last.started_ago, now() - last.ended_ago);
+            (ended, next_due_in.map(|due| now() + due))
+        };
+        assert_eq!(status().await, (read, None), "nobody uses the root");
+
+        test.sync(QuerySync::Events).await.expect("the root is there");
+        let due = read.1 + CHECK_INTERVAL;
+        assert_eq!(status().await, (read, Some(due)));
+        test.next_job(EVENTS).await.finish(Finish::Normally);
+        let check = test.next_job(CHECK).await;
+        advance(SECOND).await;
+        assert_eq!(status().await, (read, Some(now())), "the check is running");
+        check.finish(Finish::Normally);
+        settle().await;
+        assert_eq!(status().await, ((due, due + SECOND), None));
     });
 }
 

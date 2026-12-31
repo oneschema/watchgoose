@@ -5,7 +5,7 @@ use super::helpers::{
     wait_from,
 };
 use crate::{
-    actor::{Job, RootActor, RootParts, Unwatched, Work},
+    actor::{Job, Message, RootActor, RootParts, Unwatched, Work},
     error::Error,
     events::EventSources,
     reasons::CrawlReason,
@@ -259,6 +259,7 @@ fn on_windows_a_tick_that_doesnt_end_only_holds_up_its_own_root() {
             Some(Error::TimedOut { root: ROOT.into(), timeout: SECOND })
         );
         assert!(!exists(&stuck.view(), "b"), "the last view is still there");
+        stuck.root.ask(Message::Stats).await.expect("the root's task answers");
         assert_eq!(stuck.peeks.get(), 1, "one job at a time");
     });
 }
@@ -269,6 +270,7 @@ fn on_windows_what_callers_ask_for_during_a_tick_comes_after_it() {
         let test = WindowsRoot::synced(&[create("a")]).await;
         test.world.borrow_mut().apply(&Op::Remove("root/a".into()));
         test.root.sync(QuerySync::Events, None).await.expect("the root is there");
+        assert_eq!(test.view().size().deleted, 1);
         test.hang().await;
         let root = test.root.clone();
         let crawl = spawn_local(async move { root.sync(QuerySync::Crawl, None).await });
@@ -281,5 +283,6 @@ fn on_windows_what_callers_ask_for_during_a_tick_comes_after_it() {
         let view = crawl.await.expect("no panic").expect("the root is there");
         assert_eq!(view.crawl(), Some(CrawlReason::Requested));
         forget.await.expect("no panic").expect("the root is watched");
+        assert_eq!(test.view().size().deleted, 0);
     });
 }

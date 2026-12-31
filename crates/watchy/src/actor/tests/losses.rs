@@ -5,6 +5,7 @@ use super::helpers::{
     create, exists, settle, simulate, wait_from,
 };
 use crate::{
+    actor::Message,
     reasons::{CrawlReason, LossReason},
     runtime::now,
     schedule::Checks,
@@ -115,6 +116,8 @@ fn losses_during_every_check_dont_silence_a_waiter() {
                     let outcome = outcome.expect("the loss doesn't have to settle");
                     assert_eq!(outcome.expect("no panic"), Ok(WaitOutcome::Changed));
                 }
+                let stats = test.root.ask(Message::Stats).await;
+                assert_eq!(stats.expect("the root is watched").losses, 2);
             }
         }
         assert!(has_lost_events_again);

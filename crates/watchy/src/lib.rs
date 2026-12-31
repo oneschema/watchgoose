@@ -100,6 +100,7 @@ mod root;
 mod roots;
 mod runtime;
 mod schedule;
+pub mod stats;
 mod sync;
 mod ticks;
 pub mod view;
