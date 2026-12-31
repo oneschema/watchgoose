@@ -5,6 +5,8 @@ mod case;
 #[cfg(unix)]
 mod conformance;
 mod helpers;
+mod ignore;
+mod ignore_choices;
 #[cfg(unix)]
 mod lifetime_model;
 #[cfg(target_os = "linux")]

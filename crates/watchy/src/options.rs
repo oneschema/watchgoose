@@ -26,7 +26,7 @@ pub struct Options {
 pub struct WatchOptions {
     // <llm-prose>
     /// Which paths the watch leaves out of its [`View`](crate::view::View), such as a
-    /// build directory. By default, it leaves out nothing (see [`Ignore`]).
+    /// build directory. By default, the project decides (see [`Ignore`]).
     ///
     /// Changes to ignored paths don't end a wait, with one exception: changing the root's
     /// metadata, or creating or deleting an entry directly in the root, still ends a wait

@@ -4,6 +4,7 @@ use crate::{
     actor::Message,
     clock::Clock,
     error::Error,
+    ignore::IgnoreRules,
     options::{Options, WatchOptions},
     root::RootHandle,
     roots::RootsHandle,
@@ -25,7 +26,7 @@ use watchy_sys::EventReach;
 // <llm-prose>
 /// A [`Watchy`](crate::Watchy) that runs its watches in this process.
 ///
-/// Use it when you need to leave out paths ([`watch_with`](Self::watch_with)), view
+/// Use it when you need your own ignore rules ([`watch_with`](Self::watch_with)), view
 /// snapshots ([`LocalRoot::view`]), or [`LocalRoot::unwatch`] to wait until a watch ends.
 /// Convert it into a `Watchy` with [`Watchy::from`](crate::Watchy::from).
 // </llm-prose>
@@ -70,10 +71,16 @@ impl LocalWatchy {
     /// If this `LocalWatchy` already watches the directory, `options.ignore` must match
     /// the choice that started the watch, or this fails with
     /// [`Error::WatchedWithOtherRules`](crate::Error::WatchedWithOtherRules). Watchy
-    /// compares the choices themselves rather than which paths they leave out. Two
+    /// compares the choices themselves rather than which paths they leave out, so
+    /// `Ignore::Project` doesn't match `Ignore::Rules` with the project's own rules. Two
     /// choices match in these cases:
     ///
-    /// - [`Ignore::Nothing`](crate::Ignore::Nothing) matches itself.
+    /// - [`Ignore::Project`](crate::Ignore::Project) matches `Ignore::Project` even if
+    ///   `.watchmanconfig` has changed since the watch started. The file isn't read
+    ///   again.
+    /// - [`Ignore::Rules`](crate::Ignore::Rules) matches `Ignore::Rules` with the same
+    ///   rules in the same order, and [`Ignore::Nothing`](crate::Ignore::Nothing) matches
+    ///   an empty rule list.
     /// - [`Ignore::Function`](crate::Ignore::Function) matches only clones of the same
     ///   [`HiddenPaths`](crate::HiddenPaths). Two calls to
     ///   [`HiddenPaths::new`](crate::HiddenPaths::new) don't match.
@@ -84,14 +91,10 @@ impl LocalWatchy {
     /// watch stays alive while its [`Watchy`](crate::Watchy) exists.
     ///
     /// ```no_run
-    /// use watchy::{HiddenPaths, Ignore, Visibility, WatchOptions};
+    /// use watchy::{Ignore, WatchOptions};
     ///
     /// # async fn example(watchy: watchy::LocalWatchy) -> Result<(), watchy::Error> {
-    /// let hidden = HiddenPaths::new(|path| match path.as_bytes() {
-    ///     b"build" => Visibility::HiddenWithContents,
-    ///     _ => Visibility::Reported,
-    /// });
-    /// let options = WatchOptions { ignore: Ignore::Function(hidden) };
+    /// let options = WatchOptions { ignore: Ignore::Nothing };
     /// let root = watchy.watch_with("project", options).await?;
     /// # Ok(())
     /// # }
@@ -147,6 +150,15 @@ impl LocalRoot {
     // </llm-prose>
     pub fn path(&self) -> &Path {
         self.root.path()
+    }
+
+    // <llm-prose>
+    /// See [`WatchedRoot::ignore_rules`].
+    ///
+    /// [`WatchedRoot::ignore_rules`]: crate::WatchedRoot::ignore_rules
+    // </llm-prose>
+    pub fn ignore_rules(&self) -> Option<&IgnoreRules> {
+        self.root.ignore_rules()
     }
 
     // <llm-prose>

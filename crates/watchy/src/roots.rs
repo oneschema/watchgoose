@@ -6,7 +6,7 @@ use crate::{
     actor::{Job, RootActor, RootParts, Unwatched},
     error::{EndReason, Error},
     events::EventSources,
-    ignore::{Ignore, IgnoreChoice},
+    ignore::{AppliedIgnore, Ignore, IgnoreChoice, IgnoreRules},
     mailbox::{Inbox, ask, mailbox},
     options::WatchOptions,
     root::RootHandle,
@@ -223,15 +223,14 @@ impl RootsActor {
             let opening = spawn_blocking(move || {
                 let backend = Backend::open(root, reach, fds, &memory)
                     .map_err(|error| Error::cant_watch(&dir, &error))?;
-                let hidden = match ignore {
-                    Ignore::Function(function) => Some(function),
-                    Ignore::Nothing => None,
-                };
-                Ok((backend, Arc::new(View::new(hidden, now()))))
+                let applied = AppliedIgnore::new(ignore, &dir);
+                let AppliedIgnore { rules, hidden } =
+                    applied.map_err(|error| error.cant_watch(&dir))?;
+                Ok((backend, rules, Arc::new(View::new(hidden, now()))))
             });
             let result = match opening.await {
-                Ok(Ok((backend, view))) => event_sources(&backend)
-                    .and_then(|sources| OpenRoot::new(backend, sources, view)),
+                Ok(Ok((backend, rules, view))) => event_sources(&backend)
+                    .and_then(|sources| OpenRoot::new(backend, sources, rules, view)),
                 Ok(Err(error)) => Err(error),
                 Err(error) if error.is_panic() => Err(Error::WatchEnded {
                     root: path.clone(),
@@ -264,8 +263,9 @@ impl RootsActor {
                 let _ = first.send(Err(error.clone()));
                 for request in waiting {
                     // <llm-prose>
-                    // The ignore choice itself can cause opening to fail, so requests
-                    // with a different choice try again.
+                    // The ignore choice itself can cause opening to fail, for example if
+                    // `.watchmanconfig` is invalid, so requests with a different choice
+                    // try again.
                     // </llm-prose>
                     if IgnoreChoice::new(&request.ignore) == choice {
                         let _ = request.reply.send(Err(error.clone()));
@@ -336,11 +336,13 @@ impl OpenRoot {
     fn new(
         backend: Backend,
         sources: EventSources,
+        rules: Option<Arc<IgnoreRules>>,
         view: Arc<View>,
     ) -> Result<Self, Error> {
         let Backend { root, platform, .. } = backend;
         let root = root.as_path().to_owned();
-        let parts = RootParts { root, view, engine: Engine::new(platform), sources };
+        let parts =
+            RootParts { root, rules, view, engine: Engine::new(platform), sources };
         let runtime = Handle::current();
         let pool = runtime.clone();
         let start_job = move |job: Job<NativePlatform>| pool.spawn_blocking(|| job.run());
@@ -368,17 +370,20 @@ mod tests {
     use super::*;
     use crate::{
         local::{LocalRoot, LocalWatchy},
+        project_config::PROJECT_CONFIG_FILE,
         schedule::Checks,
         sync::{SyncMode, Wait, WaitOutcome},
     };
+    use hegel::{TestCase, generators as gs};
     #[cfg(unix)]
     use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
     use std::{
-        fs,
+        collections::BTreeMap,
+        fs, mem,
         sync::{Mutex, mpsc as std_mpsc},
     };
     use tempfile::{TempDir, tempdir};
-    use tokio::{join, time::timeout};
+    use tokio::{join, runtime::Builder, time::timeout};
     use watchy_core::store::{HiddenPaths, Visibility};
 
     const PATIENCE: Duration = Duration::from_secs(60);
@@ -581,5 +586,188 @@ mod tests {
         gone.expect("the watch has ended").expect_err("nothing is sent");
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_failed_start_only_fails_the_same_choice() {
+        let dir = directory_with_file();
+        fs::write(dir.path().join(PROJECT_CONFIG_FILE), "no").expect("file written");
+        let roots = roots();
+        let rules = || Ignore::Rules(IgnoreRules(Vec::new()));
+        let mut answers = Vec::new();
+        for ignore in [Ignore::Project, Ignore::Nothing, Ignore::Project, rules()] {
+            let root = ResolvedRoot::new(dir.path()).expect("the directory is there");
+            let (reply, answer) = oneshot::channel();
+            let message = Message::Watch(WatchRequest { root, ignore, reply });
+            assert!(roots.mailbox.send(message).is_ok(), "the task is running");
+            answers.push(answer);
+        }
+        let mut handles = Vec::new();
+        for (answer, can_start) in answers.into_iter().zip([false, true, false, true]) {
+            match (answer.await.expect("there is an answer"), can_start) {
+                (Ok(handle), true) => handles.push(handle),
+                (Err(Error::CantWatch { .. }), false) => {}
+                (answer, _) => panic!("{answer:?}"),
+            }
+        }
+        assert!(handles[0].is_same_watch(&handles[1]));
+    }
+
     // --- Random orders ---
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    struct WatchNumber(usize);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    struct DirIndex(usize);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct ByProject(bool);
+
+    enum Asked {
+        Watch {
+            expected: Option<WatchNumber>,
+            answer: oneshot::Receiver<Result<RootHandle, Error>>,
+        },
+        Unwatch {
+            was_watched: bool,
+            answer: oneshot::Receiver<bool>,
+        },
+    }
+
+    struct Orders {
+        roots: RootsHandle,
+        dirs: [TempDir; 2],
+        next: WatchNumber,
+        watched: BTreeMap<DirIndex, (WatchNumber, ByProject)>,
+        asked: Vec<Asked>,
+        handles: BTreeMap<WatchNumber, (DirIndex, RootHandle)>,
+    }
+
+    impl Orders {
+        fn new() -> Self {
+            Self {
+                roots: roots(),
+                dirs: [(); 2].map(|()| directory_with_file()),
+                next: WatchNumber(0),
+                watched: BTreeMap::new(),
+                asked: Vec::new(),
+                handles: BTreeMap::new(),
+            }
+        }
+
+        async fn step(&mut self, tc: &TestCase) {
+            let asked = match tc.draw(gs::integers::<u8>().max_value(9)) {
+                0..=4 => {
+                    let dir = DirIndex(tc.draw(gs::integers().max_value(1)));
+                    self.watch(dir, ByProject(tc.draw(gs::booleans())))
+                }
+                5..=7 if !self.handles.is_empty() => {
+                    let numbers: Vec<_> = self.handles.keys().copied().collect();
+                    self.unwatch(tc.draw(gs::sampled_from(numbers)))
+                }
+                _ => return self.check_answers().await,
+            };
+            if tc.draw(gs::integers::<u8>().max_value(3)) > 0 {
+                self.asked.push(asked);
+            }
+        }
+
+        fn send(&self, message: Message) {
+            let sent = self.roots.mailbox.send(message);
+            assert!(sent.is_ok(), "the roots' task is running");
+        }
+
+        fn watch(&mut self, dir: DirIndex, by_project: ByProject) -> Asked {
+            let root = ResolvedRoot::new(self.dirs[dir.0].path());
+            let root = root.expect("the directory is there");
+            let (reply, answer) = oneshot::channel();
+            let ignore = if by_project.0 { Ignore::Project } else { Ignore::Nothing };
+            self.send(Message::Watch(WatchRequest { root, ignore, reply }));
+            let next = &mut self.next;
+            let (number, choice) = *self.watched.entry(dir).or_insert_with(|| {
+                let number = *next;
+                next.0 += 1;
+                (number, by_project)
+            });
+            let expected = (choice == by_project).then_some(number);
+            Asked::Watch { expected, answer }
+        }
+
+        fn unwatch(&mut self, number: WatchNumber) -> Asked {
+            let (dir, root) = self.handles[&number].clone();
+            let (reply, answer) = oneshot::channel();
+            self.send(Message::Unwatch { root, reply });
+            let was_watched =
+                self.watched.get(&dir).is_some_and(|(watch, _)| *watch == number);
+            if was_watched {
+                self.watched.remove(&dir);
+            }
+            Asked::Unwatch { was_watched, answer }
+        }
+
+        async fn check_answers(&mut self) {
+            for asked in mem::take(&mut self.asked) {
+                match asked {
+                    Asked::Watch { expected, answer } => {
+                        let answer = answer.await.expect("there is an answer");
+                        match (expected, answer) {
+                            (Some(number), Ok(root)) => self.check_handle(number, root),
+                            (None, Err(Error::WatchedWithOtherRules { .. })) => {}
+                            (expected, answer) => panic!("{expected:?}: {answer:?}"),
+                        }
+                    }
+                    Asked::Unwatch { was_watched, answer } => {
+                        assert_eq!(answer.await, Ok(was_watched));
+                    }
+                }
+            }
+        }
+
+        fn check_handle(&mut self, number: WatchNumber, root: RootHandle) {
+            for (other, (_, handle)) in &self.handles {
+                assert_eq!(handle.is_same_watch(&root), *other == number);
+            }
+            let is_at = |dir: &TempDir| {
+                dir.path().canonicalize().expect("the directory is there") == root.path()
+            };
+            let dir = self.dirs.iter().position(is_at).expect("we asked for this root");
+            self.handles.insert(number, (DirIndex(dir), root));
+        }
+
+        async fn check_the_end(mut self) {
+            self.check_answers().await;
+            for (number, (dir, root)) in mem::take(&mut self.handles) {
+                if self.watched.get(&dir).is_some_and(|(watch, _)| *watch == number) {
+                    root.sync(SyncMode::Normal, None).await.expect("the watch goes on");
+                } else {
+                    // <llm-prose>
+                    // `RootsActor` replies to `Unwatch` before the root's task stops, and
+                    // a sync can still succeed until then.
+                    // </llm-prose>
+                    root.closed().await;
+                    let not_watched = Error::WatchEnded {
+                        root: root.path().to_owned(),
+                        reason: EndReason::Unwatched,
+                    };
+                    assert_eq!(
+                        root.sync(SyncMode::Normal, None).await.err(),
+                        Some(not_watched)
+                    );
+                }
+            }
+        }
+    }
+
+    #[hegel::test(test_cases = 200)]
+    fn every_caller_gets_the_watch_that_was_current(tc: TestCase) {
+        let mut builder = Builder::new_multi_thread();
+        let runtime = builder.worker_threads(2).enable_all().build();
+        runtime.expect("the runtime can start").block_on(async {
+            let mut orders = Orders::new();
+            for _ in 0..tc.draw(gs::integers::<u8>().max_value(20)) {
+                orders.step(&tc).await;
+            }
+            let end = timeout(PATIENCE, orders.check_the_end()).await;
+            end.expect("everybody gets an answer");
+        });
+    }
 }

@@ -3,6 +3,7 @@
 use crate::{
     clock::Clock,
     error::Error,
+    ignore::IgnoreRules,
     local::{LocalRoot, LocalWatchy},
     sync::{SyncMode, Synced, Wait, WaitOutcome},
 };
@@ -60,17 +61,33 @@ impl Watchy {
     /// Starts watching a directory and returns a handle to it.
     ///
     /// If the directory is already watched, this returns another handle to the same
-    /// watch. It fails with [`Error::WatchedWithOtherRules`] if that watch uses another
-    /// choice than the default [`Ignore::Nothing`] (see [`LocalWatchy::watch_with`]).
+    /// watch. It fails with [`Error::WatchedWithOtherRules`] if that watch uses ignore
+    /// rules other than the default [`Ignore::Project`] (see
+    /// [`LocalWatchy::watch_with`]).
     ///
     /// This returns without waiting for the tree to be read. Watchy reads it in the
     /// background, and syncs requested in the meantime wait for that read. Dropping the
     /// future can still leave the directory watched.
     ///
-    /// Fails if `path` isn't a directory, or if the operating system can't watch it.
+    /// Fails if `path` isn't a directory, if the operating system can't watch it, or if
+    /// the project's `.watchmanconfig` is invalid.
+    ///
+    /// By default, the watch leaves out whatever `.watchmanconfig` ignores and most
+    /// contents of the root's own source control directories, such as `.git` (see
+    /// [`Ignore::Project`]). To look inside `.git`, watch it as its own root:
+    ///
+    /// ```no_run
+    /// # async fn example(watchy: watchy::Watchy) -> Result<(), watchy::Error> {
+    /// // Lists `.git/objects`, but nothing in it.
+    /// let project = watchy.watch("project").await?;
+    /// // Lists everything in `objects`.
+    /// let git = watchy.watch("project/.git").await?;
+    /// # Ok(())
+    /// # }
+    /// ```
     ///
     /// [`Error::WatchedWithOtherRules`]: crate::Error::WatchedWithOtherRules
-    /// [`Ignore::Nothing`]: crate::Ignore::Nothing
+    /// [`Ignore::Project`]: crate::Ignore::Project
     /// [`LocalWatchy::watch_with`]: crate::LocalWatchy::watch_with
     // </llm-prose>
     pub async fn watch<P: AsRef<Path>>(&self, path: P) -> Result<WatchedRoot, Error> {
@@ -138,8 +155,8 @@ enum WatchyBackend {
 ///
 /// Each handle is tied to the watch it was created for. Once that watch ends, calls
 /// through the handle ([`sync`], [`clock`], `wait`, and `look_again`) fail even if the
-/// same path is watched again, while `path` and `local` still work. Call `Watchy::watch`
-/// to get a handle to the new watch.
+/// same path is watched again, while `path`, `ignore_rules`, and `local` still work. Call
+/// `Watchy::watch` to get a handle to the new watch.
 ///
 /// If the root is on a network file system whose server is gone, calls wait for it. If
 /// your program can't wait:
@@ -163,6 +180,16 @@ impl WatchedRoot {
     // </llm-prose>
     pub fn path(&self) -> &Path {
         on_backend!(RootBackend, self, root => root.path())
+    }
+
+    // <llm-prose>
+    /// Returns the ignore rules for this watch, or `None` if [`Ignore::Function`] is
+    /// used.
+    ///
+    /// [`Ignore::Function`]: crate::Ignore::Function
+    // </llm-prose>
+    pub fn ignore_rules(&self) -> Option<&IgnoreRules> {
+        on_backend!(RootBackend, self, root => root.ignore_rules())
     }
 
     // <llm-prose>

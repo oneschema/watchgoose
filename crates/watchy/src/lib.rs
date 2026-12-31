@@ -32,7 +32,7 @@
 //! | [`WatchEnded`] | Call [`Watchy::watch`] again. |
 //! | [`RootUnavailable`], [`TimedOut`] | Keep the handle and retry later. |
 //! | [`WatchyStopped`] | Create a new [`Watchy`] on a running runtime. |
-//! | [`CantWatch`] | Show the error to the user. It explains what is wrong, such as a bad path. |
+//! | [`CantWatch`] | Show the error to the user. It explains what is wrong, such as a bad path or project config. |
 //! | [`WatchedWithOtherRules`] | Fix your program. |
 //!
 //! # Tokio
@@ -74,6 +74,19 @@
 //! for the count of paths where events don't report every change. [`SyncMode::Crawl`]
 //! finds most of the changes above.
 //!
+//! # What a watch leaves out
+//!
+//! By default, a watch leaves out:
+//!
+//! - Most of what is inside source control directories directly in the root. For example,
+//!   `.git/index.lock` and `.git/objects` are reported, but `.git/objects/ab` isn't, and
+//!   nothing in `.jj` is reported. A repository deeper in the tree is reported in full,
+//!   including its `.git`.
+//! - Directories listed in `ignore_dirs` in the project's `.watchmanconfig`.
+//!
+//! [`WatchedRoot::ignore_rules`] reports which rules apply. To override them, pass
+//! [`WatchOptions::ignore`] to [`LocalWatchy::watch_with`] (see [`Ignore`]).
+//!
 //! [`WatchEnded`]: Error::WatchEnded
 //! [`RootUnavailable`]: Error::RootUnavailable
 //! [`TimedOut`]: Error::TimedOut
@@ -95,6 +108,7 @@ mod local;
 pub mod mailbox;
 mod options;
 mod path_state;
+mod project_config;
 mod reasons;
 mod root;
 mod roots;
@@ -108,10 +122,13 @@ pub mod view;
 pub use client::{WatchedRoot, Watchy};
 pub use clock::{Clock, InvalidClock};
 pub use error::{EndReason, Error};
-pub use ignore::Ignore;
+pub use ignore::{Ignore, IgnoreRule, IgnoreRules, IgnoreSource, IgnoredPart};
 pub use local::{LocalRoot, LocalWatchy};
 pub use options::{Options, WatchOptions};
 pub use path_state::PathState;
+pub use project_config::{
+    IgnoreDirsMistake, PROJECT_CONFIG_FILE, ProjectConfig, ProjectConfigError,
+};
 pub use reasons::{CrawlReason, LookedAtBy, LossReason, Uncovered};
 pub use schedule::CHECK_INTERVAL;
 pub use sync::{SyncMode, Synced, UnreadablePath, Wait, WaitOutcome};

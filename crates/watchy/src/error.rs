@@ -17,7 +17,8 @@ use watchy_sys::os_errno;
 #[non_exhaustive]
 pub enum Error {
     // <llm-prose>
-    /// Starting a watch failed, for example because no directory exists at `path`.
+    /// Starting a watch failed, for example because no directory exists at `path` or
+    /// `.watchmanconfig` is invalid.
     // </llm-prose>
     #[error("can't watch `{}`: {reason}", path.display())]
     CantWatch {

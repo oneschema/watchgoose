@@ -128,6 +128,7 @@ impl WindowsRoot {
         let sys = OnlyInJobs { sys, is_in_job: is_in_job.clone() };
         let parts = RootParts {
             root: ROOT.into(),
+            rules: None,
             view: Arc::new(View::new(None, now())),
             engine: Engine::new(Windows::new(sys)),
             sources: EventSources::default(),

@@ -328,7 +328,7 @@ impl Round {
         let Some(watchy) = self.watchy() else { return };
         let ignore = match &self.callback {
             Some(callback) => Ignore::Function(callback.clone()),
-            None => Ignore::Nothing,
+            None => Ignore::Project,
         };
         let watched = watchy.watch_with(self.dir(random), WatchOptions { ignore });
         if let Some(root) = self.call("watch", random.patience(), watched).await {

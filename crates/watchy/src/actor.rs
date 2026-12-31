@@ -4,6 +4,7 @@ use crate::{
     clock::Clock,
     error::Error,
     events::EventSources,
+    ignore::IgnoreRules,
     mailbox::{Inbox, mailbox},
     reasons::CrawlReason,
     root::{Published, RootHandle},
@@ -194,12 +195,12 @@ where
         parts: RootParts<P>,
         start_job: S,
     ) -> (Self, RootHandle, oneshot::Sender<Unwatched>) {
-        let RootParts { root, view, engine, sources } = parts;
+        let RootParts { root, rules, view, engine, sources } = parts;
         let (mailbox, inbox) = mailbox();
         let (publisher, published) = watch::channel(Published::Watching(view.clone()));
         let (stop, stopped) = oneshot::channel();
         let engine = OpenEngine { engine, _is_open: publisher.clone() };
-        let handle = RootHandle { root: root.clone(), mailbox, published };
+        let handle = RootHandle { root: root.clone(), rules, mailbox, published };
         let actor = Self {
             root,
             inbox,
@@ -668,6 +669,7 @@ struct EndedSync {
 
 pub(crate) struct RootParts<P> {
     pub(crate) root: PathBuf,
+    pub(crate) rules: Option<Arc<IgnoreRules>>,
     pub(crate) view: Arc<View>,
     pub(crate) engine: Engine<P>,
     pub(crate) sources: EventSources,

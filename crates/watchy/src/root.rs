@@ -3,6 +3,7 @@
 use crate::{
     actor::{ForgetRequest, Message, Reply, SyncRequest, Waiter},
     error::{EndReason, Error},
+    ignore::IgnoreRules,
     mailbox,
     runtime::{Deadline, TimedOut},
     schedule::{Checks, Requested},
@@ -37,6 +38,7 @@ impl Published {
 #[derive(Clone, Debug)]
 pub(crate) struct RootHandle {
     pub(crate) root: PathBuf,
+    pub(crate) rules: Option<Arc<IgnoreRules>>,
     pub(crate) mailbox: UnboundedSender<Message>,
     pub(crate) published: watch::Receiver<Published>,
 }
@@ -44,6 +46,10 @@ pub(crate) struct RootHandle {
 impl RootHandle {
     pub(crate) fn path(&self) -> &Path {
         &self.root
+    }
+
+    pub(crate) fn ignore_rules(&self) -> Option<&IgnoreRules> {
+        self.rules.as_deref()
     }
 
     pub(crate) fn is_same_watch(&self, other: &Self) -> bool {

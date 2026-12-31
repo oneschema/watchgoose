@@ -130,6 +130,7 @@ impl TestRoot {
         // </llm-prose>
         let parts = RootParts {
             root: ROOT.into(),
+            rules: None,
             view: Arc::new(View::new(None, now())),
             engine,
             sources: EventSources::default(),
