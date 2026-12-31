@@ -4,6 +4,12 @@ use super::samples::{
     HOME, bytes,
     daemon::{daemon, daemon_without_files, socket},
     options,
+    path::{
+        changed_paths, covered_path, deleted, directories, hiding_path, ignored_paths,
+        linked_path, missing_path, path_outside, paths_in_unreliable_roots,
+        paths_with_recent_changes, paths_with_unusual_metadata, unreadable_path,
+        unwatched_path,
+    },
     root::{
         busy_healthy_root, catching_up_root, ended, ended_root, extreme_root,
         failing_root, first_read_root, healthy_root, lossy_root, missing_root,
@@ -20,6 +26,7 @@ use crate::display::{
     daemon_status::{write_daemon_status, write_list, write_stopped_daemon},
     overview::{Overview, write_overview},
     page::{Columns, Options, WriteText},
+    path_status::write_path_status,
     root_status::write_root_status,
     theme::{Styles, Symbols},
 };
@@ -28,6 +35,7 @@ use serde_json::{Value as Json, json};
 use std::path::Path;
 use watchy_types::{
     daemon_status::DaemonStatus,
+    path_status::{InView, PathStatus},
     paths::PathBytes,
     root_status::{RootStatus, RunOutcome, Trigger, TriggerRun},
     stat::Timestamp,
@@ -289,4 +297,65 @@ fn root_extreme() {
 #[test]
 fn root_narrow() {
     check("root-narrow", NARROW, ROOT, &[healthy_root(), troubled_root()]);
+}
+
+// --- path-status ---
+
+const PATH: WriteText<PathStatus> = write_path_status;
+
+#[test]
+fn path_covered() {
+    check("path-covered", WIDTH, PATH, &[covered_path()]);
+}
+
+#[test]
+fn path_changed() {
+    check("path-changed", WIDTH, PATH, &changed_paths());
+}
+
+#[test]
+fn path_uncovered() {
+    let paths = [linked_path(), unwatched_path(), hiding_path(), unreadable_path()];
+    check("path-uncovered", WIDTH, PATH, &paths);
+    check_ascii("path-uncovered-ascii", PATH, &paths);
+}
+
+#[test]
+fn path_directories() {
+    check("path-directories", WIDTH, PATH, &directories());
+}
+
+#[test]
+fn path_recent() {
+    check("path-recent", WIDTH, PATH, &paths_with_recent_changes());
+}
+
+#[test]
+fn path_metadata() {
+    check("path-metadata", WIDTH, PATH, &paths_with_unusual_metadata());
+}
+
+#[test]
+fn path_unreliable() {
+    check("path-unreliable", WIDTH, PATH, &paths_in_unreliable_roots());
+}
+
+#[test]
+fn path_unknown() {
+    let mut paths = vec![path_outside()];
+    paths.extend(ignored_paths());
+    paths.extend([deleted(), InView::NeverSeen].map(missing_path));
+    check("path-unknown", WIDTH, PATH, &paths);
+}
+
+#[test]
+fn path_narrow() {
+    check("path-narrow", NARROW, PATH, &[covered_path(), linked_path()]);
+}
+
+#[test]
+fn path_hostile() {
+    let mut path = covered_path();
+    path.path = bytes("/tmp/\u{1b}[2J\n\u{9b}31m\u{202e}txt.exe");
+    check("path-hostile", WIDTH, PATH, &[path]);
 }

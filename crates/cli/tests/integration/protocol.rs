@@ -73,7 +73,7 @@ fn golden_requests_are_accepted_but_no_field_more() {
     let requests = golden_requests(&mut daemon.connect());
     let commands: BTreeSet<_> =
         requests.iter().map(|request| request[0].as_str()).collect();
-    assert_eq!(commands.len(), 7, "each command has a request: {commands:?}");
+    assert_eq!(commands.len(), 8, "each command has a request: {commands:?}");
     let is_invalid = |answer: &Value| {
         let error = answer["error"].as_str().unwrap_or_default();
         error.contains("invalid request") || error.contains("invalid options")

@@ -219,6 +219,11 @@ const WATCHY_COMMANDS: &[Command] = &[
         PathArgument::AsGivenOrCurrent,
         run!(status::root_status),
     ),
+    Command::status(
+        "path-status",
+        PathArgument::RequiredAsGiven,
+        run!(status::path_status),
+    ),
     Command::anyone("watchy-hello", PathArgument::None, run!(protocol::hello)),
     Command::native("watchy-look-again", run_native!(native::look_again)),
     Command::native("watchy-query", run_native!(native::query)),

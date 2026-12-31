@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
 pub mod daemon;
+pub mod path;
 pub mod root;
 
 use crate::display::{
     command_line::Shell,
+    metadata::OwnerNames,
     page::{Columns, Options},
     theme::{Styles, Symbols},
     time::Clock,
@@ -17,6 +19,7 @@ use watchy_types::{
     limits::{Limit, LimitKind},
     paths::PathBytes,
     root_status::{CheckStatus, FailingTree, LastCheck, ReadTree, TreeState},
+    stat::Timestamp,
     uncovered::{LookedAtBy, Refusal, UncoveredExample, UncoveredGroup, UncoveredReason},
     units::Millis,
 };
@@ -141,8 +144,21 @@ pub fn lacking_changes() -> TreeState {
     TreeState::Read(ReadTree { sync_running_for_ms: None, lacks_changes: true })
 }
 
+// <llm-prose>
+/// 2026-12-29 17:00:00 in `clock`'s time zone.
+// </llm-prose>
+pub const NOW: i64 = 1_798_592_400;
+
 pub fn clock() -> Clock {
-    Clock { zone: TimeZone::fixed(offset(-8)) }
+    let now = Timestamp { secs: NOW, nanos: 0 };
+    Clock { now, zone: TimeZone::fixed(offset(-8)) }
+}
+
+fn owner_names() -> OwnerNames {
+    OwnerNames::new(
+        "root:x:0:0:root:/root:/bin/sh\nuser:x:1000:100::/home/user:",
+        "users:x:100:",
+    )
 }
 
 pub fn options(width: Columns, home: Option<&PathBytes>) -> Options<'_> {
@@ -152,5 +168,6 @@ pub fn options(width: Columns, home: Option<&PathBytes>) -> Options<'_> {
         width,
         shell: Shell { socket: None, home },
         clock: clock(),
+        owner_names: owner_names(),
     }
 }

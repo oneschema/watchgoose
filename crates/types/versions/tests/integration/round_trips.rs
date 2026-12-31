@@ -8,6 +8,7 @@ use std::time::Duration;
 use watchy_types_versions::v1::{
     error::{SystemError, SystemErrorKind},
     hello::HelloAnswer,
+    path_status::{PathState, WatchedPath},
     paths::PathBytes,
     query::QueryResult,
     root_status::EventSource,
@@ -93,6 +94,12 @@ fn check_must_be_there<T: DeserializeOwned>(key: &str, mut message: Value) {
 fn fields_that_a_program_acts_on_have_to_be_there() {
     let hello = &samples::hello_answers()[0];
     check_must_be_there::<HelloAnswer>("root_directory", json!(hello));
+    let mut statuses = samples::path_statuses().into_iter();
+    let watched = statuses.find_map(|status| match status.state {
+        PathState::Watched(watched) => Some(watched),
+        PathState::NotWatched | PathState::Restoring(_) | PathState::Ignored(_) => None,
+    });
+    check_must_be_there::<WatchedPath>("ignored_contents", json!(watched));
     let result = json!({
         "clock": {"watch": 1, "tick": 1}, "changes": "fresh_without_files",
         "has_unnamed_root_changes": false, "uncovered": [], "unreadable": [], "crawl": null,

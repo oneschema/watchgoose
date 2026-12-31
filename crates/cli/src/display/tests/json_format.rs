@@ -21,8 +21,8 @@ use std::{
     path::Path,
 };
 use watchy_types::{
-    daemon_status::DaemonStatus, paths::PathBytes, root_status::RootStatus,
-    stat::Timestamp, version::ProtocolVersion,
+    daemon_status::DaemonStatus, path_status::PathStatus, paths::PathBytes,
+    root_status::RootStatus, stat::Timestamp, version::ProtocolVersion,
 };
 
 // <llm-prose>
@@ -54,6 +54,7 @@ fn format_1() -> Value {
     add("watchy", of::<Overview>);
     add("watchy daemon-status", of::<DaemonStatus>);
     add("watchy list", of::<ListAnswer>);
+    add("watchy path-status", of::<PathStatus>);
     add("watchy root-status", of::<RootStatus>);
     add("watchy socket", of::<SocketAnswer>);
     add("watchy start", of::<StartAnswer>);

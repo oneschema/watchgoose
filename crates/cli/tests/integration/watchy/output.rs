@@ -13,7 +13,8 @@ use std::{
     path::Path,
 };
 use watchy_types::{
-    daemon_status::DaemonStatus, root_status::RootStatus, version::ProtocolVersion,
+    daemon_status::DaemonStatus, path_status::PathStatus, root_status::RootStatus,
+    version::ProtocolVersion,
 };
 
 #[test]
@@ -204,6 +205,8 @@ fn json_has_the_whole_status() {
     let path = |path: &Path| path.to_str().expect("it is UTF-8").to_owned();
     let status: RootStatus = parse(&tool(&["root-status"]));
     assert_eq!(status.path.0, path(&root).into_bytes());
+    let status: PathStatus = parse(&tool(&["path-status", "a"]));
+    assert_eq!(status.path.0, path(&root.join("src/a")).into_bytes());
     let answer: Value = parse(&tool(&["root-status"]));
     let fields: Vec<_> = answer.as_object().expect("it is an object").keys().collect();
     assert_eq!(fields, ["path", "state"], "nothing here is about the protocol");
@@ -223,8 +226,13 @@ fn a_socket_that_json_cant_hold_is_an_error_before_a_daemon_starts() {
     assert!(!socket.exists(), "no daemon was started for this");
 }
 
-const NEEDS_DAEMON: [&[&str]; 4] =
-    [&["unwatch"], &["list"], &["daemon-status"], &["root-status"]];
+const NEEDS_DAEMON: [&[&str]; 5] = [
+    &["unwatch"],
+    &["list"],
+    &["daemon-status"],
+    &["root-status"],
+    &["path-status", "/etc"],
+];
 
 #[test]
 fn without_a_daemon_most_commands_fail_and_start_none() {

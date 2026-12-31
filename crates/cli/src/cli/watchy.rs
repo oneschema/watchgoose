@@ -166,6 +166,12 @@ enum Command {
         path: PathBuf,
     },
 
+    /// Show what watchy knows about one path, and whether the operating system reports its changes
+    PathStatus {
+        /// The path, which doesn't have to exist
+        path: PathBuf,
+    },
+
     /// Print the version of this program
     Version,
 
@@ -234,6 +240,9 @@ pub fn main(args: &[OsString]) -> ExitCode {
         Command::DaemonStatus => with_tool(globals, &output, Tool::daemon_status),
         Command::RootStatus { path } => {
             with_tool(globals, &output, |tool| tool.root_status(&path))
+        }
+        Command::PathStatus { path } => {
+            with_tool(globals, &output, |tool| tool.path_status(&path))
         }
     };
     finish(&output, result)

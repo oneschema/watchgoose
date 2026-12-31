@@ -142,9 +142,11 @@ fn each_answer_has_the_form_of_the_version_that_was_asked_for() {
     for version in ProtocolVersion::ALL {
         let files = VersionFiles::read(version);
         let options = json!({"protocol_version": version});
-        for request in
-            [json!(["daemon-status", options]), json!(["root-status", &*root, options])]
-        {
+        for request in [
+            json!(["daemon-status", options]),
+            json!(["root-status", &*root, options]),
+            json!(["path-status", root.join("a"), options]),
+        ] {
             let command = request[0].as_str().expect("it is a name");
             files.check(command, client.send(&request));
         }

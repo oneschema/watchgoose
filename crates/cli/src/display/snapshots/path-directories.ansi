@@ -1,0 +1,102 @@
+[32;1m✓[0m [1m~/dev/omicron[0m [32;1mis watched, and the system reports changes to it[0m
+  A directory in ~/dev/omicron · 3 entries in watchy's view
+  no change found for 3 minutes
+
+  On the disk:
+  [2mPermissions[0m    rwxr-xr-x (755)
+  [2mOwner[0m          user (1000), group users (100)
+  [2mHard links[0m     1
+  [2mModified[0m       2026-12-28 15:00:00.123 (1 day 1 hour ago)
+  [2mChanged[0m        2026-12-28 15:00:00.125 (1 day 1 hour ago)
+  [2mInode[0m          8675309 on device 0:49
+
+  [2mQueries[0m        use the changes that the system has reported
+  [2mSubscriptions[0m  hear about a change after the system's report
+
+
+[32;1m✓[0m [1m~/dev/omicron/empty[0m [32;1mis watched, and the system reports changes to it[0m
+  A directory in ~/dev/omicron · no entries in watchy's view
+  no change found for 3 minutes
+
+  On the disk and in watchy's view:
+  [2mPermissions[0m    rwxr-xr-x (755)
+  [2mOwner[0m          user (1000), group users (100)
+  [2mHard links[0m     1
+  [2mModified[0m       2026-12-28 15:00:00.123 (1 day 1 hour ago)
+  [2mChanged[0m        2026-12-28 15:00:00.125 (1 day 1 hour ago)
+  [2mInode[0m          8675309 on device 0:49
+
+  [2mQueries[0m        use the changes that the system has reported
+  [2mSubscriptions[0m  hear about a change after the system's report
+
+
+[34;1m•[0m [1m~/dev/omicron/new[0m [34;1mexists, but watchy hasn't seen it yet[0m
+  It's in ~/dev/omicron.
+
+  Only on the disk. A query may still miss this change.
+  [2mPermissions[0m    rwxr-xr-x (755)
+  [2mOwner[0m          user (1000), group users (100)
+  [2mHard links[0m     1
+  [2mModified[0m       2026-12-28 15:00:00.123 (1 day 1 hour ago)
+  [2mChanged[0m        2026-12-28 15:00:00.125 (1 day 1 hour ago)
+  [2mInode[0m          8675309 on device 0:49
+
+  [2mQueries[0m        use the changes that the system has reported
+  [2mSubscriptions[0m  hear about a change after the system's report
+
+
+[34;1m•[0m [1m~/dev/omicron/.git/objects[0m [34;1mis watched, but nothing in it is[0m
+  A directory in ~/dev/omicron · no change found for 3 minutes
+
+  On the disk:
+  [2mPermissions[0m    rwxr-xr-x (755)
+  [2mOwner[0m          user (1000), group users (100)
+  [2mHard links[0m     1
+  [2mModified[0m       2026-12-28 15:00:00.123 (1 day 1 hour ago)
+  [2mChanged[0m        2026-12-28 15:00:00.125 (1 day 1 hour ago)
+  [2mInode[0m          8675309 on device 0:49
+
+  [2mContents[0m       ignored, because .git is a directory of a version control
+                 system, and [36mignore_vcs[0m in [36m.watchmanconfig[0m isn't set.
+  [2mQueries[0m        use reports about the directory itself, not about what is in it
+  [2mSubscriptions[0m  hear about the directory itself after the system's report
+
+
+[34;1m•[0m [1m~/dev/omicron/.git/objects[0m [34;1mhas changed since watchy looked[0m
+  A directory in ~/dev/omicron · no change found for 3 minutes
+
+  The disk differs from watchy's view. A query may still miss this change.
+  [2mPermissions[0m    rwxr-xr-x (755)
+  [2mOwner[0m          user (1000), group users (100)
+  [2mHard links[0m     1
+  [2mModified[0m       2026-12-28 15:00:00.123 (1 day 1 hour ago)
+  [2mChanged[0m        2026-12-28 15:00:00.125 (1 day 1 hour ago)
+  [2mInode[0m          [2mwatchy[0m [34;1m8675309 on device 0:49[0m
+                 [2mdisk[0m   [34;1m1 on device 0:49[0m
+
+  [2mContents[0m       ignored, because .git is a directory of a version control
+                 system, and [36mignore_vcs[0m in [36m.watchmanconfig[0m isn't set.
+  [2mQueries[0m        use reports about the directory itself, not about what is in it
+  [2mSubscriptions[0m  hear about the directory itself after the system's report
+
+
+[34;1m•[0m [1m~/dev/omicron/.git/objects[0m [34;1mmay change without a report from the system[0m
+  A directory in ~/dev/omicron · no change found for 3 minutes
+
+  On the disk:
+  [2mPermissions[0m    rwxr-xr-x (755)
+  [2mOwner[0m          user (1000), group users (100)
+  [2mHard links[0m     1
+  [2mModified[0m       2026-12-28 15:00:00.123 (1 day 1 hour ago)
+  [2mChanged[0m        2026-12-28 15:00:00.125 (1 day 1 hour ago)
+  [2mInode[0m          8675309 on device 0:49
+
+  [2mContents[0m       ignored, because .git is a directory of a version control
+                 system, and [36mignore_vcs[0m in [36m.watchmanconfig[0m isn't set.
+  [2mWhy[0m            The reason is its directory, ~/dev/omicron. The file system
+                 doesn't report every change. This is normal for network drives,
+                 for example, because another computer can make a change.
+  [2mQueries[0m        look at the directory itself before they answer, not at its
+                 entries.
+  [2mSubscriptions[0m  hear about a change after the next check. The pause between
+                 checks is 10 seconds.

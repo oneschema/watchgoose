@@ -8,11 +8,15 @@ use crate::{
         theme::{Styles, Symbols},
         time::Clock,
     },
-    system::terminal_width,
+    system::{owner_names, terminal_width},
 };
 use jiff::tz::TimeZone;
-use std::{env, io::IsTerminal};
-use watchy_types::paths::PathBytes;
+use std::{
+    env,
+    io::IsTerminal,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use watchy_types::{paths::PathBytes, stat::Timestamp};
 
 const DEFAULT_WIDTH: usize = 80;
 
@@ -23,11 +27,22 @@ pub fn home() -> Option<PathBytes> {
 pub fn display_options(shell: Shell<'_>, styles: Styles) -> Options<'_> {
     let symbols = if shows_unicode() { Symbols::UNICODE } else { Symbols::ASCII };
     let width = terminal_width().unwrap_or(DEFAULT_WIDTH);
-    Options { styles, symbols, width: Columns(width), shell, clock: clock() }
+    Options {
+        styles,
+        symbols,
+        width: Columns(width),
+        shell,
+        clock: clock(),
+        owner_names: owner_names(),
+    }
 }
 
 pub fn clock() -> Clock {
-    Clock { zone: TimeZone::try_system().unwrap_or(TimeZone::UTC) }
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    Clock {
+        now: Timestamp { secs: now.as_secs() as i64, nanos: now.subsec_nanos() },
+        zone: TimeZone::try_system().unwrap_or(TimeZone::UTC),
+    }
 }
 
 fn variable(name: &str) -> Option<String> {

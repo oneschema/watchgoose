@@ -1,6 +1,34 @@
 {
   "$comment": "Version 1 of watchy's protocol",
   "$defs": {
+    "Access": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "unix": {
+              "$ref": "#/$defs/UnixAccess"
+            }
+          },
+          "required": [
+            "unix"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "windows": {
+              "$ref": "#/$defs/WindowsAccess"
+            }
+          },
+          "required": [
+            "windows"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Answer": {
       "properties": {
         "answer": {
@@ -537,6 +565,29 @@
       ],
       "type": "object"
     },
+    "DeletedPath": {
+      "properties": {
+        "found_ago_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "last_known": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Stat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Delta": {
       "properties": {
         "changed": {
@@ -558,12 +609,139 @@
       ],
       "type": "object"
     },
+    "DeviceId": {
+      "type": "string"
+    },
+    "Directory": {
+      "properties": {
+        "contents": {
+          "$ref": "#/$defs/DirectoryContents"
+        },
+        "stat": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Stat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "contents"
+      ],
+      "type": "object"
+    },
+    "DirectoryContents": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "entries": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "entries"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ignored": {
+              "$ref": "#/$defs/IgnoreRule"
+            }
+          },
+          "required": [
+            "ignored"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "unreadable": {
+              "$ref": "#/$defs/SystemError"
+            }
+          },
+          "required": [
+            "unreadable"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DiskEntry": {
+      "properties": {
+        "stat": {
+          "$ref": "#/$defs/Stat"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PathBytes"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "stat"
+      ],
+      "type": "object"
+    },
     "Doubts": {
       "enum": [
         "include",
         "leave_out"
       ],
       "type": "string"
+    },
+    "Entry": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "file": {
+              "$ref": "#/$defs/Stat"
+            }
+          },
+          "required": [
+            "file"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "directory": {
+              "$ref": "#/$defs/Directory"
+            }
+          },
+          "required": [
+            "directory"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "unreadable": {
+              "$ref": "#/$defs/SystemError"
+            }
+          },
+          "required": [
+            "unreadable"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "EventLosses": {
       "properties": {
@@ -696,6 +874,9 @@
         "error"
       ],
       "type": "object"
+    },
+    "FileId": {
+      "type": "string"
     },
     "FileKind": {
       "enum": [
@@ -977,8 +1158,76 @@
         }
       ]
     },
+    "IgnoredPath": {
+      "properties": {
+        "on_disk": {
+          "$ref": "#/$defs/OnDisk"
+        },
+        "root": {
+          "$ref": "#/$defs/PathBytes"
+        },
+        "rule": {
+          "$ref": "#/$defs/IgnoreRule"
+        }
+      },
+      "required": [
+        "root",
+        "rule",
+        "on_disk"
+      ],
+      "type": "object"
+    },
+    "InView": {
+      "oneOf": [
+        {
+          "enum": [
+            "never_seen"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "present": {
+              "$ref": "#/$defs/PresentPath"
+            }
+          },
+          "required": [
+            "present"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "deleted": {
+              "$ref": "#/$defs/DeletedPath"
+            }
+          },
+          "required": [
+            "deleted"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "InstanceId": {
       "type": "string"
+    },
+    "KnownPath": {
+      "properties": {
+        "coverage": {
+          "$ref": "#/$defs/PathCoverage"
+        },
+        "in_view": {
+          "$ref": "#/$defs/InView"
+        }
+      },
+      "required": [
+        "in_view",
+        "coverage"
+      ],
+      "type": "object"
     },
     "LastCheck": {
       "properties": {
@@ -1223,6 +1472,40 @@
       ],
       "type": "object"
     },
+    "OnDisk": {
+      "oneOf": [
+        {
+          "enum": [
+            "missing"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "present": {
+              "$ref": "#/$defs/DiskEntry"
+            }
+          },
+          "required": [
+            "present"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "unknown": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "unknown"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "OnFresh": {
       "enum": [
         "list_files",
@@ -1253,6 +1536,113 @@
     },
     "PathBytes": {
       "type": "string"
+    },
+    "PathCoverage": {
+      "oneOf": [
+        {
+          "enum": [
+            "covered"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "uncovered": {
+              "$ref": "#/$defs/UncoveredPath"
+            }
+          },
+          "required": [
+            "uncovered"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PathState": {
+      "oneOf": [
+        {
+          "enum": [
+            "not_watched"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "restoring": {
+              "$ref": "#/$defs/PathBytes"
+            }
+          },
+          "required": [
+            "restoring"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ignored": {
+              "$ref": "#/$defs/IgnoredPath"
+            }
+          },
+          "required": [
+            "ignored"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "watched": {
+              "$ref": "#/$defs/WatchedPath"
+            }
+          },
+          "required": [
+            "watched"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PathStatus": {
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/PathBytes"
+        },
+        "state": {
+          "$ref": "#/$defs/PathState"
+        }
+      },
+      "required": [
+        "path",
+        "state"
+      ],
+      "type": "object"
+    },
+    "Permissions": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "PresentPath": {
+      "properties": {
+        "entry": {
+          "$ref": "#/$defs/Entry"
+        },
+        "found_ago_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "entry"
+      ],
+      "type": "object"
     },
     "ProcessMemory": {
       "properties": {
@@ -2215,6 +2605,59 @@
       ],
       "type": "object"
     },
+    "Stat": {
+      "properties": {
+        "access": {
+          "$ref": "#/$defs/Access"
+        },
+        "changed": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "created": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "device": {
+          "$ref": "#/$defs/DeviceId"
+        },
+        "file": {
+          "$ref": "#/$defs/FileId"
+        },
+        "kind": {
+          "$ref": "#/$defs/FileKind"
+        },
+        "links": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "modified": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "size",
+        "access",
+        "links",
+        "modified",
+        "changed",
+        "device",
+        "file"
+      ],
+      "type": "object"
+    },
     "StatePhase": {
       "enum": [
         "entering",
@@ -2548,6 +2991,31 @@
       ],
       "type": "object"
     },
+    "UncoveredPath": {
+      "properties": {
+        "directory": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PathBytes"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "looked_at_by": {
+          "$ref": "#/$defs/LookedAtBy"
+        },
+        "reason": {
+          "$ref": "#/$defs/UncoveredReason"
+        }
+      },
+      "required": [
+        "reason",
+        "looked_at_by"
+      ],
+      "type": "object"
+    },
     "UncoveredReason": {
       "anyOf": [
         {
@@ -2579,6 +3047,29 @@
           "type": "string"
         }
       ]
+    },
+    "UnixAccess": {
+      "properties": {
+        "group": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "permissions": {
+          "$ref": "#/$defs/Permissions"
+        },
+        "user": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "permissions",
+        "user",
+        "group"
+      ],
+      "type": "object"
     },
     "UnreadableDir": {
       "properties": {
@@ -2734,6 +3225,59 @@
       ],
       "type": "object"
     },
+    "WatchedPath": {
+      "properties": {
+        "checks": {
+          "$ref": "#/$defs/CheckStatus"
+        },
+        "event_problem": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventProblem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ignored_contents": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IgnoreRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "known": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KnownPath"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "on_disk": {
+          "$ref": "#/$defs/OnDisk"
+        },
+        "root": {
+          "$ref": "#/$defs/PathBytes"
+        },
+        "tree": {
+          "$ref": "#/$defs/TreeState"
+        }
+      },
+      "required": [
+        "root",
+        "tree",
+        "on_disk",
+        "checks"
+      ],
+      "type": "object"
+    },
     "WatchedRoot": {
       "properties": {
         "checks": {
@@ -2844,12 +3388,26 @@
     },
     "WillLookAgain": {
       "type": "object"
+    },
+    "WindowsAccess": {
+      "properties": {
+        "read_only": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "read_only"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "daemon-status": {
       "$ref": "#/$defs/DaemonStatus"
+    },
+    "path-status": {
+      "$ref": "#/$defs/PathStatus"
     },
     "request options": {
       "$ref": "#/$defs/RequestOptions"

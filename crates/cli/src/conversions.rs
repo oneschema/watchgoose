@@ -5,13 +5,18 @@ use crate::{
     utf8::AcceptedStrings,
 };
 use std::{io, path::Path};
-use watchy::{LookedAtBy, RelPath, Uncovered, wire::Wire};
+use watchy::{LookedAtBy, RelPath, Stat, Uncovered, wire::Wire};
 use watchy_types::{
     error::{SystemError, SystemErrorKind},
     limits::LimitKind,
     paths::PathBytes,
     root_status::EventSource,
+    stat::{
+        self as status, Access, DeviceId, FileId, GroupId, UnixAccess, UserId,
+        WindowsAccess,
+    },
     uncovered::{self, Refusal, UncoveredReason},
+    units::ByteSize,
 };
 
 #[cfg(target_os = "linux")]
@@ -68,5 +73,28 @@ pub fn looked_at_by(reason: &Uncovered) -> uncovered::LookedAtBy {
     match reason.looked_at_by() {
         LookedAtBy::OnlyChecks => uncovered::LookedAtBy::OnlyChecks,
         LookedAtBy::QueriesAndChecks => uncovered::LookedAtBy::QueriesAndChecks,
+    }
+}
+
+pub fn stat(stat: Stat) -> status::Stat {
+    let access = if cfg!(windows) {
+        Access::Windows(WindowsAccess { read_only: stat.permissions.bits() & 0o222 == 0 })
+    } else {
+        Access::Unix(UnixAccess {
+            permissions: status::Permissions(stat.permissions.bits()),
+            user: UserId(stat.uid.0),
+            group: GroupId(stat.gid.0),
+        })
+    };
+    status::Stat {
+        kind: stat.kind.to_message(),
+        size: ByteSize(stat.size),
+        access,
+        links: stat.nlink,
+        modified: stat.mtime.to_message(),
+        changed: stat.ctime.to_message(),
+        created: stat.birth.map(|birth| birth.time().to_message()),
+        device: DeviceId(stat.id.dev.0),
+        file: FileId(u128::from(stat.id.ino_high.0) << 64 | u128::from(stat.id.ino.0)),
     }
 }

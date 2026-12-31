@@ -43,7 +43,7 @@ pub use state_dir::{
 #[cfg(test)]
 pub use stream::pair;
 pub use stream::{Stream, ToolStream, connect, finish, has_left};
-pub use terminal::terminal_width;
+pub use terminal::{device_name, owner_names, terminal_width};
 
 #[cfg(target_os = "linux")]
 pub const WATCHER: &str = "inotify";

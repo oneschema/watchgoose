@@ -334,6 +334,7 @@ fn no_command_mistakes_a_daemon_that_exits_for_one_without_watches() {
         ("debug-status", vec![]),
         ("debug-root-status", vec![root.clone()]),
         ("root-status", vec![root.clone()]),
+        ("path-status", vec![root]),
     ] {
         let request = [Value::text(command)].into_iter().chain(args).collect();
         let answer = test.answer(request);

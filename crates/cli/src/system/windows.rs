@@ -43,7 +43,7 @@ pub use pipe::{
 pub use process::StoppingProcess;
 pub use signals::{StopSignal, StopSignals, prepare_signals};
 use std::{io, path::Path};
-pub use terminal::terminal_width;
+pub use terminal::{device_name, owner_names, terminal_width};
 
 // <llm-prose>
 /// Watchman uses the same name.

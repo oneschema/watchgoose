@@ -3,6 +3,7 @@
 use super::{command_line::Arg, human, page::Page, theme::Level};
 use std::fmt;
 use watchy_types::{
+    error::SystemError,
     limits::{Limit, LimitKind},
     uncovered::{Refusal, UncoveredReason},
 };
@@ -62,6 +63,59 @@ pub fn predicate(reason: &UncoveredReason, paths: u64) -> String {
             format!(
                 "{are} uncovered for a reason that this version of watchy doesn't know: {name}"
             )
+        }
+    }
+}
+
+pub fn explanation(reason: &UncoveredReason, error: Option<&SystemError>) -> String {
+    match reason {
+        UncoveredReason::Refused(Refusal { limit: Some(_), .. }) => {
+            "The system limits how much can be watched, and the limit was reached before \
+             watchy got here."
+                .to_owned()
+        }
+        UncoveredReason::Refused(Refusal { error, limit: None }) => {
+            format!("The system refused to watch it: {}.", error.message)
+        }
+        UncoveredReason::Unreadable => match error {
+            Some(error) => format!("Watchy can't read it: {}.", error.message),
+            None => "Watchy can't read it.".to_owned(),
+        },
+        UncoveredReason::NoEvents => {
+            "The file system doesn't report every change. This is normal for network drives, \
+             for example, because another computer can make a change."
+                .to_owned()
+        }
+        UncoveredReason::SeveralLinks => {
+            "The file has several names (hard links), or had several. The system only reports \
+             a change for the name that a program has used."
+                .to_owned()
+        }
+        UncoveredReason::MountPoint => {
+            "Something else is mounted here, and the system doesn't report every change to it."
+                .to_owned()
+        }
+        UncoveredReason::KeepsChanging => {
+            "Files here disappeared again and again while watchy was reading the directory."
+                .to_owned()
+        }
+        UncoveredReason::Unsettled => {
+            "The system may not report a change that was already in progress when watchy began \
+             to watch this. It can take long until watchy is sure that there was none."
+                .to_owned()
+        }
+        UncoveredReason::Unregistered => {
+            "macOS only reports every deletion in a directory that watchy keeps open, and \
+             watchy has reached its limit on open directories."
+                .to_owned()
+        }
+        UncoveredReason::UnreportedDeletes => {
+            "Windows doesn't report every deletion on this drive. That only works with the \
+             NTFS file system."
+                .to_owned()
+        }
+        UncoveredReason::Other(name) => {
+            format!("The reason isn't known to this version of watchy: {name}.")
         }
     }
 }

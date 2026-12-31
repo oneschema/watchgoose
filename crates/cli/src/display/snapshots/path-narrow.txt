@@ -1,0 +1,55 @@
+✓ ~/dev/omicron/Cargo.toml is watched,
+  and the system reports changes to it
+  A file in ~/dev/omicron
+  no change found for 3 minutes
+
+  On the disk and in watchy's view:
+  Size           12,345 bytes (12 KB)
+  Permissions    rw-r--r-- (644)
+  Owner          user (1000), group
+                 users (100)
+  Hard links     1
+  Modified       2026-12-28 15:00:00.123
+                 (1 day 1 hour ago)
+  Changed        2026-12-28 15:00:00.125
+                 (1 day 1 hour ago)
+  Inode          8675309 on device 0:49
+
+  Queries        use the changes that
+                 the system has reported
+  Subscriptions  hear about a change
+                 after the system's
+                 report
+
+
+• ~/dev/omicron/target/debug/nexus may
+  change without a report from the
+  system
+  A file in ~/dev/omicron
+  no change found for 3 minutes
+
+  On the disk and in watchy's view:
+  Size           48,000,000 bytes (48
+                 MB)
+  Permissions    rw-r--r-- (644)
+  Owner          user (1000), group
+                 users (100)
+  Hard links     1
+  Modified       2026-12-28 15:00:00.123
+                 (1 day 1 hour ago)
+  Changed        2026-12-28 15:00:00.125
+                 (1 day 1 hour ago)
+  Inode          8675309 on device 0:49
+
+  Why            The file has several
+                 names (hard links), or
+                 had several. The system
+                 only reports a change
+                 for the name that a
+                 program has used.
+  Queries        look here themselves
+                 before they answer.
+  Subscriptions  hear about a change
+                 after the next check.
+                 The pause between
+                 checks is 10 seconds.

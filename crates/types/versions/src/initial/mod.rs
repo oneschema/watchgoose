@@ -21,6 +21,7 @@ pub mod error;
 pub mod hello;
 pub mod limits;
 pub mod native_stat;
+pub mod path_status;
 pub mod paths;
 pub mod query;
 pub mod request;

@@ -13,6 +13,11 @@ use watchy_types_versions::{
         hello::{HelloAnswer, InstanceId, RequestOptions},
         limits::{Limit, LimitKind},
         native_stat::NativeFileId,
+        path_status::{
+            DeletedPath, Directory, DirectoryContents, DiskEntry, Entry, IgnoredPath,
+            InView, KnownPath, OnDisk, PathCoverage, PathState, PathStatus, PresentPath,
+            UncoveredPath, WatchedPath,
+        },
         paths::PathBytes,
         root_status::{
             AssertedState, CheckStatus, EventLosses, EventProblem, EventSource,
@@ -21,7 +26,10 @@ use watchy_types_versions::{
             StatePhase, Subscription, TreeSize, TreeState, Trigger, TriggerDefinition,
             TriggerRun, UnreadablePath, UnreadablePaths, WatchedRoot, WholeTreeReads,
         },
-        stat::Timestamp,
+        stat::{
+            Access, DeviceId, FileId, FileKind, GroupId, Permissions, Stat, Timestamp,
+            UnixAccess, UserId, WindowsAccess,
+        },
         uncovered::{
             LookedAtBy, Refusal, UncoveredExample, UncoveredGroup, UncoveredReason,
         },
@@ -408,4 +416,135 @@ pub fn daemon_statuses() -> Vec<DaemonStatus> {
     let elsewhere =
         DaemonStatus { log: LogTarget::Other("a_newer_one".to_owned()), ..quiet.clone() };
     vec![busy, quiet, elsewhere]
+}
+
+// --- Paths ---
+
+pub fn path_statuses() -> Vec<PathStatus> {
+    let root = || path("/home/user/src");
+    let stat = |kind| Stat {
+        kind,
+        size: ByteSize(12_345),
+        access: Access::Unix(UnixAccess {
+            permissions: Permissions(0o644),
+            user: UserId(1000),
+            group: GroupId(u32::MAX),
+        }),
+        links: 1,
+        modified: Timestamp { secs: -2, nanos: 500_000_000 },
+        changed: Timestamp { secs: i64::MAX, nanos: 999_999_999 },
+        created: None,
+        device: DeviceId(u64::MAX),
+        file: FileId(7),
+    };
+    let on_windows = Stat {
+        access: Access::Windows(WindowsAccess { read_only: true }),
+        created: Some(Timestamp { secs: i64::MIN, nanos: 0 }),
+        file: FileId(u128::MAX),
+        ..stat(FileKind::Dir)
+    };
+    let disk = |stat| OnDisk::Present(DiskEntry { stat, target: None });
+    let file = Entry::File(stat(FileKind::File));
+    let watched_in = |tree, event_problem, on_disk, known| {
+        PathState::Watched(Box::new(WatchedPath {
+            root: root(),
+            tree,
+            event_problem,
+            on_disk,
+            known,
+            ignored_contents: None,
+            checks: checks(),
+        }))
+    };
+    let watched = |in_view, on_disk, coverage| {
+        let read =
+            TreeState::Read(ReadTree { sync_running_for_ms: None, lacks_changes: false });
+        let known = Some(KnownPath { in_view, coverage });
+        watched_in(read, None, on_disk, known)
+    };
+    let present =
+        |entry| InView::Present(PresentPath { entry, found_ago_ms: Some(Millis(3000)) });
+    let covered = |entry| {
+        let on_disk = disk(stat(FileKind::File));
+        watched(present(entry), on_disk, PathCoverage::Covered)
+    };
+    let mut states = vec![
+        PathState::NotWatched,
+        PathState::Restoring(root()),
+        PathState::Ignored(Box::new(IgnoredPath {
+            root: root(),
+            rule: root_config().ignored.pop().expect("there is a rule"),
+            on_disk: OnDisk::Present(DiskEntry {
+                stat: stat(FileKind::Symlink),
+                target: Some(path("../target")),
+            }),
+        })),
+        watched_in(
+            TreeState::FirstRead(FirstRead { running_for_ms: None }),
+            None,
+            OnDisk::Missing,
+            None,
+        ),
+        watched_in(
+            TreeState::Failing(FailingTree {
+                error: SystemError {
+                    kind: SystemErrorKind::Other,
+                    code: None,
+                    message: "the file system doesn't answer".to_owned(),
+                },
+                failing_for_ms: None,
+            }),
+            Some(EventProblem::JournalUnusable(denied())),
+            OnDisk::Unknown("the file system doesn't answer".to_owned()),
+            Some(KnownPath {
+                in_view: InView::NeverSeen,
+                coverage: PathCoverage::Covered,
+            }),
+        ),
+        watched(
+            InView::Deleted(DeletedPath {
+                last_known: Some(on_windows),
+                found_ago_ms: Some(Millis(90_000)),
+            }),
+            disk(stat(FileKind::File)),
+            PathCoverage::Uncovered(UncoveredPath {
+                reason: UncoveredReason::Unreadable,
+                looked_at_by: LookedAtBy::QueriesAndChecks,
+                directory: Some(path("/home/user/src/secret")),
+            }),
+        ),
+        watched(
+            present(file.clone()),
+            disk(stat(FileKind::File)),
+            PathCoverage::Uncovered(UncoveredPath {
+                reason: UncoveredReason::Unregistered,
+                looked_at_by: LookedAtBy::OnlyChecks,
+                directory: None,
+            }),
+        ),
+    ];
+    let directory = |stat, contents| Entry::Directory(Directory { stat, contents });
+    let ignored = root_config().ignored.pop().expect("there is a rule");
+    let kinds = [
+        FileKind::File,
+        FileKind::Dir,
+        FileKind::Symlink,
+        FileKind::Fifo,
+        FileKind::Socket,
+        FileKind::CharDevice,
+        FileKind::BlockDevice,
+        FileKind::Unknown,
+    ];
+    states.extend(kinds.map(|kind| covered(Entry::File(stat(kind)))));
+    states.extend(
+        [
+            directory(None, DirectoryContents::Entries(3)),
+            directory(Some(on_windows), DirectoryContents::Ignored(ignored)),
+            directory(Some(on_windows), DirectoryContents::Unreadable(denied())),
+            Entry::Unreadable(denied()),
+        ]
+        .map(covered),
+    );
+    let status = |state| PathStatus { path: path("/home/user/src/a"), state };
+    states.into_iter().map(status).collect()
 }

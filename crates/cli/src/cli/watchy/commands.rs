@@ -22,6 +22,7 @@ use crate::{
         daemon_status::{write_daemon_status, write_list},
         overview::{Overview, write_overview},
         page::WriteText,
+        path_status::write_path_status,
         printable::Printable,
         root_status::write_root_status,
     },
@@ -167,6 +168,11 @@ impl Tool {
     pub fn root_status(&self, path: &Path) -> Result<(), Failure> {
         let request = vec![Value::text("root-status"), Value::path(&absolute(path)?)];
         self.show_status(request, write_root_status)
+    }
+
+    pub fn path_status(&self, path: &Path) -> Result<(), Failure> {
+        let request = vec![Value::text("path-status"), Value::path(&absolute(path)?)];
+        self.show_status(request, write_path_status)
     }
 
     fn show_status<T: Serialize + DeserializeOwned>(

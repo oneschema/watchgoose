@@ -1,0 +1,102 @@
+✓ ~/dev/omicron is watched, and the system reports changes to it
+  A directory in ~/dev/omicron · 3 entries in watchy's view
+  no change found for 3 minutes
+
+  On the disk:
+  Permissions    rwxr-xr-x (755)
+  Owner          user (1000), group users (100)
+  Hard links     1
+  Modified       2026-12-28 15:00:00.123 (1 day 1 hour ago)
+  Changed        2026-12-28 15:00:00.125 (1 day 1 hour ago)
+  Inode          8675309 on device 0:49
+
+  Queries        use the changes that the system has reported
+  Subscriptions  hear about a change after the system's report
+
+
+✓ ~/dev/omicron/empty is watched, and the system reports changes to it
+  A directory in ~/dev/omicron · no entries in watchy's view
+  no change found for 3 minutes
+
+  On the disk and in watchy's view:
+  Permissions    rwxr-xr-x (755)
+  Owner          user (1000), group users (100)
+  Hard links     1
+  Modified       2026-12-28 15:00:00.123 (1 day 1 hour ago)
+  Changed        2026-12-28 15:00:00.125 (1 day 1 hour ago)
+  Inode          8675309 on device 0:49
+
+  Queries        use the changes that the system has reported
+  Subscriptions  hear about a change after the system's report
+
+
+• ~/dev/omicron/new exists, but watchy hasn't seen it yet
+  It's in ~/dev/omicron.
+
+  Only on the disk. A query may still miss this change.
+  Permissions    rwxr-xr-x (755)
+  Owner          user (1000), group users (100)
+  Hard links     1
+  Modified       2026-12-28 15:00:00.123 (1 day 1 hour ago)
+  Changed        2026-12-28 15:00:00.125 (1 day 1 hour ago)
+  Inode          8675309 on device 0:49
+
+  Queries        use the changes that the system has reported
+  Subscriptions  hear about a change after the system's report
+
+
+• ~/dev/omicron/.git/objects is watched, but nothing in it is
+  A directory in ~/dev/omicron · no change found for 3 minutes
+
+  On the disk:
+  Permissions    rwxr-xr-x (755)
+  Owner          user (1000), group users (100)
+  Hard links     1
+  Modified       2026-12-28 15:00:00.123 (1 day 1 hour ago)
+  Changed        2026-12-28 15:00:00.125 (1 day 1 hour ago)
+  Inode          8675309 on device 0:49
+
+  Contents       ignored, because .git is a directory of a version control
+                 system, and `ignore_vcs` in `.watchmanconfig` isn't set.
+  Queries        use reports about the directory itself, not about what is in it
+  Subscriptions  hear about the directory itself after the system's report
+
+
+• ~/dev/omicron/.git/objects has changed since watchy looked
+  A directory in ~/dev/omicron · no change found for 3 minutes
+
+  The disk differs from watchy's view. A query may still miss this change.
+  Permissions    rwxr-xr-x (755)
+  Owner          user (1000), group users (100)
+  Hard links     1
+  Modified       2026-12-28 15:00:00.123 (1 day 1 hour ago)
+  Changed        2026-12-28 15:00:00.125 (1 day 1 hour ago)
+  Inode          watchy 8675309 on device 0:49
+                 disk   1 on device 0:49
+
+  Contents       ignored, because .git is a directory of a version control
+                 system, and `ignore_vcs` in `.watchmanconfig` isn't set.
+  Queries        use reports about the directory itself, not about what is in it
+  Subscriptions  hear about the directory itself after the system's report
+
+
+• ~/dev/omicron/.git/objects may change without a report from the system
+  A directory in ~/dev/omicron · no change found for 3 minutes
+
+  On the disk:
+  Permissions    rwxr-xr-x (755)
+  Owner          user (1000), group users (100)
+  Hard links     1
+  Modified       2026-12-28 15:00:00.123 (1 day 1 hour ago)
+  Changed        2026-12-28 15:00:00.125 (1 day 1 hour ago)
+  Inode          8675309 on device 0:49
+
+  Contents       ignored, because .git is a directory of a version control
+                 system, and `ignore_vcs` in `.watchmanconfig` isn't set.
+  Why            The reason is its directory, ~/dev/omicron. The file system
+                 doesn't report every change. This is normal for network drives,
+                 for example, because another computer can make a change.
+  Queries        look at the directory itself before they answer, not at its
+                 entries.
+  Subscriptions  hear about a change after the next check. The pause between
+                 checks is 10 seconds.

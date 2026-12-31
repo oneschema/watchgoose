@@ -13,22 +13,33 @@ use serde_json::{Value, json};
 use std::{
     ffi::OsStr,
     fs,
-    os::unix::{ffi::OsStrExt, fs::symlink},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, symlink},
+    },
     path::{Path, PathBuf},
     process,
 };
 use tempfile::TempDir;
 use watchy_types::{
-    config::{IgnoreSource, Setting, SettingSource},
+    config::{IgnoreRule, IgnoreSource, IgnoredPart, Setting, SettingSource},
     daemon_status::{DaemonStatus, LogTarget},
     error::{OtherBuild, RequestError, UnsupportedVersion},
     hello::HelloAnswer,
     limits::LimitKind,
+    path_status::{
+        DirectoryContents, DiskEntry, Entry, IgnoredPath, InView, KnownPath, OnDisk,
+        PathCoverage, PathState, PathStatus, UncoveredPath, WatchedPath,
+    },
     paths::PathBytes,
     root_status::{
         AssertedState, EventSource, FinishedRun, RootState, RootStatus, RunOutcome,
         Signal, StatePhase, Subscription, TreeState, Trigger, TriggerDefinition,
         WatchedRoot,
+    },
+    stat::{
+        Access, DeviceId, FileId, FileKind, GroupId, Permissions, Stat, Timestamp,
+        UnixAccess, UserId,
     },
     uncovered::{LookedAtBy, UncoveredExample, UncoveredGroup, UncoveredReason},
     units::{ByteSize, Millis, ProcessId},
@@ -211,6 +222,25 @@ fn a_status_says_its_version_and_other_versions_are_refused() {
             "no version is known: {request}"
         );
     }
+    for request in [json!(["root-status"]), json!(["path-status", "relative"])] {
+        let answer = client.send(&request);
+        assert!(answer["error"].is_string(), "{request}");
+        assert_eq!(answer["protocol_version"], json!(1), "{request}");
+    }
+}
+
+#[test]
+fn bser_clients_get_the_same_status() {
+    let (_daemon, mut client, root) = start_watching_files(&["a"]);
+    let request =
+        ("path-status", root.join("a").to_str().expect("it is UTF-8").to_owned());
+    let from_bser: PathStatus = client.send_bser(&in_newest_version(json!(request)));
+    let from_json: PathStatus = ask(&mut client, &json!(request));
+    assert_eq!(from_bser.path, from_json.path);
+    let from_bser = watched_path(from_bser);
+    let from_json = watched_path(from_json);
+    assert_eq!(entry_of(&from_bser), entry_of(&from_json));
+    assert_eq!(known(&from_bser).coverage, known(&from_json).coverage);
 }
 
 // --- Daemon ---
@@ -534,6 +564,8 @@ fn asking_about_another_directory_doesnt_watch_it() {
     let other = temp_root();
     let status: RootStatus = ask(&mut client, &json!(["root-status", other]));
     assert_eq!((status.path, status.state), (bytes(&other), RootState::NotWatched));
+    let status: PathStatus = ask(&mut client, &json!(["path-status", other.join("a")]));
+    assert_eq!(status.state, PathState::NotWatched);
     assert_eq!(client.send(&json!(["watch-list"]))["roots"], json!([root]));
 }
 
@@ -543,6 +575,17 @@ fn a_path_that_ends_in_dots_is_resolved() {
     let above: RootStatus = ask(&mut client, &json!(["root-status", root.join("..")]));
     assert_eq!(above.state, RootState::NotWatched);
     ask_root(&mut client, &root.join("src/.."));
+
+    let above: PathStatus = ask(&mut client, &json!(["path-status", root.join("..")]));
+    assert_eq!(above.state, PathState::NotWatched);
+    let status: PathStatus =
+        ask(&mut client, &json!(["path-status", root.join("src/..")]));
+    assert_eq!(status.path, bytes(&root));
+    for command in ["root-status", "path-status"] {
+        let answer = client.send(&json!([command, root.join("missing/..")]));
+        let error = answer["error"].as_str().expect("the path can't be resolved");
+        assert!(error.contains("can't look up"), "{error}");
+    }
 }
 
 #[test]
@@ -556,8 +599,178 @@ fn a_missing_path_below_a_symlink_to_the_root_is_in_the_root() {
     }
     fs::write(root.join("dir"), "").expect("file written");
     for name in ["dir/sub/x", "gone/x"] {
+        let request = json!(["path-status", link.join(name)]);
+        let status: PathStatus = ask(&mut client, &request);
+        assert_eq!(status.path, bytes(&root.join(name)));
+        assert_eq!(watched_path(status).on_disk, OnDisk::Missing, "{name}");
         ask_root(&mut client, &link.join(name));
     }
+    for command in ["root-status", "path-status"] {
+        let answer = client.send(&json!([command, link.join("gone/../x")]));
+        let error = answer["error"].as_str().expect("the path can't be resolved");
+        assert!(error.contains("can't look up"), "{error}");
+    }
+}
+
+// --- Paths ---
+
+fn watched_path(status: PathStatus) -> WatchedPath {
+    match status.state {
+        PathState::Watched(watched) => *watched,
+        state @ (PathState::NotWatched
+        | PathState::Restoring(_)
+        | PathState::Ignored(_)) => panic!("{state:?} isn't watched"),
+    }
+}
+
+fn ask_path(client: &mut Client, path: &Path) -> WatchedPath {
+    watched_path(ask(client, &json!(["path-status", path])))
+}
+
+fn known(path: &WatchedPath) -> &KnownPath {
+    path.known.as_ref().expect("the tree has been read")
+}
+
+fn entry_of(path: &WatchedPath) -> &Entry {
+    match &known(path).in_view {
+        InView::Present(present) => &present.entry,
+        state @ (InView::NeverSeen | InView::Deleted(_)) => {
+            panic!("{state:?} isn't there")
+        }
+    }
+}
+
+#[test]
+fn a_path_has_what_the_view_and_the_disk_have() {
+    let (_daemon, mut client, root) = start_watching_files(&["dir/a", "dir/b", "gone"]);
+    fs::write(root.join("dir/a"), "12345").expect("file written");
+    fs::hard_link(root.join("dir/b"), root.join("link")).expect("link created");
+    symlink("dir", root.join("symlink")).expect("symlink created");
+    client.query(&root, &json!({}));
+    fs::remove_file(root.join("gone")).expect("file removed");
+    client.query(&root, &json!({}));
+
+    let file = ask_path(&mut client, &root.join("dir/a"));
+    let metadata = fs::metadata(root.join("dir/a")).expect("the file is there");
+    let expected = Stat {
+        kind: FileKind::File,
+        size: ByteSize(5),
+        access: Access::Unix(UnixAccess {
+            permissions: Permissions(metadata.mode() & 0o7777),
+            user: UserId(metadata.uid()),
+            group: GroupId(metadata.gid()),
+        }),
+        links: 1,
+        modified: Timestamp {
+            secs: metadata.mtime(),
+            nanos: metadata.mtime_nsec() as u32,
+        },
+        changed: Timestamp {
+            secs: metadata.ctime(),
+            nanos: metadata.ctime_nsec() as u32,
+        },
+        created: None,
+        device: DeviceId(metadata.dev()),
+        file: FileId(metadata.ino().into()),
+    };
+    assert_eq!(entry_of(&file), &Entry::File(expected));
+    assert_eq!(file.on_disk, OnDisk::Present(DiskEntry { stat: expected, target: None }));
+    assert_eq!(known(&file).coverage, PathCoverage::Covered);
+
+    let through_symlink = ask_path(&mut client, &root.join("symlink/a"));
+    assert_eq!(entry_of(&through_symlink), entry_of(&file));
+    let link = ask_path(&mut client, &root.join("symlink"));
+    let OnDisk::Present(DiskEntry { stat, target }) = &link.on_disk else {
+        panic!("{link:?} is there")
+    };
+    assert_eq!((stat.kind, stat.size), (FileKind::Symlink, ByteSize(3)));
+    assert_eq!(target, &Some(PathBytes(b"dir".to_vec())));
+    assert_eq!(entry_of(&link), &Entry::File(*stat));
+    for (given, expected) in [
+        ("symlink", "symlink"),
+        ("symlink/", "dir"),
+        ("symlink/.", "dir"),
+        ("dir/a/", "dir/a"),
+        ("missing/", "missing"),
+    ] {
+        let given = format!("{}/{given}", root.display());
+        let status: PathStatus = ask(&mut client, &json!(["path-status", given]));
+        let expected = root.join(expected);
+        assert_eq!(status.path.0, expected.as_os_str().as_bytes(), "{given}");
+    }
+
+    let linked = ask_path(&mut client, &root.join("link"));
+    let expected = UncoveredPath {
+        reason: UncoveredReason::SeveralLinks,
+        looked_at_by: LookedAtBy::QueriesAndChecks,
+        directory: None,
+    };
+    assert_eq!(known(&linked).coverage, PathCoverage::Uncovered(expected));
+
+    let contents_of = |path: &WatchedPath| match entry_of(path) {
+        Entry::Directory(directory) => directory.contents.clone(),
+        entry @ (Entry::File(_) | Entry::Unreadable(_)) => panic!("{entry:?}"),
+    };
+    let dir = ask_path(&mut client, &root.join("dir"));
+    assert_eq!(contents_of(&dir), DirectoryContents::Entries(2));
+    let of_root = ask_path(&mut client, &root);
+    assert_eq!(contents_of(&of_root), DirectoryContents::Entries(3));
+
+    let gone = ask_path(&mut client, &root.join("gone"));
+    let InView::Deleted(deleted) = known(&gone).in_view else { panic!("{gone:?}") };
+    let last_known = deleted.last_known.expect("watchy has seen the file");
+    assert_eq!((last_known.kind, last_known.size), (FileKind::File, ByteSize(0)));
+    assert_eq!(gone.on_disk, OnDisk::Missing);
+    let never = ask_path(&mut client, &root.join("missing/file"));
+    assert_eq!(known(&never).in_view, InView::NeverSeen);
+    assert_eq!(never.on_disk, OnDisk::Missing);
+}
+
+#[test]
+fn a_file_in_a_closed_directory_is_uncovered_because_of_the_directory() {
+    let (_daemon, mut client, root) = start_watching_files(&["closed/a"]);
+    set_mode(&root.join("closed"), 0o000);
+    client.query(&root, &json!({}));
+    let file = ask_path(&mut client, &root.join("closed/a"));
+    set_mode(&root.join("closed"), 0o700);
+    let expected = UncoveredPath {
+        reason: UncoveredReason::Unreadable,
+        looked_at_by: LookedAtBy::QueriesAndChecks,
+        directory: Some(bytes(&root.join("closed"))),
+    };
+    assert_eq!(known(&file).coverage, PathCoverage::Uncovered(expected));
+    assert!(matches!(file.on_disk, OnDisk::Unknown(_)), "{file:?}");
+}
+
+#[test]
+fn an_ignored_path_names_the_rule() {
+    let daemon = Daemon::start();
+    let mut client = daemon.connect();
+    let root = configured_root(&mut client, &json!({"ignore_dirs": ["target"]}));
+    let mut ask = |name: &str| -> PathStatus {
+        ask(&mut client, &json!(["path-status", root.join(name)]))
+    };
+    let ignored = |directory: &[u8], part, source| {
+        let rule = IgnoreRule { directory: PathBytes(directory.to_vec()), part, source };
+        let on_disk = OnDisk::Missing;
+        PathState::Ignored(Box::new(IgnoredPath { root: bytes(&root), rule, on_disk }))
+    };
+    let of_project =
+        ignored(b"target", IgnoredPart::Directory, IgnoreSource::ProjectIgnoreDirs);
+    assert_eq!(ask("target").state, of_project);
+    assert_eq!(ask("target/debug/a").state, of_project);
+    let of_vcs = ignored(
+        b".git",
+        IgnoredPart::SubdirectoryContents,
+        IgnoreSource::DefaultIgnoreVcs,
+    );
+    assert_eq!(ask(".git/objects/ab").state, of_vcs);
+    fs::create_dir(root.join("target")).expect("directory created");
+    let PathState::Ignored(target) = ask("target").state else { panic!("it is ignored") };
+    let OnDisk::Present(entry) = target.on_disk else { panic!("{target:?} is there") };
+    assert_eq!(entry.stat.kind, FileKind::Dir);
+    let lock = watched_path(ask(".git/index.lock"));
+    assert_eq!(known(&lock).in_view, InView::NeverSeen);
 }
 
 // --- The command-line tool ---
@@ -587,16 +800,24 @@ fn no_command_vouches_for_a_root_that_was_moved_away() {
     let RootState::Watched(in_daemon) = &status.roots[0].state else {
         panic!("{status:?} watches the root")
     };
-    let trees = [in_daemon.tree.clone(), ask_root(&mut client, &root).tree];
+    let trees = [
+        in_daemon.tree.clone(),
+        ask_root(&mut client, &root).tree,
+        ask_path(&mut client, &root).tree,
+        ask_path(&mut client, &root.join("src/a")).tree,
+    ];
     for tree in &trees {
         let TreeState::Failing(failing) = tree else { panic!("{tree:?}: it is gone") };
         assert_eq!(failing.error.code, Some(2));
     }
 
     let path = |path: &Path| path.to_str().expect("it is UTF-8").to_owned();
-    for command in
-        [vec!["daemon-status".to_owned()], vec!["root-status".to_owned(), path(&root)]]
-    {
+    for command in [
+        vec!["daemon-status".to_owned()],
+        vec!["root-status".to_owned(), path(&root)],
+        vec!["path-status".to_owned(), path(&root)],
+        vec!["path-status".to_owned(), path(&root.join("src/a"))],
+    ] {
         let mut tool = terminal_tool(daemon.dir.path());
         let (_, text) = in_terminal(tool.args(&command).env("NO_COLOR", "1"));
         assert!(text.contains("can't be read"), "{text}");
@@ -638,4 +859,29 @@ fn json_leaves_out_what_isnt_utf8_unless_the_question_is_about_it() {
     assert_eq!(paths, [&bytes(&root)]);
     let status: DaemonStatus = bser.send_bser(&request);
     assert_eq!((status.log, status.roots.len()), (LogTarget::File(Some(bytes(&log))), 2));
+
+    let link = dir.join("link");
+    symlink(&odd, &link).expect("symlink created");
+    for command in ["root-status", "path-status"] {
+        let answer = client.send(&json!([command, link.join("file")]));
+        let error = answer["error"].as_str().expect("it can't be answered");
+        assert!(error.starts_with("the answer has a path that isn't UTF-8"), "{error}");
+        assert_eq!(answer["protocol_version"], json!(1), "{answer}");
+    }
+}
+
+#[test]
+fn a_symlink_target_that_isnt_utf8_is_left_out_of_json_only() {
+    let (_daemon, mut client, root) = start_watching();
+    let target = OsStr::from_bytes(b"\xff");
+    symlink(target, root.join("link")).expect("symlink created");
+    let path = root.join("link").to_str().expect("it is UTF-8").to_owned();
+    let request = ("path-status", path);
+    let target_of = |status: PathStatus| match watched_path(status).on_disk {
+        OnDisk::Present(entry) => entry.target,
+        on_disk @ (OnDisk::Missing | OnDisk::Unknown(_)) => panic!("{on_disk:?}"),
+    };
+    let answer = client.send_bser(&in_newest_version(json!(request)));
+    assert_eq!(target_of(answer), Some(PathBytes(b"\xff".to_vec())));
+    assert_eq!(target_of(ask(&mut client, &json!(request))), None);
 }

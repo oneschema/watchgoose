@@ -44,6 +44,24 @@ pub mod native_stat {
     pub use crate::v1::native_stat::WindowsTime;
 }
 
+pub mod path_status {
+    pub use crate::v1::path_status::DeletedPath;
+    pub use crate::v1::path_status::Directory;
+    pub use crate::v1::path_status::DirectoryContents;
+    pub use crate::v1::path_status::DiskEntry;
+    pub use crate::v1::path_status::Entry;
+    pub use crate::v1::path_status::IgnoredPath;
+    pub use crate::v1::path_status::InView;
+    pub use crate::v1::path_status::KnownPath;
+    pub use crate::v1::path_status::OnDisk;
+    pub use crate::v1::path_status::PathCoverage;
+    pub use crate::v1::path_status::PathState;
+    pub use crate::v1::path_status::PathStatus;
+    pub use crate::v1::path_status::PresentPath;
+    pub use crate::v1::path_status::UncoveredPath;
+    pub use crate::v1::path_status::WatchedPath;
+}
+
 pub mod paths {
     pub use crate::v1::paths::PathBytes;
 }
@@ -111,8 +129,17 @@ pub mod root_status {
 }
 
 pub mod stat {
+    pub use crate::v1::stat::Access;
+    pub use crate::v1::stat::DeviceId;
+    pub use crate::v1::stat::FileId;
     pub use crate::v1::stat::FileKind;
+    pub use crate::v1::stat::GroupId;
+    pub use crate::v1::stat::Permissions;
+    pub use crate::v1::stat::Stat;
     pub use crate::v1::stat::Timestamp;
+    pub use crate::v1::stat::UnixAccess;
+    pub use crate::v1::stat::UserId;
+    pub use crate::v1::stat::WindowsAccess;
 }
 
 pub mod sync {

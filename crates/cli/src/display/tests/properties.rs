@@ -2,6 +2,7 @@
 
 mod daemon;
 mod generators;
+mod path;
 mod root;
 
 use super::samples::{HOME, bytes, options};

@@ -1,0 +1,15 @@
+[32;1m✓[0m [1m/tmp/\u{1b}[2J\u{a}\u{9b}31m\u{202e}txt.exe[0m [32;1mis watched, and the system reports[0m
+  [32;1mchanges to it[0m
+  A file in ~/dev/omicron · no change found for 3 minutes
+
+  On the disk and in watchy's view:
+  [2mSize[0m           12,345 bytes (12 KB)
+  [2mPermissions[0m    rw-r--r-- (644)
+  [2mOwner[0m          user (1000), group users (100)
+  [2mHard links[0m     1
+  [2mModified[0m       2026-12-28 15:00:00.123 (1 day 1 hour ago)
+  [2mChanged[0m        2026-12-28 15:00:00.125 (1 day 1 hour ago)
+  [2mInode[0m          8675309 on device 0:49
+
+  [2mQueries[0m        use the changes that the system has reported
+  [2mSubscriptions[0m  hear about a change after the system's report

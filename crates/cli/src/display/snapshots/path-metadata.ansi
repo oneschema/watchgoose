@@ -1,0 +1,90 @@
+[34;1m•[0m [1m~/dev/omicron/notes.txt[0m [34;1mhas changed since watchy looked[0m
+  A file in ~/dev/omicron · no change found for 3 minutes
+
+  The disk differs from watchy's view. A query may still miss this change.
+  [2mKind[0m           [2mwatchy[0m [34;1mfile[0m
+                 [2mdisk[0m   [34;1mnamed pipe[0m
+  [2mSize[0m           [2mwatchy[0m [34;1m0 bytes[0m
+                 [2mdisk[0m   [34;1m48,123,456 bytes (48 MB)[0m
+  [2mPermissions[0m    [2mwatchy[0m [34;1mrw-r--r-- (644)[0m
+                 [2mdisk[0m   [34;1mrwsr-s--t (7751)[0m
+  [2mOwner[0m          [2mwatchy[0m [34;1muser (1000), group users (100)[0m
+                 [2mdisk[0m   [34;1mroot (0), group 4000000[0m
+  [2mHard links[0m     [2mwatchy[0m [34;1m1[0m
+                 [2mdisk[0m   [34;1m1,200[0m
+  [2mModified[0m       [2mwatchy[0m [34;1m2026-12-28 15:00:00.1234567 (1 day 1 hour ago)[0m
+                 [2mdisk[0m   [34;1m2026-12-28 15:00:00.1234568 (1 day 1 hour ago)[0m
+  [2mChanged[0m        [2mwatchy[0m [34;1m2026-12-28 15:00:00.125 (1 day 1 hour ago)[0m
+                 [2mdisk[0m   [34;1m2026-12-29 17:00:00 (just now)[0m
+  [2mInode[0m          [2mwatchy[0m [34;1m8675309 on device 0:49[0m
+                 [2mdisk[0m   [34;1m18446744073709551615 on device 259:2[0m
+
+  [2mQueries[0m        use the changes that the system has reported
+  [2mSubscriptions[0m  hear about a change after the system's report
+
+
+[32;1m✓[0m [1m~/dev/omicron/old[0m [32;1mis watched, and the system reports changes to it[0m
+  A file in ~/dev/omicron · no change found for 3 minutes
+
+  On the disk and in watchy's view:
+  [2mSize[0m           0 bytes
+  [2mPermissions[0m    rw-r--r-- (644)
+  [2mOwner[0m          user (1000), group users (100)
+  [2mHard links[0m     1
+  [2mModified[0m       1969-12-31 15:59:58.500 (57 years ago)
+  [2mChanged[0m        2026-12-29 19:00:00 (2 hours in the future)
+  [2mInode[0m          8675309 on device 0:49
+
+  [2mQueries[0m        use the changes that the system has reported
+  [2mSubscriptions[0m  hear about a change after the system's report
+
+
+[32;1m✓[0m [1m~/dev/omicron/impossible[0m [32;1mis watched, and the system reports changes to it[0m
+  A file in ~/dev/omicron · no change found for 3 minutes
+
+  On the disk and in watchy's view:
+  [2mSize[0m           0 bytes
+  [2mPermissions[0m    rw-r--r-- (644)
+  [2mOwner[0m          user (1000), group users (100)
+  [2mHard links[0m     1
+  [2mModified[0m       -9223372036854775808 seconds and 0 nanoseconds from the start
+                 of 1970
+  [2mChanged[0m        9223372036854775807 seconds and 999999999 nanoseconds from the
+                 start of 1970
+  [2mInode[0m          8675309 on device 0:49
+
+  [2mQueries[0m        use the changes that the system has reported
+  [2mSubscriptions[0m  hear about a change after the system's report
+
+
+[32;1m✓[0m [1m~/dev/omicron/link[0m [32;1mis watched, and the system reports changes to it[0m
+  A symbolic link in ~/dev/omicron · no change found for 3 minutes
+
+  On the disk and in watchy's view:
+  [2mPoints to[0m      ../a\u{a}file
+  [2mSize[0m           9 bytes
+  [2mPermissions[0m    rw-r--r-- (644)
+  [2mOwner[0m          user (1000), group users (100)
+  [2mHard links[0m     1
+  [2mModified[0m       2026-12-28 15:00:00.123 (1 day 1 hour ago)
+  [2mChanged[0m        2026-12-28 15:00:00.125 (1 day 1 hour ago)
+  [2mInode[0m          8675309 on device 0:49
+
+  [2mQueries[0m        use the changes that the system has reported
+  [2mSubscriptions[0m  hear about a change after the system's report
+
+
+[32;1m✓[0m [1m~/dev/omicron/windows.txt[0m [32;1mis watched, and the system reports changes to it[0m
+  A file in ~/dev/omicron · no change found for 3 minutes
+
+  On the disk and in watchy's view:
+  [2mSize[0m           0 bytes
+  [2mRead-only[0m      yes
+  [2mHard links[0m     1
+  [2mModified[0m       2026-12-28 15:00:00.123 (1 day 1 hour ago)
+  [2mChanged[0m        2026-12-28 15:00:00.125 (1 day 1 hour ago)
+  [2mCreated[0m        2026-11-29 17:00:00 (30 days ago)
+  [2mFile ID[0m        1000000000000000000000000002a on volume 123456789abcdef0
+
+  [2mQueries[0m        use the changes that the system has reported
+  [2mSubscriptions[0m  hear about a change after the system's report

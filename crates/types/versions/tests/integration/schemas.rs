@@ -36,6 +36,7 @@ fn schema_of(version: ProtocolVersion) -> String {
             messages.add::<v1::error::RequestError>("watchy_error");
             messages.add::<v1::daemon_status::DaemonStatus>("daemon-status");
             messages.add::<v1::root_status::RootStatus>("root-status");
+            messages.add::<v1::path_status::PathStatus>("path-status");
             messages.add::<Request<WatchRequest>>("watchy-watch request");
             messages.add::<Answer<StartedWatch>>("watchy-watch");
             messages.add::<Answer<WatchEnd>>("watchy-watch, at the end");

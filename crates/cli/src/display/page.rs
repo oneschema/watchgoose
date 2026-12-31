@@ -3,6 +3,7 @@
 use super::{
     command_line::{Arg, CommandLine, Shell},
     human,
+    metadata::OwnerNames,
     printable::Printable,
     theme::{Level, Styles, Symbols},
     time::Clock,
@@ -24,6 +25,7 @@ pub struct Options<'a> {
     pub width: Columns,
     pub shell: Shell<'a>,
     pub clock: Clock,
+    pub owner_names: OwnerNames,
 }
 
 pub type WriteText<T> = fn(&mut dyn fmt::Write, &T, &Options<'_>) -> fmt::Result;
@@ -52,6 +54,10 @@ impl<'a> Page<'a> {
 
     pub fn clock(&self) -> &'a Clock {
         &self.options.clock
+    }
+
+    pub fn owner_names(&self) -> &'a OwnerNames {
+        &self.options.owner_names
     }
 
     pub fn blank(&mut self) -> fmt::Result {

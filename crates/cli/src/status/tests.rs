@@ -1,20 +1,30 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::root_status;
+use super::{path_status, root_status};
 use crate::{
     bser,
     caller::Caller,
     commands::Handler,
+    display::{command_line::Shell, path_status::write_path_status, theme::Styles},
     events::EventSender,
     peer::{Client, ClientId, Peer},
     registry::testing::{MovedAway, ReplacedAbove, TestRoot, block, write_unnoticed},
     session::{Mode, Session},
+    terminal::display_options,
     value::Value,
 };
 use serde::de::DeserializeOwned;
 use std::{fs, path::Path};
-use watchy_types::root_status::{
-    LossReason, RootState, RootStatus, TreeState, WatchedRoot,
+use watchy_types::{
+    config::{IgnoreRule, IgnoreSource, IgnoredPart},
+    path_status::{
+        DirectoryContents, Entry, InView, KnownPath, OnDisk, PathCoverage, PathState,
+        PathStatus, WatchedPath,
+    },
+    paths::PathBytes,
+    root_status::{LossReason, RootState, RootStatus, TreeState, WatchedRoot},
+    stat::{FileKind, Stat},
+    units::ByteSize,
 };
 
 fn ask<T: DeserializeOwned>(test: &TestRoot, run: Handler, path: &Path) -> T {
@@ -40,6 +50,32 @@ fn ask_root(test: &TestRoot) -> WatchedRoot {
     }
 }
 
+fn ask_known(test: &TestRoot, name: &str) -> (KnownPath, OnDisk) {
+    let WatchedPath { known, on_disk, .. } = ask_path(test, name);
+    (known.expect("the tree has been read"), on_disk)
+}
+
+fn stats(known: &KnownPath, on_disk: &OnDisk) -> [Stat; 2] {
+    let InView::Present(present) = &known.in_view else { panic!("{known:?} is there") };
+    let Entry::File(view) = present.entry else { panic!("{known:?} is a file") };
+    let OnDisk::Present(disk) = on_disk else { panic!("{on_disk:?} is there") };
+    [view, disk.stat]
+}
+
+fn path_status_of(test: &TestRoot, name: &str) -> PathStatus {
+    let run: Handler = |session, args| Box::pin(path_status(session, args));
+    ask(test, run, &test.root.path().join(name))
+}
+
+fn ask_path(test: &TestRoot, name: &str) -> WatchedPath {
+    match path_status_of(test, name).state {
+        PathState::Watched(watched) => *watched,
+        state @ (PathState::NotWatched
+        | PathState::Restoring(_)
+        | PathState::Ignored(_)) => panic!("the path is watched: {state:?}"),
+    }
+}
+
 #[test]
 fn the_status_doesnt_wait_for_a_sync_or_start_one() {
     let test = TestRoot::new();
@@ -55,12 +91,82 @@ fn the_status_doesnt_wait_for_a_sync_or_start_one() {
 
     let TreeState::Read(tree) = ask_root(&test).tree else { panic!("it has been read") };
     assert!(tree.sync_running_for_ms.is_some(), "{tree:?}");
+    let expected =
+        KnownPath { in_view: InView::NeverSeen, coverage: PathCoverage::Covered };
+    assert_eq!(ask_known(&test, "new").0, expected);
+    let (old, on_disk) = ask_known(&test, "old");
+    assert_eq!(stats(&old, &on_disk).map(|stat| stat.size), [ByteSize(3), ByteSize(6)]);
     drop(held);
 
     block(root.sync_fully(None)).expect("the root can be read");
     let requested = root.hooks().requested_modes.len();
+    for name in ["new", "old"] {
+        let (known, on_disk) = ask_known(&test, name);
+        let [view, disk] = stats(&known, &on_disk);
+        assert_eq!(view, disk, "{name}");
+    }
     ask_root(&test);
     assert_eq!(root.hooks().requested_modes.len(), requested, "nothing asked for a sync");
+}
+
+#[test]
+fn a_new_directory_is_only_on_the_disk() {
+    let test = TestRoot::new();
+    let root = &test.root;
+    block(root.sync_fully(None)).expect("the root can be read");
+    let _held = root.hold_syncs();
+    fs::create_dir(root.path().join("new")).expect("directory created");
+    fs::write(root.path().join("new/a"), "").expect("file written");
+    let (known, on_disk) = ask_known(&test, "new");
+    assert_eq!(known.in_view, InView::NeverSeen);
+    let OnDisk::Present(entry) = &on_disk else { panic!("{on_disk:?} is there") };
+    assert_eq!(entry.stat.kind, FileKind::Dir);
+}
+
+#[test]
+fn a_directory_with_ignored_contents_isnt_compared_with_the_disk() {
+    let test = TestRoot::new();
+    let root = &test.root;
+    let objects = root.path().join(".git/objects");
+    fs::create_dir_all(objects.join("ab")).expect("directory created");
+    block(root.sync_fully(None)).expect("the root can be read");
+    // <llm-prose>
+    // Without holding syncs, a sync after the renames below could update the view before
+    // `path-status` checks for a change.
+    // </llm-prose>
+    let _held = root.hold_syncs();
+    fs::create_dir(objects.join("cd")).expect("directory created");
+    let (known, _) = ask_known(&test, ".git/objects");
+    let InView::Present(present) = &known.in_view else { panic!("{known:?} is there") };
+    let Entry::Directory(directory) = &present.entry else {
+        panic!("{known:?} is a directory")
+    };
+    let expected = IgnoreRule {
+        directory: PathBytes(b".git".to_vec()),
+        part: IgnoredPart::SubdirectoryContents,
+        source: IgnoreSource::DefaultIgnoreVcs,
+    };
+    assert_eq!(directory.contents, DirectoryContents::Ignored(expected));
+
+    let text = || {
+        let status = path_status_of(&test, ".git/objects");
+        let mut text = String::new();
+        write_path_status(
+            &mut text,
+            &status,
+            &display_options(Shell { socket: None, home: None }, Styles::default()),
+        )
+        .expect("a String has room");
+        text
+    };
+    let touched = text();
+    assert!(!touched.contains("has changed"), "{touched}");
+    let other = root.path().join("other");
+    fs::create_dir(&other).expect("directory created");
+    fs::rename(&objects, root.path().join("old")).expect("directory renamed");
+    fs::rename(&other, &objects).expect("directory renamed");
+    let replaced = text();
+    assert!(replaced.contains("has changed since watchy looked"), "{replaced}");
 }
 
 #[test]
@@ -72,6 +178,7 @@ fn a_loss_has_its_reason_and_the_tree_is_known_to_lack_changes() {
     assert_eq!((losses.count, losses.last_reason), (1, LossReason::EventsDropped));
     let TreeState::Read(tree) = before.tree else { panic!("it has been read") };
     assert!(tree.lacks_changes);
+    assert_eq!(ask_path(&test, "a").tree, TreeState::Read(tree));
 
     block(test.root.sync_fully(None)).expect("the root can be read");
     let after = ask_root(&test);

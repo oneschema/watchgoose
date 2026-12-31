@@ -106,6 +106,8 @@ fn add_v1(golden: &mut Golden) {
     };
     golden.add("root-status request", &with_path("root-status"));
     golden.add("root-status", &samples::root_statuses());
+    golden.add("path-status request", &with_path("path-status"));
+    golden.add("path-status", &samples::path_statuses());
 
     golden.add("watchy-watch request", &native_samples::watch_requests());
     golden.add("watchy-watch", &native_samples::started_watches());
@@ -130,7 +132,11 @@ fn add_v1(golden: &mut Golden) {
 // </llm-prose>
 #[test]
 fn a_status_has_none_of_the_fields_that_every_answer_can_have() {
-    let statuses = [json!(samples::daemon_statuses()), json!(samples::root_statuses())];
+    let statuses = [
+        json!(samples::daemon_statuses()),
+        json!(samples::root_statuses()),
+        json!(samples::path_statuses()),
+    ];
     for status in statuses.iter().flat_map(|statuses| statuses.as_array()).flatten() {
         for name in [
             "error",
