@@ -9,7 +9,7 @@ use crate::harness::*;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
-    fs::{self},
+    fs::{self, File},
     io::Write,
     thread,
 };
@@ -101,6 +101,32 @@ fn a_request_can_arrive_in_pieces() {
     let answer = client.receive();
     assert_eq!(answer["logged"], json!(true), "{answer}");
     drop(daemon);
+}
+
+#[test]
+fn a_query_ends_when_its_client_leaves() {
+    let (daemon, _client, root) = start_watching();
+    let large = File::create(root.join("large")).expect("file created");
+    // <llm-prose>
+    // Windows files aren't sparse by default, so this takes disk space there.
+    // </llm-prose>
+    let len = if cfg!(windows) { 1 << 34 } else { 1 << 40 };
+    large.set_len(len).expect("size set");
+    let week = 7 * 24 * 60 * 60 * 1000_u64;
+    for query in [
+        json!({"settle_period": week, "settle_timeout": week}),
+        json!({"expression": ["name", "large"], "fields": ["content.sha1hex"]}),
+    ] {
+        let mut log = daemon.connect();
+        let answer = log.send(&json!(["log-level", "debug"]));
+        assert_eq!(answer["log_level"], json!("debug"), "{answer}");
+        let mut leaving = daemon.connect();
+        let request = json!(["query", root, query]).to_string() + "\n";
+        leaving.stream.get_mut().write_all(request.as_bytes()).expect("request sent");
+        log.wait_for_command("query");
+        drop(leaving);
+        wait_for_log(&mut log, "the client has left");
+    }
 }
 
 // <llm-prose>

@@ -1,20 +1,28 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{QueryOutput, Root, Snapshot};
+use super::{QueryOutput, Root, Snapshot, time_limit::TimeLimit};
 use crate::{
     caller::Caller,
     clock::{Clock, ClockSpec},
     error::CommandError,
     expr::Horizon,
-    query::{Baseline, Query},
+    query::{Baseline, Freshness, Query},
     rows::{Matches, RenderContext},
     runtime::blocking_in_time,
     search::Search,
     value::join_warnings,
 };
 use std::{sync::Arc, time::Duration};
-use watchy::view::{Tick, View};
+use watchy::{
+    RelPath,
+    view::{Tick, View},
+};
 
+// <llm-prose>
+/// A busy file such as a log may never stop changing, so we cap how many times a query
+/// syncs and retries.
+// </llm-prose>
+const CONTENT_RETRIES: usize = 5;
 const THREAD_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug)]
@@ -29,10 +37,13 @@ impl Evaluation {
     // <llm-prose>
     /// Syncs run here instead of in the job, because a sync also needs a blocking pool
     /// thread. If jobs waited on syncs, enough could fill the pool and deadlock.
+    ///
+    /// `limit` applies to retry syncs, not searching or reading files.
     // </llm-prose>
     pub(super) async fn answer(
         self,
         snapshot: Snapshot,
+        limit: Option<TimeLimit>,
     ) -> Result<QueryOutput, CommandError> {
         // <llm-prose>
         // Polling clients usually see no changes, so we answer directly here instead of
@@ -42,16 +53,31 @@ impl Evaluation {
             return Ok(output);
         }
         let this = Arc::new(self);
-        this.search(snapshot).await
+        let mut evaluated = this.search(snapshot).await?;
+        match this.query.freshness {
+            Freshness::AllowStale => return Ok(evaluated.output),
+            Freshness::Within(_) => {}
+        }
+        for _ in 0..CONTENT_RETRIES {
+            if evaluated.changed_files.is_empty() {
+                break;
+            }
+            let Some(snapshot) = this.root.sync_again(limit, &this.caller).await? else {
+                break;
+            };
+            evaluated = this.search(snapshot).await?;
+        }
+        Ok(evaluated.output)
     }
 
     async fn search(
         self: &Arc<Self>,
         snapshot: Snapshot,
-    ) -> Result<QueryOutput, CommandError> {
+    ) -> Result<Evaluated, CommandError> {
         // <llm-prose>
-        // If the caller leaves, we stop waiting for the job, and it exits at its next
-        // cancellation check.
+        // Reading a file can stall, for example on a network file system. If the caller
+        // leaves, we stop waiting for the job, and it exits at its next cancellation
+        // check.
         // </llm-prose>
         let this = self.clone();
         let evaluate = move || {
@@ -67,13 +93,16 @@ impl Evaluation {
         // of waiting forever.
         // </llm-prose>
         let evaluated = blocking_in_time(THREAD_TIMEOUT, evaluate);
-        self.caller.unless_gone(evaluated).await?.ok_or_else(|| {
-            CommandError::query_exec(format!(
-                "no thread of the daemon was free for {} seconds. All of them are \
+        let evaluated =
+            self.caller.unless_gone(evaluated).await?.ok_or_else(|| {
+                CommandError::query_exec(format!(
+                    "no thread of the daemon was free for {} seconds. All of them are \
                  busy or hang, for example on a network drive that doesn't answer",
-                THREAD_TIMEOUT.as_secs()
-            ))
-        })?
+                    THREAD_TIMEOUT.as_secs()
+                ))
+            })??;
+        self.root.look_again(evaluated.changed_files.clone()).await;
+        Ok(evaluated)
     }
 
     // <llm-prose>
@@ -92,7 +121,8 @@ impl Evaluation {
         if has_changes || self.query.has_generator() {
             return Ok(None);
         }
-        let output = self.run_on(snapshot.clone(), horizon, baseline, false)?;
+        let Evaluated { output, changed_files: _ } =
+            self.run_on(snapshot.clone(), horizon, baseline, false)?;
         Ok(Some(output))
     }
 
@@ -141,23 +171,30 @@ impl Evaluation {
         horizon: Horizon,
         baseline: Baseline,
         is_fresh_instance: bool,
-    ) -> Result<QueryOutput, CommandError> {
+    ) -> Result<Evaluated, CommandError> {
         let Self { root, query, cursor: _, caller } = self;
         let mut warnings = Vec::new();
         let view = snapshot.into_view();
-        let context = RenderContext { era: root.era };
+        let context =
+            RenderContext { root: root.on_disk(), hashes: &root.hashes, era: root.era };
         let unreadable = view.unreadable();
         warnings.extend(root.warning(&view, &unreadable));
         let search = Search::run(query, view, baseline, horizon, &context, caller)?;
         #[cfg(test)]
         root.run_hook(|hooks| &mut hooks.after_search);
-        let Matches { files, left_out } = search.finish();
+        let Matches { files, left_out, changed_files } = search.finish()?;
         warnings.extend(left_out.warning());
-        Ok(QueryOutput {
+        let output = QueryOutput {
             clock: Clock { era: root.era, tick: horizon.now },
             is_fresh_instance,
             files,
             warning: join_warnings(&warnings),
-        })
+        };
+        Ok(Evaluated { output, changed_files })
     }
+}
+
+struct Evaluated {
+    output: QueryOutput,
+    changed_files: Vec<RelPath>,
 }

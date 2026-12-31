@@ -9,7 +9,7 @@ use crate::{
     session::{Mode, Reply, Session, response},
     system::bytes_of,
     utf8::LeftOut,
-    value::{Object, Value, add_warning},
+    value::{Object, Value, add_warning, count},
 };
 use std::{path::Path, time::Duration};
 use watchy_types::{daemon_status::ProcessMemory, units::ByteSize};
@@ -22,6 +22,7 @@ pub(super) const COMMANDS: &[Command] = &[
         PathArgument::Required,
         run!(debug_show_cursors),
     ),
+    Command::owner("debug-contenthash", PathArgument::Required, run!(debug_contenthash)),
     Command::owner("debug-drop-privs", PathArgument::None, run!(debug_drop_privs)),
     Command::anyone("debug-status", PathArgument::None, run!(debug_status)),
     Command::owner(
@@ -74,6 +75,27 @@ async fn debug_show_cursors(
         .map(|(name, tick)| (name.to_string(), Value::Int(tick.0.cast_signed())))
         .collect();
     Ok(response([("cursors", Value::Object(cursors))]).into())
+}
+
+async fn debug_contenthash(
+    session: &mut Session,
+    args: &[Value],
+) -> Result<Reply, CommandError> {
+    check_count(args, 2)?;
+    let stats = session.root(args, IfNotWatched::Fail).await?.hash_stats();
+    Ok(response([
+        ("cacheHit", count(stats.hits)),
+        ("cacheMiss", count(stats.misses)),
+        ("cacheEvict", count(stats.evictions)),
+        ("cacheStore", count(stats.stores)),
+        // <llm-prose>
+        // Watchman counts every lookup in `cacheLoad`, whereas we report `cacheStore` and
+        // exclude hits.
+        // </llm-prose>
+        ("cacheLoad", count(stats.stores)),
+        ("size", count(stats.size)),
+    ])
+    .into())
 }
 
 async fn debug_drop_privs(

@@ -28,7 +28,6 @@ pub fn is_not_running(error: &io::Error) -> bool {
     [io::ErrorKind::ConnectionRefused, io::ErrorKind::NotFound].contains(&error.kind())
 }
 
-#[cfg(unix)]
 pub fn is_missing(error: &io::Error) -> bool {
     [io::ErrorKind::NotFound, io::ErrorKind::NotADirectory].contains(&error.kind())
 }

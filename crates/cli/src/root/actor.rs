@@ -6,15 +6,21 @@
 //! Messages that change `RootStatus` publish the update before replying.
 // </llm-prose>
 
+mod hashes;
+
 use super::{
     Root, Snapshot, SyncError, WatchEnd,
     barrier::{BarrierFailures, Losses, describe_loss},
     cursors::Cursors,
     journal::{JournalLog, JournalNews, describe_unusable},
+    queries::Queries,
 };
 #[cfg(test)]
 use crate::inspect::Inspect;
-use crate::{names::CursorName, registry::IdleAnswer, runtime::sleep_until_time};
+use crate::{
+    names::CursorName, registry::IdleAnswer, runtime::sleep_until_time, value::Value,
+};
+use hashes::HashWarmer;
 use std::{
     collections::BTreeMap,
     fmt, mem,
@@ -61,6 +67,9 @@ pub(super) enum Message {
     Cursors {
         reply: Reply<BTreeMap<CursorName, Tick>>,
     },
+    DescribeQueries {
+        reply: Reply<(Value, Value)>,
+    },
     ForgetDeleted {
         min_age: Duration,
         reply: Reply<Result<(), SyncError>>,
@@ -91,6 +100,7 @@ pub struct RootActor {
     inbox: Inbox<Message>,
     status: watch::Sender<RootStatus>,
     cursors: Cursors,
+    queries: Queries,
     barrier_failures: BarrierFailures,
     pub(super) losses: Losses,
     journal: JournalLog,
@@ -99,6 +109,7 @@ pub struct RootActor {
     pub(super) look: Look,
     pub(super) announced: LibraryClock,
     forgotten: Tick,
+    warmer: Option<HashWarmer>,
     next_gc: Option<Instant>,
     // <llm-prose>
     /// `None` means idle reaping is disabled, or we are waiting for the registry's
@@ -111,17 +122,20 @@ impl RootActor {
     pub(super) fn new(
         root: Arc<Root>,
         inbox: Inbox<Message>,
+        queries: Queries,
         status: watch::Sender<RootStatus>,
         view: &View,
     ) -> Self {
         let now = Instant::now();
         let settings = root.settings;
         let next_idle_check = settings.idle_reap_age.and_then(|age| now.checked_add(age));
+        let warmer = settings.warm_hashes.then(HashWarmer::default);
         Self {
             root,
             inbox,
             status,
             cursors: Cursors::default(),
+            queries,
             barrier_failures: BarrierFailures::default(),
             losses: Losses::default(),
             journal: JournalLog::default(),
@@ -130,6 +144,7 @@ impl RootActor {
             look: Look::SyncAt(now),
             announced: view.clock(),
             forgotten: view.forgotten().through.tick,
+            warmer,
             next_gc: settings.gc_interval.and_then(|interval| now.checked_add(interval)),
             next_idle_check,
         }
@@ -151,6 +166,17 @@ impl RootActor {
                 end = &mut end => break end.unwrap_or(End::Daemon),
                 Some(job) = self.jobs.join_next() => {
                     self.finish(job.expect("a job of a root ends normally"));
+                }
+                () = self.root.started_queries.half_full() => {
+                    self.queries.read();
+                    // <llm-prose>
+                    // Because `select!` is biased and this branch comes before `inbox`,
+                    // rapidly failing queries could keep `started_queries` half full and
+                    // starve messages.
+                    // </llm-prose>
+                    if let Some(message) = self.inbox.try_recv() {
+                        self.handle(message);
+                    }
                 }
                 Some(message) = self.inbox.recv() => self.handle(message),
                 () = sleep_until_time(next) => {}
@@ -180,6 +206,10 @@ impl RootActor {
             Message::MoveCursor { name, tick } => self.cursors.advance(&name, tick),
             Message::Cursors { reply } => {
                 let _ = reply.send(self.cursors.ticks());
+            }
+            Message::DescribeQueries { reply } => {
+                let not_recorded = self.root.started_queries.not_recorded();
+                let _ = reply.send(self.queries.describe(not_recorded));
             }
             Message::ForgetDeleted { min_age, reply } => {
                 self.start_forgetting(min_age, Some(reply));
@@ -217,6 +247,7 @@ impl RootActor {
                     let _ = reply.send(result);
                 }
             }
+            Finished::Warmed(warmed) => self.finish_warming(warmed),
             Finished::AskedIfIdle(answer) => match answer {
                 IdleAnswer::Ended => {}
                 IdleAnswer::AskAgain(at) => self.next_idle_check = at,
@@ -333,6 +364,7 @@ impl RootActor {
         self.announced = view.clock();
         self.log_losses(&view);
         drop(view);
+        self.warm_hashes();
         Ok(())
     }
 
@@ -508,6 +540,7 @@ enum Finished {
         result: Result<(), SyncError>,
         reply: Option<Reply<Result<(), SyncError>>>,
     },
+    Warmed(Tick),
     AskedIfIdle(IdleAnswer),
 }
 

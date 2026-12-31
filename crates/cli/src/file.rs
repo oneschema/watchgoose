@@ -93,6 +93,13 @@ impl Found<'_> {
             Self::Copied(_) => Past::Unknown { kind: self.kind() },
         }
     }
+
+    pub fn to_version(self) -> Version {
+        match self {
+            Self::InView(file) => file.into(),
+            Self::Copied(version) => *version,
+        }
+    }
 }
 
 #[cfg(test)]

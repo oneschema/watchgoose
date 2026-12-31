@@ -13,6 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use thiserror::Error;
+use watchy::{DeviceId, FileId, Ino, Timestamp};
 
 pub fn state_home() -> Option<PathBuf> {
     home_for("XDG_STATE_HOME", ".local/state")
@@ -155,6 +156,12 @@ pub fn is_known_to_be_canonical(path: &Path) -> bool {
 #[cfg(not(target_os = "linux"))]
 pub fn is_known_to_be_canonical(_path: &Path) -> bool {
     false
+}
+
+pub fn access_time_of(path: &Path) -> io::Result<(FileId, Timestamp)> {
+    let metadata = fs::symlink_metadata(path)?;
+    let id = FileId::from_unix(DeviceId(metadata.dev()), Ino(metadata.ino()));
+    Ok((id, Timestamp::from_raw(metadata.atime(), metadata.atime_nsec())))
 }
 
 // <llm-prose>

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use super::SYNC_TIMEOUT;
 use std::{
     fmt,
     time::{Duration, Instant},
@@ -46,6 +47,15 @@ impl TimeLimit {
             return Duration::ZERO;
         }
         self.timeout.saturating_sub(self.started.elapsed())
+    }
+
+    pub(super) fn or_default(limit: Option<Self>) -> Self {
+        limit.unwrap_or_else(|| Self::new(SYNC_TIMEOUT))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn end(self) {
+        self.ended.cancel();
     }
 }
 

@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: MPL-2.0
 
+mod changed_files;
 mod failed_syncs;
 mod losses;
 
-use super::{actor::Look, *};
+use super::{
+    actor::{Look, tests::finish_jobs},
+    *,
+};
 use crate::{
     expr::Horizon,
     query::Baseline,
     registry::{
         IdleAnswer, IfNotWatched,
         testing::{
-            TestRoot, block, parse_query, rename_during_failing_sync, wait_until,
-            watched_paths,
+            TestRoot, block, block_pool, parse_query, rename_during_failing_sync,
+            small_runtime, wait_until, watched_paths,
         },
     },
     rows::RenderContext,
@@ -21,8 +25,9 @@ use crate::{
 };
 use rustix::io::Errno as RawErrno;
 use std::{
-    fs::{self},
+    fs::{self, FileTimes},
     future::ready,
+    io::Write,
     mem,
     path::PathBuf,
     pin::pin,
@@ -30,9 +35,9 @@ use std::{
     thread,
     time::UNIX_EPOCH,
 };
-use tokio::{select, time::timeout};
+use tokio::{select, task::yield_now, time::timeout};
 use tokio_util::sync::CancellationToken;
-use watchy::{Errno, ErrnoKind, Error as LibraryError, RelPath};
+use watchy::{Errno, ErrnoKind, Error as LibraryError};
 
 #[test]
 fn a_timeout_covers_waiting_for_the_library() {
@@ -59,6 +64,7 @@ fn an_answer_never_has_a_newer_clock_than_its_files() {
 }
 
 const FAILED_SYNC: SyncError = SyncError::TimedOut(Duration::from_secs(1));
+const HASH_OF_AND_AFTER: &str = "be941a2bcd3813cb1ff8cb40c6e3a6163da05b89";
 
 // <llm-prose>
 /// The sync with the returned mode may still be running when this returns.
@@ -76,11 +82,16 @@ fn wait_for_mode(root: &Root) -> SyncMode {
     }
 }
 
+fn has_error(field: &Value) -> bool {
+    field.as_object().is_some_and(|field| field.contains_key("error"))
+}
+
 // <llm-prose>
 /// Creates `file` in the root with a hard link outside it, so writes through `link`
 /// generate no event.
 // </llm-prose>
 struct LinkedFile {
+    link: PathBuf,
     _outside: tempfile::TempDir,
 }
 
@@ -91,7 +102,21 @@ impl LinkedFile {
         fs::write(&link, "old").expect("file written");
         fs::hard_link(&link, root.path().join("file")).expect("link created");
         block(root.sync_fully(None)).expect("the root can be read");
-        Self { _outside: outside }
+        Self { link, _outside: outside }
+    }
+
+    // <llm-prose>
+    /// `SyncMode::Events` skips uncovered paths, so the next sync sees the change only if
+    /// `file` was reported.
+    // </llm-prose>
+    #[track_caller]
+    fn assert_reported(&self, root: &Root) {
+        block(root.update(SyncMode::Events, None)).expect("the root can be read");
+        let size = fs::metadata(&self.link).expect("file exists").len();
+        let name = RelPath::new(b"file").expect("the name is valid");
+        let view = root.view_for_test();
+        let file = view.file(&name).expect("the file is there");
+        assert_eq!(file.stat().map(|stat| stat.size), Some(size));
     }
 }
 
@@ -181,6 +206,26 @@ fn a_query_whose_client_leaves_moves_no_cursor() {
 }
 
 #[test]
+fn a_query_without_changes_needs_no_job() {
+    let runtime = small_runtime();
+    let test = TestRoot::on_runtime("{}", runtime.handle().clone());
+    let root = &test.root;
+    let mut query = parse_query(&[("sync_timeout", Value::Int(0))]);
+    Arc::make_mut(&mut query).since = Some(ClockSpec::Clock(root.latest_clock()));
+    let release = block_pool(&runtime);
+    let output = runtime.block_on(root.query(&query, &Caller::internal()));
+    let output = output.expect("the query is valid");
+    assert_eq!(output.files.len(), 0);
+    assert!(!output.is_fresh_instance);
+    drop(release);
+
+    fs::write(root.path().join("file"), "").expect("file written");
+    runtime.block_on(root.sync_fully(None)).expect("the root can be read");
+    let output = runtime.block_on(root.query(&query, &Caller::internal()));
+    assert_ne!(output.expect("the query is valid").files.len(), 0);
+}
+
+#[test]
 fn a_settle_that_runs_out_of_time_during_a_sync_says_so() {
     let test = TestRoot::new();
     let settle =
@@ -219,6 +264,56 @@ fn a_query_ends_when_its_client_leaves() {
     });
 }
 
+// <llm-prose>
+// The files are sparse, and hashing one takes minutes.
+// </llm-prose>
+#[test]
+fn a_query_for_hashes_ends_when_the_client_leaves() {
+    for files in [1, 8] {
+        let test = TestRoot::new();
+        let root = &test.root;
+        for index in 0..files {
+            let file = fs::File::create(root.path().join(index.to_string()));
+            file.expect("file created").set_len(1 << 40).expect("size set");
+        }
+        block(root.update(SyncMode::Crawl, None)).expect("the root can be read");
+        let query = files_since(Value::Null, "content.sha1hex");
+        let gone = CancellationToken::new();
+        let caller = Caller::client(gone.clone(), AcceptedStrings::Any);
+        let result = block(async {
+            let mut asking = pin!(root.query(&query, &caller));
+            // <llm-prose>
+            // The cache lookup happens right before reading the file, so a miss means
+            // hashing has started.
+            // </llm-prose>
+            let has_started = async {
+                while root.hash_stats().misses == 0 {
+                    yield_now().await;
+                }
+            };
+            select! {
+                result = &mut asking => result,
+                () = has_started => {
+                    gone.cancel();
+                    asking.await
+                }
+            }
+        });
+        let left = CommandError::query_exec("the client has left");
+        assert_eq!(result.map(drop), Err(left), "{files} files");
+        // <llm-prose>
+        // The query can return before its job exits, and the job holds a clone of
+        // `query`, so we wait until only our `Arc` remains.
+        // </llm-prose>
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while Arc::strong_count(&query) > 1 {
+            assert!(Instant::now() < deadline, "the hashing ends");
+            thread::yield_now();
+        }
+        assert_eq!(root.hash_stats().misses, 1, "no other file is hashed");
+    }
+}
+
 #[test]
 fn a_search_checks_for_its_client_with_files_that_it_doesnt_want() {
     const FILES: usize = 100;
@@ -235,12 +330,42 @@ fn a_search_checks_for_its_client_with_files_that_it_doesnt_want() {
     let view = root.view_for_test();
     let now = root.now(&view);
     let horizon = Horizon { era: root.era, now, forgotten: view.forgotten() };
-    let context = RenderContext { era: root.era };
+    let context =
+        RenderContext { root: root.on_disk(), hashes: &root.hashes, era: root.era };
     let caller = Caller::internal();
     let baseline = Baseline::Fresh;
     let search = Search::run(&query, view, baseline, horizon, &context, &caller);
     let checks = search.expect("the query works").checks;
     assert!(checks >= FILES, "{checks} checks");
+}
+
+#[test]
+fn an_access_time_is_the_current_one() {
+    let test = TestRoot::new();
+    let root = &test.root;
+    let path = root.path().join("file");
+    let file = fs::File::create(&path).expect("file created");
+    let set_accessed = move |secs: u64| {
+        let time = UNIX_EPOCH + Duration::new(secs, 123_456_789);
+        file.set_times(FileTimes::new().set_accessed(time)).expect("time set");
+    };
+    set_accessed(1_000);
+    block(root.sync_fully(None)).expect("the root can be read");
+    root.hooks().after_search = Some(Box::new(move || set_accessed(2_000)));
+    let names = ["atime", "atime_ms", "atime_us", "atime_ns", "atime_f"];
+    let names = names.map(Value::text).to_vec();
+    let query = parse_query(&[("fields", Value::Array(names))]);
+    let output = block(root.query(&query, &Caller::internal()));
+    let files = Value::from(output.expect("the query is valid").files);
+    let Value::Table(files) = files else { panic!("there are several fields") };
+    let expected = [
+        Value::Int(2_000),
+        Value::Int(2_000_123),
+        Value::Int(2_000_123_456),
+        Value::Int(2_000_123_456_789),
+        Value::Real(2_000.123_456_789),
+    ];
+    assert_eq!(files.cells, expected);
 }
 
 #[test]

@@ -19,6 +19,13 @@ pub enum Field {
     CreatedClock,
     ObservedClock,
     Time(TimeField, TimeUnit),
+    Content(ContentField),
+}
+
+impl Field {
+    pub fn content(self) -> Option<ContentField> {
+        if let Self::Content(field) = self { Some(field) } else { None }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +45,13 @@ impl TimeField {
             Self::Changed => stat.birth.map_or(stat.ctime, BirthTime::time),
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContentField {
+    SymlinkTarget,
+    Sha1,
+    AccessTime(TimeUnit),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,7 +81,7 @@ impl TimeUnit {
     }
 }
 
-pub const ALL_FIELDS: [(&str, Field); 23] = [
+pub const ALL_FIELDS: [(&str, Field); 30] = [
     ("name", Field::Name),
     ("exists", Field::Exists),
     ("new", Field::New),
@@ -81,6 +95,13 @@ pub const ALL_FIELDS: [(&str, Field); 23] = [
     ("type", Field::Type),
     ("cclock", Field::CreatedClock),
     ("oclock", Field::ObservedClock),
+    ("symlink_target", Field::Content(ContentField::SymlinkTarget)),
+    ("content.sha1hex", Field::Content(ContentField::Sha1)),
+    ("atime", Field::Content(ContentField::AccessTime(TimeUnit::Seconds))),
+    ("atime_ms", Field::Content(ContentField::AccessTime(TimeUnit::Milliseconds))),
+    ("atime_us", Field::Content(ContentField::AccessTime(TimeUnit::Microseconds))),
+    ("atime_ns", Field::Content(ContentField::AccessTime(TimeUnit::Nanoseconds))),
+    ("atime_f", Field::Content(ContentField::AccessTime(TimeUnit::FloatSeconds))),
     ("mtime", Field::Time(TimeField::Modified, TimeUnit::Seconds)),
     ("mtime_ms", Field::Time(TimeField::Modified, TimeUnit::Milliseconds)),
     ("mtime_us", Field::Time(TimeField::Modified, TimeUnit::Microseconds)),

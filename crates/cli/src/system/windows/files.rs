@@ -4,20 +4,21 @@ use crate::{lock::LockError, paths::Paths};
 use std::{
     fs::{File, OpenOptions},
     io,
-    os::windows::fs::OpenOptionsExt,
+    os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::{Component, Path, PathBuf, Prefix},
 };
 use thiserror::Error;
+use watchy::{FileId, Timestamp};
 use watchy_sys::{
-    absolute,
+    absolute, stat_file,
     windows::security::{Descriptor, Sid, create_dir, is_administrator, known_folder},
 };
 use windows_sys::Win32::{
     Foundation::ERROR_SHARING_VIOLATION,
     Security::DACL_SECURITY_INFORMATION,
     Storage::FileSystem::{
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
-        READ_CONTROL,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ, READ_CONTROL,
     },
     UI::Shell::{FOLDERID_LocalAppData, FOLDERID_ProgramData, FOLDERID_RoamingAppData},
 };
@@ -241,6 +242,15 @@ pub fn is_known_to_be_canonical(_path: &Path) -> bool {
     false
 }
 
+pub fn access_time_of(path: &Path) -> io::Result<(FileId, Timestamp)> {
+    let file = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let accessed = file.metadata()?.last_access_time().cast_signed();
+    Ok((stat_file(&file)?.id, Timestamp::from_windows(accessed)))
+}
+
 // <llm-prose>
 /// A process's current directory keeps its volume from being removed, and the daemon can
 /// run for weeks. We move it to `%ProgramData%`, which is always present.
@@ -253,7 +263,10 @@ pub fn permanent_dir() -> io::Result<PathBuf> {
 mod tests {
     use super::*;
     use crate::lock::DaemonLock;
-    use std::fs;
+    use std::{
+        fs,
+        time::{Duration, UNIX_EPOCH},
+    };
     use watchy_types::units::ProcessId;
 
     #[test]
@@ -305,5 +318,18 @@ mod tests {
             let ours = is_administrator().expect("we know who we are");
             assert_eq!(is_refused, ours, "{}", file.display());
         }
+    }
+
+    #[test]
+    fn the_access_time_is_that_of_the_file() {
+        let dir = tempfile::tempdir().expect("directory created");
+        let path = dir.path().join("file");
+        let file = File::create(&path).expect("file created");
+        let accessed = UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let times = fs::FileTimes::new().set_accessed(accessed);
+        file.set_times(times).expect("time set");
+        let id = stat_file(&file).expect("the file is open").id;
+        let expected = (id, Timestamp::from_raw(1_000_000, 0));
+        assert_eq!(access_time_of(&path).expect("the file is there"), expected);
     }
 }

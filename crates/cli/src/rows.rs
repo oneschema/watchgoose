@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::{
+    caller::Caller,
     clock::{Clock, Era},
-    fields::{Field, FieldList},
-    file::Found,
+    content::{self, Content, DiskRoot, HashCache},
+    error::CommandError,
+    fields::{ContentField, Field, FieldList},
+    file::{Found, Version},
     filename::FileName,
     utf8::{AcceptedStrings, LeftOut},
     value::{Object, Table, Value},
 };
 use std::cmp::Reverse;
 use watchy::{
-    FileKind, Stat,
+    FileKind, PathRef, RelPath, Stat,
     view::{Stamp, Tick},
 };
 
@@ -31,16 +34,20 @@ pub struct Rows<'a> {
     // </llm-prose>
     cells: Vec<Value>,
     changed: Vec<Tick>,
+    contents: Option<Vec<ContentRow>>,
     accepted: AcceptedStrings,
     left_out: LeftOut,
 }
 
 impl<'a> Rows<'a> {
     pub fn new(fields: &'a FieldList, accepted: AcceptedStrings) -> Self {
+        let has_contents =
+            fields.fields.iter().any(|(_, field)| field.content().is_some());
         Self {
             fields: &fields.fields,
             cells: Vec::new(),
             changed: Vec::new(),
+            contents: has_contents.then(Vec::new),
             accepted,
             left_out: LeftOut::default(),
         }
@@ -57,10 +64,11 @@ impl<'a> Rows<'a> {
 
     pub fn push(
         &mut self,
+        path: PathRef<'_>,
         name: FileName<'_>,
         file: Found<'_>,
         is_new: bool,
-        context: &RenderContext,
+        context: &RenderContext<'_>,
     ) {
         let changed = file.changed().tick;
         // <llm-prose>
@@ -81,6 +89,10 @@ impl<'a> Rows<'a> {
             .map(|(_, field)| context.render(name, file, stat.as_ref(), is_new, *field));
         self.cells.extend(cells);
         self.changed.push(changed);
+        if let Some(contents) = &mut self.contents {
+            let version = file.to_version();
+            contents.push(ContentRow { path: path.to_path(), version });
+        }
     }
 
     // <llm-prose>
@@ -93,9 +105,56 @@ impl<'a> Rows<'a> {
         order.sort_unstable_by_key(|row| (Reverse(self.changed[*row]), Reverse(*row)));
         reorder(&mut self.cells, self.fields.len().max(1), &order);
         reorder(&mut self.changed, 1, &order);
+        if let Some(contents) = &mut self.contents {
+            reorder(contents, 1, &order);
+        }
     }
 
-    pub fn into_matches(self) -> Matches {
+    pub fn read_contents(
+        &mut self,
+        context: &RenderContext<'_>,
+        caller: &Caller,
+    ) -> Result<Vec<RelPath>, CommandError> {
+        let mut changed_files = Vec::new();
+        let Some(contents) = &self.contents else { return Ok(changed_files) };
+        let rows = self.cells.chunks_exact_mut(self.fields.len());
+        for (row, ContentRow { path, version }) in rows.zip(contents) {
+            caller.check()?;
+            for (cell, (_, field)) in row.iter_mut().zip(self.fields) {
+                let Some(field) = field.content() else { continue };
+                let failed =
+                    |reason: String| Value::object([("error", Value::Text(reason))]);
+                *cell = match context.read(path, version, field, caller) {
+                    Content::Read(Value::Bytes(target))
+                        if !self.accepted.include(&target) =>
+                    {
+                        self.left_out.symlink_targets += 1;
+                        Value::Null
+                    }
+                    Content::Read(value) => value,
+                    Content::NotApplicable => Value::Null,
+                    Content::Failed(reason) => failed(reason),
+                    Content::Changed => {
+                        changed_files.push(path.clone());
+                        match field {
+                            ContentField::AccessTime(_) => Value::Null,
+                            ContentField::SymlinkTarget | ContentField::Sha1 => failed(
+                                "the file changed while the query ran; query again"
+                                    .to_owned(),
+                            ),
+                        }
+                    }
+                };
+            }
+        }
+        // <llm-prose>
+        // The client may have left while we hashed the last file.
+        // </llm-prose>
+        caller.check()?;
+        Ok(changed_files)
+    }
+
+    pub fn into_matches(self, changed_files: Vec<RelPath>) -> Matches {
         let files = match self.fields {
             [] | [_] => Files::List(self.cells),
             fields => {
@@ -103,7 +162,7 @@ impl<'a> Rows<'a> {
                 Files::Table(Box::new(Table { columns, cells: self.cells }))
             }
         };
-        Matches { files, left_out: self.left_out }
+        Matches { files, left_out: self.left_out, changed_files }
     }
 }
 
@@ -111,6 +170,17 @@ impl<'a> Rows<'a> {
 pub struct Matches {
     pub files: Files,
     pub left_out: LeftOut,
+    // <llm-prose>
+    /// Files that changed after the search found them. In `files`, their hash or symlink
+    /// target is an error, while their access time is null.
+    // </llm-prose>
+    pub changed_files: Vec<RelPath>,
+}
+
+#[derive(Clone, Debug)]
+struct ContentRow {
+    path: RelPath,
+    version: Version,
 }
 
 // <llm-prose>
@@ -142,6 +212,15 @@ pub enum Files {
     Table(Box<Table>),
 }
 
+impl Files {
+    pub fn len(&self) -> usize {
+        match self {
+            Self::List(files) => files.len(),
+            Self::Table(table) => table.rows().len(),
+        }
+    }
+}
+
 impl From<Files> for Value {
     fn from(files: Files) -> Self {
         match files {
@@ -152,11 +231,13 @@ impl From<Files> for Value {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct RenderContext {
+pub struct RenderContext<'a> {
+    pub root: DiskRoot<'a>,
+    pub hashes: &'a HashCache,
     pub era: Era,
 }
 
-impl RenderContext {
+impl RenderContext<'_> {
     fn render(
         &self,
         name: FileName<'_>,
@@ -186,6 +267,25 @@ impl RenderContext {
             Field::ObservedClock => self.clock(file.changed()),
             Field::Time(time, unit) => {
                 stat.map_or(Value::Null, |stat| unit.convert(time.of(stat)))
+            }
+            Field::Content(_) => Value::Null,
+        }
+    }
+
+    fn read(
+        &self,
+        path: &RelPath,
+        version: &Version,
+        field: ContentField,
+        caller: &Caller,
+    ) -> Content {
+        match field {
+            ContentField::SymlinkTarget => {
+                content::symlink_target(self.root, path, version)
+            }
+            ContentField::Sha1 => self.hashes.sha1(self.root, path, version, caller),
+            ContentField::AccessTime(unit) => {
+                content::access_time(self.root, path, version, unit)
             }
         }
     }

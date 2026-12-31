@@ -22,9 +22,9 @@ pub use background::{
 };
 pub use errors::{describe_watch_limit, is_permanent};
 pub use files::{
-    StateDirError, canonicalize, check_state_file, config_home, dir_for_socket,
-    is_known_to_be_canonical, lock_path, open_and_lock, permanent_dir, plain_path,
-    prepare_private_dir, prepare_state_dir,
+    StateDirError, access_time_of, canonicalize, check_state_file, config_home,
+    dir_for_socket, is_known_to_be_canonical, lock_path, open_and_lock, permanent_dir,
+    plain_path, prepare_private_dir, prepare_state_dir,
 };
 pub use names::{HAS_BACKSLASH_SEPARATORS, bytes_of, name_from, shown_path};
 pub use own_file::OwnFile;

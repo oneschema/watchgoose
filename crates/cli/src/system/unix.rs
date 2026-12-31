@@ -22,8 +22,8 @@ pub use background::{
 pub use container::{check_vantage, vantage_fields};
 pub use errors::{describe_watch_limit, is_permanent};
 pub use files::{
-    canonicalize, config_home, is_known_to_be_canonical, lock_path, open_and_lock,
-    permanent_dir, plain_path, prepare_private_dir,
+    access_time_of, canonicalize, config_home, is_known_to_be_canonical, lock_path,
+    open_and_lock, permanent_dir, plain_path, prepare_private_dir,
 };
 pub use listener::{AddressError, ListenError, Listener, check_address};
 pub use names::{HAS_BACKSLASH_SEPARATORS, bytes_of, name_from, shown_path};

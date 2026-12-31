@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
+use std::os::unix::fs::symlink;
 
 fn rename_before_search(root: &Arc<Root>, from: &'static str, to: &'static str) {
     let renamed = root.clone();
@@ -36,4 +37,33 @@ fn a_query_with_a_cursor_searches_the_view_of_its_own_sync() {
     rename_before_search(root, "file", "renamed");
     assert_eq!(listed(ask(root, &query)), ["file"]);
     assert_eq!(listed(ask(root, &query)), ["file", "one", "renamed", "two"]);
+}
+
+#[test]
+fn a_query_that_runs_again_searches_the_view_of_its_second_sync() {
+    let test = TestRoot::new();
+    let root = &test.root;
+    let path = root.path().join("file");
+    fs::write(&path, "before").expect("file written");
+    symlink("target", root.path().join("link")).expect("symlink created");
+    let searched = root.clone();
+    root.hooks().after_search = Some(Box::new(move || {
+        fs::write(path, "and after").expect("file written");
+        rename_before_search(&searched, "link", "renamed");
+    }));
+    let is_link = Value::Array(["type", "l"].map(Value::text).to_vec());
+    let is_file = Value::Array(["name", "file"].map(Value::text).to_vec());
+    let either = Value::Array(vec![Value::text("anyof"), is_link, is_file]);
+    let fields = Value::Array(["name", "content.sha1hex"].map(Value::text).to_vec());
+    let query = parse_query(&[("expression", either), ("fields", fields)]);
+    let Value::Table(files) = Value::from(ask(root, &query).files) else {
+        panic!("the query asks for two fields");
+    };
+    let mut rows: Vec<_> = files.rows().map(<[Value]>::to_vec).collect();
+    rows.sort_by_key(|row| row[0].as_str().map(str::to_owned));
+    let expected = [
+        [Value::Bytes(b"file".to_vec()), Value::text(HASH_OF_AND_AFTER)],
+        [Value::Bytes(b"link".to_vec()), Value::Null],
+    ];
+    assert_eq!(rows, expected);
 }

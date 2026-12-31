@@ -6,6 +6,7 @@ mod cursors;
 mod error;
 mod evaluation;
 mod journal;
+mod queries;
 mod snapshot;
 mod status;
 mod time_limit;
@@ -20,6 +21,7 @@ use crate::{
     caller::Caller,
     clock::{Clock, ClockSpec, Era},
     config::{RootConfig, Settings, WrongType},
+    content::{CacheStats, DiskRoot, HashCache},
     error::CommandError,
     names::CursorName,
     query::{Freshness, Query, Settle},
@@ -35,6 +37,7 @@ use crate::{
 };
 use actor::{Message, Reply, RootStatus};
 use evaluation::Evaluation;
+use queries::{StartedQueries, Step};
 #[cfg(test)]
 use std::sync::{Mutex, MutexGuard};
 use std::{
@@ -49,7 +52,7 @@ use tokio::sync::Notify;
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{debug, info, warn};
 use watchy::{
-    LocalRoot, SyncMode, Wait,
+    LocalRoot, RelPath, SyncMode, Wait,
     mailbox::mailbox,
     view::{Tick, View},
     wire::Wire,
@@ -74,7 +77,9 @@ pub struct Root {
     started: Instant,
     watched: FreeOnPool<LocalRoot>,
     messages: mpsc::UnboundedSender<Message>,
+    started_queries: StartedQueries,
     status: watch::Receiver<RootStatus>,
+    hashes: FreeOnPool<HashCache>,
     registry: Registry,
     #[cfg(test)]
     hooks: Mutex<TestHooks>,
@@ -104,6 +109,7 @@ impl Root {
             );
         }
         let (messages, received) = mailbox();
+        let (started_queries, queries) = StartedQueries::new();
         let (status_sender, status) = watch::channel(RootStatus::default());
         let root = Self {
             era: Era::new(daemon_started, view.clock().to_message().watch),
@@ -113,7 +119,9 @@ impl Root {
             started: Instant::now(),
             watched: FreeOnPool::new(watched),
             messages,
+            started_queries,
             status,
+            hashes: FreeOnPool::new(HashCache::new(settings.max_hashes)),
             registry,
             #[cfg(test)]
             hooks: Mutex::default(),
@@ -121,14 +129,18 @@ impl Root {
             sync_gate,
         };
         let root = Arc::new(root);
-        Ok(RootActor::new(root, received, status_sender, &view))
+        Ok(RootActor::new(root, received, queries, status_sender, &view))
     }
 
     // <llm-prose>
-    /// Returns the path for answers and messages.
+    /// Returns the path for answers and messages. Open files in the root with `on_disk`.
     // </llm-prose>
     pub fn path(&self) -> &Path {
         plain_path(self.watched.path())
+    }
+
+    pub fn on_disk(&self) -> DiskRoot<'_> {
+        DiskRoot::new(&self.watched)
     }
 
     pub fn config(&self) -> &RootConfig {
@@ -229,7 +241,7 @@ impl Root {
         let snapshot = self.update(mode, Some(limit)).await?;
         #[cfg(test)]
         self.pause_after_sync().await;
-        Ok(RequestedSync { snapshot })
+        Ok(RequestedSync { snapshot, limit })
     }
 
     pub async fn recrawl(&self) -> Result<(), CommandError> {
@@ -306,12 +318,19 @@ impl Root {
         if let Some(id) = &query.request_id {
             debug!("request_id = {id}");
         }
+        let now = Instant::now();
+        let first = match query.settle {
+            Some(_) => Step::WaitingForSettle,
+            None => Step::WaitingForSync { since: now },
+        };
+        let progress = self.started_queries.add(caller, now, first);
         // <llm-prose>
         // Settling uses its own timeout, so we start the sync timeout afterward.
         // </llm-prose>
         let asked = match query.settle {
             Some(settle) => {
                 caller.unless_gone(self.wait_until_settled(settle)).await??;
+                progress.wait_for_sync();
                 Instant::now()
             }
             None => caller.asked,
@@ -331,14 +350,15 @@ impl Root {
             Some(ClockSpec::Clock(_) | ClockSpec::Timestamp(_)) | None => None,
         };
         let synced = caller.unless_gone(self.sync(query.freshness, asked)).await?;
-        let RequestedSync { snapshot } = synced.map_err(sync_failed)?;
+        let RequestedSync { snapshot, limit } = synced.map_err(sync_failed)?;
+        progress.generate();
         let evaluation = Evaluation {
             root: self.clone(),
             query: query.clone(),
             cursor,
             caller: caller.clone(),
         };
-        let output = evaluation.answer(snapshot).await?;
+        let output = evaluation.answer(snapshot, Some(limit)).await?;
         if let Some(ClockSpec::Cursor(name)) = &query.since {
             #[cfg(test)]
             self.run_hook(|hooks| &mut hooks.before_cursor_moves);
@@ -352,7 +372,42 @@ impl Root {
                 tick: output.clock.tick,
             });
         }
+        progress.succeed(output.files.len());
         Ok(output)
+    }
+
+    // <llm-prose>
+    /// The query already synced and passed the changed files to the library, so we skip
+    /// looking at all uncovered paths again. It returns `None` if the sync fails.
+    // </llm-prose>
+    async fn sync_again(
+        &self,
+        limit: Option<TimeLimit>,
+        caller: &Caller,
+    ) -> Result<Option<Snapshot>, CommandError> {
+        let synced = self.update(SyncMode::Events, Some(TimeLimit::or_default(limit)));
+        let synced = caller.unless_gone(synced).await?;
+        #[cfg(test)]
+        if synced.is_ok() {
+            self.pause_after_sync().await;
+        }
+        let failed = |error: &SyncError| {
+            warn!(
+                "a file changed while a query read it, and the query can't run again: \
+                 {error}"
+            );
+        };
+        Ok(synced.inspect_err(failed).ok())
+    }
+
+    // <llm-prose>
+    /// Watchy may have missed a change, so we tell the library even if nobody reads these
+    /// files again. The library fails here only if the watch has ended.
+    // </llm-prose>
+    async fn look_again(&self, changed: Vec<RelPath>) {
+        if !changed.is_empty() {
+            let _ = self.watched.look_again(changed).await;
+        }
     }
 
     async fn wait_until_settled(&self, settle: Settle) -> Result<(), CommandError> {
@@ -416,6 +471,10 @@ impl Root {
 
     pub async fn forget_deleted(&self, min_age: Duration) -> Result<(), SyncError> {
         self.ask(|reply| Message::ForgetDeleted { min_age, reply }).await?
+    }
+
+    pub fn hash_stats(&self) -> CacheStats {
+        self.hashes.stats()
     }
 
     async fn ask<T, F>(&self, message: F) -> Result<T, SyncError>
@@ -584,6 +643,7 @@ pub(crate) struct TestHooks {
 #[derive(Clone, Debug)]
 pub struct RequestedSync {
     pub snapshot: Snapshot,
+    pub limit: TimeLimit,
 }
 
 #[derive(Clone, Debug)]

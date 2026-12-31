@@ -3,11 +3,17 @@
 use super::{testing::TestSession, *};
 use crate::{
     registry::testing::{TestRoot, block, block_pool, small_runtime},
-    utf8::AcceptedStrings,
+    utf8::{AcceptedStrings, LeftOut, fit_for_json},
 };
+use hegel::{TestCase, generators as gs};
 use std::{
-    borrow::Cow, collections::BTreeMap, ffi::OsStr, fs, os::unix::ffi::OsStrExt,
-    path::Path, thread,
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+    ffi::OsStr,
+    fs,
+    os::unix::{ffi::OsStrExt, fs::symlink},
+    path::Path,
+    slice, thread,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -112,6 +118,170 @@ fn a_root_that_isnt_utf8_doesnt_hide_the_others() {
 }
 
 // --- Names that aren't UTF-8 ---
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct OddString(Vec<u8>);
+
+impl OddString {
+    fn is_utf8(&self) -> bool {
+        str::from_utf8(&self.0).is_ok()
+    }
+}
+
+#[hegel::composite]
+fn odd_strings(tc: &TestCase) -> OddString {
+    // <llm-prose>
+    // `\udcff` is literal ASCII that looks like a JSON escape, and it must stay
+    // unchanged.
+    // </llm-prose>
+    let pieces: Vec<&[u8]> =
+        vec![b"a", b"\\udcff", "é".as_bytes(), b"\xc3", b"\xff", b"\xed\xb3\xbf"];
+    let pieces = gs::vecs(gs::sampled_from(pieces)).min_size(1).max_size(3);
+    OddString(tc.draw(pieces).concat())
+}
+
+#[derive(Clone, Debug)]
+struct OddFile {
+    name: OddString,
+    symlink_target: Option<OddString>,
+}
+
+impl TestSession {
+    fn run(&mut self, command: &str, args: &[Value]) -> Object {
+        let head = [Value::text(command), Value::path(self.root.path())];
+        let answer = self.answer([&head, args].concat());
+        assert_eq!(answer.get("error"), None);
+        answer
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Listing {
+    files: Vec<Vec<Value>>,
+    warning: Option<Value>,
+}
+
+impl Listing {
+    fn new(message: &Object, columns: &[&str], accepted: AcceptedStrings) -> Self {
+        let mut files: Vec<Vec<Value>> = match &message["files"] {
+            Value::Array(files) => files.iter().map(|f| vec![f.clone()]).collect(),
+            Value::Table(table) => {
+                let wanted: Vec<_> = columns
+                    .iter()
+                    .map(|column| table.columns.iter().position(|c| c == column))
+                    .map(|index| index.expect("the column was asked for"))
+                    .collect();
+                let rows = table.rows();
+                rows.map(|row| wanted.iter().map(|i| row[*i].clone()).collect()).collect()
+            }
+            Value::Null
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::Real(_)
+            | Value::Bytes(_)
+            | Value::Text(_)
+            | Value::Object(_) => panic!("files is a list: {message:?}"),
+        };
+        files.sort_by_key(|row| format!("{row:?}"));
+        if accepted == AcceptedStrings::OnlyUtf8 {
+            let message = Value::Object(message.clone());
+            assert_eq!(fit_for_json(&message), Ok(Cow::Borrowed(&message)));
+        }
+        Self { files, warning: message.get("warning").cloned() }
+    }
+}
+
+#[hegel::test(test_cases = 300)]
+fn every_kind_of_answer_leaves_out_what_the_client_cant_read(tc: TestCase) {
+    let names = tc.draw(gs::vecs(odd_strings()).max_size(5));
+    let names: BTreeSet<OddString> = names.into_iter().collect();
+    let files: Vec<OddFile> = names
+        .into_iter()
+        .map(|name| {
+            let is_symlink = tc.draw(gs::booleans());
+            let symlink_target = is_symlink.then(|| tc.draw(odd_strings()));
+            OddFile { name, symlink_target }
+        })
+        .collect();
+    let accepted = [AcceptedStrings::Any, AcceptedStrings::OnlyUtf8];
+    let accepted = tc.draw(gs::sampled_from(accepted.to_vec()));
+
+    let mut test = TestSession::new();
+    test.session.caller.accepted = accepted;
+    let fields = ["name", "exists", "symlink_target"];
+    let clock = Value::text(test.root.latest_clock().to_string());
+    let path_of = |name: &OddString| test.root.path().join(OsStr::from_bytes(&name.0));
+    for OddFile { name, symlink_target } in &files {
+        match symlink_target {
+            Some(target) => symlink(OsStr::from_bytes(&target.0), path_of(name)),
+            None => fs::write(path_of(name), ""),
+        }
+        .expect("file created");
+    }
+    block(test.root.sync_fully(None)).expect("the root can be read");
+
+    let takes = |string: &OddString| accepted == AcceptedStrings::Any || string.is_utf8();
+    let listed: Vec<_> = files.iter().filter(|file| takes(&file.name)).collect();
+    let left_out = LeftOut {
+        files: files.len() - listed.len(),
+        symlink_targets: listed
+            .iter()
+            .filter(|file| file.symlink_target.as_ref().is_some_and(|t| !takes(t)))
+            .count(),
+        roots: 0,
+    };
+    let without_targets = LeftOut { symlink_targets: 0, ..left_out };
+    let expect = |row: &dyn Fn(&OddFile) -> Vec<Value>, left_out: LeftOut| {
+        let mut files: Vec<_> = listed.iter().map(|file| row(file)).collect();
+        files.sort_by_key(|row| format!("{row:?}"));
+        Listing { files, warning: left_out.warning().map(Value::Text) }
+    };
+    let bytes = |string: &OddString| Value::Bytes(string.0.clone());
+    let name_only = expect(&|file| vec![bytes(&file.name)], without_targets);
+    let existing =
+        expect(&|file| vec![bytes(&file.name), Value::Bool(true)], without_targets);
+    let complete = expect(
+        &|file| {
+            let target = file.symlink_target.as_ref().filter(|target| takes(target));
+            let target = target.map_or(Value::Null, bytes);
+            vec![bytes(&file.name), Value::Bool(true), target]
+        },
+        left_out,
+    );
+
+    let list = |names: &[&str]| {
+        Value::Array(names.iter().map(|name| Value::text(*name)).collect())
+    };
+    for since in [None, Some(clock.clone())] {
+        let mut ask = |fields: &[&str]| {
+            let mut query = object([("fields", list(fields))]);
+            query.extend(since.clone().map(|since| ("since".to_owned(), since)));
+            let answer = test.run("query", &[Value::Object(query)]);
+            Listing::new(&answer, fields, accepted)
+        };
+        assert_eq!(ask(&["name"]), name_only);
+        assert_eq!(ask(&fields), complete);
+        assert_eq!(
+            ask(&["type"]).files.len(),
+            listed.len(),
+            "a file is left out even if its name wasn't asked for",
+        );
+    }
+    for answer in [test.run("find", &[]), test.run("since", slice::from_ref(&clock))] {
+        assert_eq!(Listing::new(&answer, &fields[..2], accepted), existing);
+    }
+
+    let clock = Value::text(test.root.latest_clock().to_string());
+    for file in &files {
+        fs::remove_file(test.root.path().join(OsStr::from_bytes(&file.name.0)))
+            .expect("file removed");
+    }
+    let deleted =
+        expect(&|file| vec![bytes(&file.name), Value::Bool(false)], without_targets);
+    let query = Value::object([("fields", list(&fields[..2])), ("since", clock.clone())]);
+    let answer = test.run("query", &[query]);
+    assert_eq!(Listing::new(&answer, &fields[..2], accepted), deleted);
+}
 
 // --- A daemon that is exiting ---
 

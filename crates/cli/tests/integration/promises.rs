@@ -6,12 +6,14 @@ use rustix::process::geteuid;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    fs::{self},
-    io::{self},
+    fs::{self, File, FileTimes},
+    io::{self, Write},
     iter,
     os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    sync::mpsc::{self, TryRecvError},
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Clone, Debug)]
@@ -416,6 +418,30 @@ fn a_path_is_only_listed_as_gone_if_it_could_have_matched(tc: TestCase) {
 }
 
 #[test]
+fn a_write_is_reported_even_if_size_and_mtime_are_the_same() {
+    let (_daemon, mut client, root) = start_watching();
+    let path = root.join("file");
+    fs::write(&path, "one").expect("file written");
+    let mtime = fs::metadata(&path).and_then(|m| m.modified()).expect("file exists");
+    let fields = json!(["name", "content.sha1hex"]);
+    let mut clock = client.query(&root, &json!({"fields": fields}))["clock"].clone();
+    for contents in ["two", "six"] {
+        fs::write(&path, contents).expect("file written");
+        File::options()
+            .write(true)
+            .open(&path)
+            .and_then(|file| file.set_times(FileTimes::new().set_modified(mtime)))
+            .expect("time set");
+        let answer = client.query(&root, &json!({"since": clock, "fields": fields}));
+        assert_eq!(answer["files"][0]["name"], json!("file"), "{answer}");
+        assert_eq!(answer["files"].as_array().map(Vec::len), Some(1), "{answer}");
+        let expected = sha1_of(contents.as_bytes());
+        assert_eq!(answer["files"][0]["content.sha1hex"], json!(expected), "{answer}");
+        clock = answer["clock"].clone();
+    }
+}
+
+#[test]
 fn a_directory_that_cant_be_read_is_reported_until_it_can_be() {
     if geteuid().is_root() {
         println!("skipped: the superuser can read every directory");
@@ -529,6 +555,100 @@ fn an_unreadable_ignored_directory_is_no_problem() {
     for path in reported.into_iter().chain([ignored]) {
         fs::remove_dir(path).expect("directory removed");
     }
+}
+
+fn rows_by_name(answer: &Value) -> BTreeMap<&str, &Value> {
+    let files = answer["files"].as_array().expect("files is a list");
+    files
+        .iter()
+        .map(|file| (file["name"].as_str().expect("it has a name"), file))
+        .collect()
+}
+
+// <llm-prose>
+// To verify that a hash or symlink's target matches the reported metadata, each path's
+// contents are determined by another field:
+//
+// - At size 3, `log` contains `xxx` and `link` points to `xxx`.
+// - At an mtime of 1,003 seconds, `same-size` contains `1003`.
+// </llm-prose>
+#[test]
+fn contents_belong_to_the_reported_version() {
+    let (_daemon, mut client, root) = start_watching();
+    let mut log = File::create(root.join("log")).expect("file created");
+    let replace = |name: &str| {
+        fs::rename(root.join("temporary"), root.join(name)).expect("file renamed");
+    };
+    let replace_link = |len: usize| {
+        symlink("x".repeat(len), root.join("temporary")).expect("symlink created");
+        replace("link");
+    };
+    let replace_same_size = |seconds: u64| {
+        let mtime = UNIX_EPOCH + Duration::from_secs(seconds);
+        let mut file = File::create(root.join("temporary")).expect("file created");
+        file.write_all(seconds.to_string().as_bytes()).expect("file written");
+        file.set_times(FileTimes::new().set_modified(mtime)).expect("time set");
+        replace("same-size");
+    };
+    replace_link(1);
+    replace_same_size(1001);
+    let query = json!({
+        "expression": ["name", ["log", "link", "same-size"]],
+        "fields": ["name", "size", "mtime", "content.sha1hex", "symlink_target"],
+    });
+    let count_errors = |answer: &Value| {
+        let rows = rows_by_name(answer);
+        assert!(rows.keys().eq(["link", "log", "same-size"].iter()), "{answer}");
+        let mut errors = 0;
+        for (name, file) in rows {
+            let size = file["size"].as_u64().expect("size is a number");
+            let text = "x".repeat(usize::try_from(size).expect("the file is small"));
+            let (actual, expected) = match name {
+                "log" => (&file["content.sha1hex"], sha1_of(text.as_bytes())),
+                "link" => (&file["symlink_target"], text),
+                _ => {
+                    let contents = file["mtime"].to_string();
+                    (&file["content.sha1hex"], sha1_of(contents.as_bytes()))
+                }
+            };
+            if actual.get("error").is_some() {
+                errors += 1;
+            } else {
+                assert_eq!(*actual, json!(expected), "{file}");
+            }
+        }
+        errors
+    };
+    thread::scope(|scope| {
+        let (stop, stopped) = mpsc::channel::<()>();
+        scope.spawn(move || {
+            for (len, seconds) in (1..=50).zip(1001..=1050).cycle() {
+                if stopped.try_recv() == Err(TryRecvError::Disconnected) {
+                    return;
+                }
+                log.write_all(b"x").expect("file written");
+                replace_link(len);
+                replace_same_size(seconds);
+            }
+        });
+        for _ in 0..300 {
+            // <llm-prose>
+            // While the files keep changing, reading a hash or symlink's target can
+            // return an error, so we ignore the error count.
+            // </llm-prose>
+            count_errors(&client.query(&root, &query));
+        }
+        drop(stop);
+    });
+    let answer = client.query(&root, &query);
+    assert_eq!(count_errors(&answer), 0, "{answer}");
+    let rows = rows_by_name(&answer);
+    for name in ["log", "same-size"] {
+        let contents = fs::read(root.join(name)).expect("the file can be read");
+        assert_eq!(rows[name]["content.sha1hex"], json!(sha1_of(&contents)), "{answer}");
+    }
+    let target = fs::read_link(root.join("link")).expect("it is a symlink");
+    assert_eq!(rows["link"]["symlink_target"], json!(target), "{answer}");
 }
 
 #[test]

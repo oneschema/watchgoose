@@ -5,7 +5,7 @@
 //! Output omits all file names except the root's path so people can share it.
 // </llm-prose>
 
-use super::{Root, barrier::describe_loss};
+use super::{Root, actor::Message, barrier::describe_loss};
 use crate::{
     system::WATCHER,
     value::{Value, count, ms, precise_ms},
@@ -31,6 +31,8 @@ impl Root {
         let describe = |to_value: fn(&RootStats) -> Value| {
             stats.as_ref().map_or(Value::Null, to_value)
         };
+        let queries = self.ask(|reply| Message::DescribeQueries { reply }).await;
+        let (running, past) = queries.unwrap_or((Value::Null, Value::Null));
         Value::object([
             ("path", Value::path(self.path())),
             ("watcher", Value::text(WATCHER)),
@@ -46,6 +48,8 @@ impl Root {
                 "recrawl_info",
                 Value::object([("count", Value::Int(recrawls.cast_signed()))]),
             ),
+            ("queries", running),
+            ("watchy_queries", past),
             ("watchy_syncs", describe(syncs)),
             ("watchy_checks", describe(checks)),
             ("watchy_uncovered", describe(uncovered)),
@@ -215,9 +219,14 @@ mod tests {
     use crate::{
         caller::Caller,
         registry::testing::{TestRoot, block, parse_query, write_unnoticed},
+        root::queries::MAX_UNREAD,
+        utf8::AcceptedStrings,
     };
-    use std::fs;
+    use std::{fs, pin::pin, thread};
+    use tokio::select;
+    use tokio_util::sync::CancellationToken;
     use watchy::{Errno, ErrnoKind, LossReason, stats::SyncStats};
+    use watchy_types::units::ProcessId;
 
     fn field<'a>(value: &'a Value, path: &[&str]) -> &'a Value {
         path.iter().fold(value, |value, key| {
@@ -243,21 +252,39 @@ mod tests {
         assert_eq!(int(&before, &["watchy_view", "files"]), 2);
         assert_eq!(int(&before, &["watchy_view", "directories"]), 2);
         assert_eq!(int(&before, &["watchy_view", "deleted"]), 0);
+        assert_eq!(int(&before, &["watchy_queries", "count"]), 0);
         let rereads = &["watchy_syncs", "full_rereads"];
         let first = Value::object([("the first read of the tree", Value::Int(1))]);
         assert_eq!(field(&before, rereads), &first);
 
         fs::remove_file(root.path().join("dir/removed")).expect("file removed");
-        let output = block(root.query(&parse_query(&[]), &Caller::internal()));
+        let mut caller = Caller::internal();
+        caller.pid = Some(ProcessId(7));
+        let output = block(root.query(&parse_query(&[]), &caller));
         output.expect("the query is valid");
         block(root.recrawl()).expect("the root can be read");
         let after = block(root.status());
         assert_eq!(int(&after, &["watchy_view", "files"]), 1);
         assert_eq!(int(&after, &["watchy_view", "deleted"]), 1);
+        assert_eq!(int(&after, &["watchy_queries", "count"]), 1);
         let count = |status| int(status, &["watchy_syncs", "count"]);
         assert!(count(&after) >= count(&before) + 2);
         let requested = "a client or a setting asked for it";
         assert_eq!(int(&after, &["watchy_syncs", "full_rereads", requested]), 1);
+        assert_eq!(field(&after, &["queries"]), &Value::Array(Vec::new()));
+        let [recent] = field(&after, &["watchy_queries", "recent"])
+            .as_array()
+            .expect("it is a list")
+        else {
+            panic!("there was one query: {after:?}");
+        };
+        assert_eq!(int(recent, &["files"]), 2, "`dir` and `dir/kept`");
+        assert_eq!(int(recent, &["client-pid"]), 7);
+        for time in ["took_ms", "waited_for_sync_ms"] {
+            let Value::Real(_) = field(recent, &[time]) else {
+                panic!("{time} has a fraction: {recent:?}");
+            };
+        }
 
         let info = block(root.watcher_info());
         assert!(int(&info, &["watcher", "total_event_count"]) > 0);
@@ -324,10 +351,86 @@ mod tests {
             Ok(true)
         );
         let status = block(test.root.status());
-        for name in ["done_initial", "crawl-status", "watchy_syncs"] {
+        for name in ["done_initial", "crawl-status", "queries", "watchy_syncs"] {
             assert_eq!(field(&status, &[name]), &Value::Null, "{name}");
         }
         let info = block(test.root.watcher_info());
         assert_eq!(field(&info, &["watcher"]), &Value::Null);
+    }
+
+    #[test]
+    fn queries_that_nobody_asks_about_are_recorded_too() {
+        let test = TestRoot::new();
+        let query = parse_query(&[("sync_timeout", Value::Int(0))]);
+        let started = 2 * MAX_UNREAD + 10;
+        for _ in 0..started {
+            let output = block(test.root.query(&query, &Caller::internal()));
+            output.expect("the query is valid");
+        }
+        let status = block(test.root.status());
+        assert_eq!(field(&status, &["watchy_queries", "count"]), &count(started));
+        assert_eq!(int(&status, &["watchy_queries", "not_recorded"]), 0);
+    }
+
+    #[test]
+    fn a_query_shows_what_it_waits_for() {
+        let test = TestRoot::new();
+        let root = &test.root;
+        let held = root.hold_syncs();
+        fs::write(root.path().join("file"), "").expect("file written");
+        thread::scope(|scope| {
+            let waiting =
+                scope.spawn(|| block(root.query(&parse_query(&[]), &Caller::internal())));
+            held.wait_for_sync();
+            let running = loop {
+                let status = block(root.status());
+                match field(&status, &["queries"]).as_array() {
+                    Some([running]) => break running.clone(),
+                    Some(_) | None => thread::yield_now(),
+                }
+            };
+            let state = field(&running, &["state"]);
+            assert_eq!(state, &Value::text("WaitingForCookieSync"));
+            drop(held);
+            let output = waiting.join().expect("no panic");
+            output.expect("the query is valid");
+        });
+    }
+
+    #[test]
+    fn a_query_whose_client_leaves_has_ended() {
+        let test = TestRoot::new();
+        let root = &test.root;
+        let gone = CancellationToken::new();
+        let caller = Caller::client(gone.clone(), AcceptedStrings::Any);
+        let week = Value::Int(7 * 24 * 60 * 60 * 1000);
+        let settle = [("settle_period", week.clone()), ("settle_timeout", week)];
+        let query = parse_query(&settle);
+        block(async {
+            let mut waiting = pin!(root.query(&query, &caller));
+            let running = async {
+                loop {
+                    let status = root.status().await;
+                    if let Some([running]) = field(&status, &["queries"]).as_array() {
+                        break running.clone();
+                    }
+                }
+            };
+            let running = select! {
+                _ = &mut waiting => panic!("the query waits for a week"),
+                running = running => running,
+            };
+            assert_eq!(field(&running, &["state"]), &Value::text("WaitingForSettle"));
+            assert_eq!(int(&running, &["cookie-sync-duration-milliseconds"]), 0);
+            gone.cancel();
+            waiting.await.map(drop).expect_err("the client has left");
+        });
+        let status = block(root.status());
+        assert_eq!(field(&status, &["queries"]), &Value::Array(Vec::new()));
+        let recent = field(&status, &["watchy_queries", "recent"]).as_array();
+        let recent = recent.expect("it is a list");
+        assert_eq!(recent.len(), 1);
+        assert_eq!(field(&recent[0], &["files"]), &Value::Null);
+        assert_eq!(field(&recent[0], &["waited_for_sync_ms"]), &Value::Real(0.0));
     }
 }

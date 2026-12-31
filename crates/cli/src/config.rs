@@ -114,7 +114,9 @@ impl RootConfig {
     }
 }
 
-const KNOWN_SETTINGS: [&str; 9] = [
+const KNOWN_SETTINGS: [&str; 11] = [
+    "content_hash_max_items",
+    "content_hash_warming",
     "enforce_unique_subscription_names",
     "gc_age_seconds",
     "gc_interval_seconds",
@@ -135,6 +137,7 @@ fn cant_use(error: ProjectConfigError) -> WatchError {
 
 const DEFAULT_GC_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 const DEFAULT_GC_AGE: Duration = Duration::from_secs(12 * 60 * 60);
+const DEFAULT_MAX_HASHES: u64 = 128 * 1024;
 
 // <llm-prose>
 /// Config files can set `idle_reap_age`, `gc_interval`, or `gc_age` large enough to
@@ -146,6 +149,8 @@ pub struct Settings {
     pub idle_reap_age: Option<Duration>,
     pub gc_interval: Option<Duration>,
     pub gc_age: Duration,
+    pub max_hashes: usize,
+    pub warm_hashes: bool,
     pub suppress_recrawl_warnings: bool,
     pub always_crawl: bool,
 }
@@ -161,11 +166,15 @@ impl Settings {
         let unless_zero = |duration: Duration| (!duration.is_zero()).then_some(duration);
         let idle_reap_age = seconds("idle_reap_age_seconds")?;
         let gc_interval = seconds("gc_interval_seconds")?.unwrap_or(DEFAULT_GC_INTERVAL);
+        let max_hashes =
+            config.get("content_hash_max_items")?.unwrap_or(DEFAULT_MAX_HASHES);
         Ok(Self {
             settle: settle.unwrap_or(user.settle),
             idle_reap_age: idle_reap_age.map_or(user.idle_timeout, unless_zero),
             gc_interval: unless_zero(gc_interval),
             gc_age: seconds("gc_age_seconds")?.unwrap_or(DEFAULT_GC_AGE),
+            max_hashes: usize::try_from(max_hashes).unwrap_or(usize::MAX),
+            warm_hashes: config.get("content_hash_warming")?.unwrap_or(false),
             suppress_recrawl_warnings: config
                 .get("suppress_recrawl_warnings")?
                 .unwrap_or(false),

@@ -279,6 +279,33 @@ fn a_name_that_isnt_unicode_only_reaches_clients_with_bser() {
     assert_eq!(files, [b"plain".to_vec(), b"x\xED\xA0\x80".to_vec()]);
 }
 
+// <llm-prose>
+// Without `\\?\`, Windows opens `notes` for `notes.`, and a device for `nul`.
+// </llm-prose>
+#[test]
+fn files_with_odd_names_can_be_read() {
+    let daemon = Daemon::start();
+    let mut client = daemon.connect();
+    let root = temp_root();
+    let odd = ["notes.", "name ", "nul"];
+    let on_disk = |name: &str| format!(r"\\?\{}\{name}", native(&root).display());
+    for name in odd {
+        fs::write(on_disk(name), name).expect("file written");
+    }
+    fs::write(root.join("notes"), "another file").expect("file written");
+    watch(&mut client, &root);
+    let fields = ["name", "content.sha1hex", "atime"];
+    let answer = client.query(&root, &json!({"fields": fields}));
+    let files = answer["files"].as_array().expect("it is a list");
+    for name in odd {
+        let file = files.iter().find(|file| file["name"] == json!(name));
+        let file = file.expect("the file is listed");
+        assert_eq!(file["content.sha1hex"], json!(sha1_of(name.as_bytes())), "{file}");
+        assert!(file["atime"].is_number(), "{file}");
+        fs::remove_file(on_disk(name)).expect("file deleted");
+    }
+}
+
 #[test]
 fn a_root_can_be_a_whole_name_that_needs_a_prefix() {
     let (_daemon, mut client, _root) = start_watching();

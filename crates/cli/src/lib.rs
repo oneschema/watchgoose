@@ -21,6 +21,7 @@ mod codec;
 mod commands;
 mod config;
 mod connection;
+mod content;
 mod conversation;
 mod conversions;
 mod display;

@@ -183,6 +183,20 @@ fn a_project_can_turn_off_the_warning_about_recrawls() {
 }
 
 #[test]
+fn a_project_can_limit_the_hashes_that_are_kept() {
+    let daemon = Daemon::start();
+    let mut client = daemon.connect();
+    let root = configured_root(&mut client, &json!({"content_hash_max_items": 2}));
+    for name in ["a", "b", "c"] {
+        fs::write(root.join(name), name).expect("file written");
+    }
+    client.query(&root, &json!({"fields": ["name", "content.sha1hex"]}));
+    let stats = client.send(&json!(["debug-contenthash", root]));
+    assert_eq!(stats["cacheStore"], json!(4), "{stats}");
+    assert_eq!(stats["size"], json!(2), "{stats}");
+}
+
+#[test]
 fn only_bser_clients_get_names_that_arent_utf8() {
     let (daemon, mut client, root) = start_watching();
     // <llm-prose>

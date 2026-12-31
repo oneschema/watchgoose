@@ -11,6 +11,7 @@ use rustix::{
 use serde::{Deserialize, Serialize, Serializer, de::DeserializeOwned};
 use serde_bser::bytestring::ByteString;
 use serde_json::{Value, json};
+use sha1::{Digest, Sha1};
 #[cfg(unix)]
 use std::os::unix::{fs::PermissionsExt, net::UnixStream};
 use std::{
@@ -593,6 +594,10 @@ pub fn reported_existence(answer: &Value) -> BTreeMap<FileName, bool> {
         (FileName::from(name), exists)
     });
     existence.collect()
+}
+
+pub fn sha1_of(contents: &[u8]) -> String {
+    Sha1::digest(contents).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 // <llm-prose>

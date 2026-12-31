@@ -36,7 +36,7 @@ pub struct Search<'a> {
     // </llm-prose>
     listed: Option<HashSet<RelPath>>,
     rows: Rows<'a>,
-    context: &'a RenderContext,
+    context: &'a RenderContext<'a>,
     caller: &'a Caller,
     automata: Automata<'a>,
     pub(crate) checks: usize,
@@ -52,7 +52,7 @@ impl<'a> Search<'a> {
         view: Arc<View>,
         baseline: Baseline,
         horizon: Horizon,
-        context: &'a RenderContext,
+        context: &'a RenderContext<'a>,
         caller: &'a Caller,
     ) -> Result<Self, CommandError> {
         let known_through = match baseline {
@@ -89,8 +89,8 @@ impl<'a> Search<'a> {
         Ok(search)
     }
 
-    pub fn finish(self) -> Matches {
-        let Self { query, known_through, mut rows, .. } = self;
+    pub fn finish(self) -> Result<Matches, CommandError> {
+        let Self { query, known_through, mut rows, context, caller, .. } = self;
         // <llm-prose>
         // Watchman puts the latest changes first for `Since` and fresh answers without
         // generators. `Since` searches already visit files in that order.
@@ -98,7 +98,8 @@ impl<'a> Search<'a> {
         if known_through.is_none() && !query.has_generator() {
             rows.sort_by_change();
         }
-        rows.into_matches()
+        let changed_files = rows.read_contents(context, caller)?;
+        Ok(rows.into_matches(changed_files))
     }
 
     fn look(&mut self, view: &View, baseline: Baseline) -> Result<(), CommandError> {
@@ -227,7 +228,7 @@ impl<'a> Search<'a> {
         {
             return;
         }
-        self.rows.push(name, file, is_new, self.context);
+        self.rows.push(path, name, file, is_new, self.context);
     }
 }
 
