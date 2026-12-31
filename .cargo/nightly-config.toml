@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MPL-2.0
+
+# <llm-prose>
+# Turns on a lint that names each known variant that a `match` on a `#[non_exhaustive]` enum doesn't
+# list. The lint is unstable (https://github.com/rust-lang/rust/issues/89554), so `RUSTC_BOOTSTRAP=1`
+# has to be set. AGENTS.md has the command.
+#
+# If a match only wants some of the variants, put
+# `#[cfg_attr(watchy_nightly, expect(non_exhaustive_omitted_patterns))]` on it.
+#
+# `RUSTFLAGS` in the environment replaces all of these flags, so don't set it.
+# </llm-prose>
+[build]
+rustflags = [
+    "-D",
+    "warnings",
+    "--warn",
+    "non_exhaustive_omitted_patterns",
+    "-Zcrate-attr=feature(non_exhaustive_omitted_patterns_lint)",
+    "--cfg",
+    "watchy_nightly",
+]

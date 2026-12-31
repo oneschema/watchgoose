@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MPL-2.0
+
+# <llm-prose>
+# If a receiver of these channels is dropped, a message that is being sent at that moment can stay
+# in the channel, and whoever waits for its reply then waits forever.
+# </llm-prose>
+[[disallowed-methods]]
+path = "tokio::sync::mpsc::channel"
+reason = "use `watchy::mailbox`, unless nobody waits for a message"
+
+[[disallowed-methods]]
+path = "tokio::sync::mpsc::unbounded_channel"
+reason = "use `watchy::mailbox`, unless nobody waits for a message"
+
+[[disallowed-methods]]
+path = "std::path::absolute"
+reason = "use `watchy_sys::absolute`, which keeps the meaning of a `/.` at the end"
