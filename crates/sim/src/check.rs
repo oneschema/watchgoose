@@ -36,7 +36,7 @@ use crate::{
     owed::{Owed, Report},
     path::SimPath,
     platform::SimPlatform,
-    world::{OpenedFile, Scheduled, SharedWorld, System, Touched},
+    world::{OpenedFile, Scheduled, SharedWorld, System, Touched, World},
 };
 use std::{
     cell::Cell,
@@ -60,6 +60,7 @@ pub struct Checker<P> {
     limits: Limits,
     pub store: Store,
     pub changes_left_after_sync: usize,
+    pub changes_left_after_looks: usize,
     pub outdated_syncs: usize,
     // <llm-prose>
     /// Counts paths that didn't change during a sync but were wrong afterward and
@@ -118,6 +119,7 @@ impl<P: SimPlatform> Checker<P> {
             case: String::new(),
             store: Store::new(),
             changes_left_after_sync: 0,
+            changes_left_after_looks: 0,
             outdated_syncs: 0,
             excused_paths: Cell::new(0),
             hidden_links: BTreeSet::new(),
@@ -329,6 +331,7 @@ impl<P: SimPlatform> Checker<P> {
             }
         }
         world.run_clients();
+        self.changes_left_after_looks = world.pending_changes();
         world.run_scheduled();
     }
 
@@ -1106,6 +1109,31 @@ impl<P: SimPlatform> Checker<P> {
         drop(world);
         self.cached.extend(cacheable);
         Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub struct SavedRun<P> {
+    world: World,
+    checker: Checker<P>,
+}
+
+impl<P: Clone> SavedRun<P> {
+    pub fn new(checker: Checker<P>) -> Self {
+        let world = checker.world.borrow().clone();
+        Self { world, checker }
+    }
+
+    pub fn resume<F, R>(&mut self, run: F) -> R
+    where
+        F: FnOnce(&mut Checker<P>) -> R,
+    {
+        // <llm-prose>
+        // The checker's cloned handles and wakers go to the current world, so we restore
+        // the world before cloning.
+        // </llm-prose>
+        self.checker.world.borrow_mut().restore(&self.world);
+        run(&mut self.checker.clone())
     }
 }
 

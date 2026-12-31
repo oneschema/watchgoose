@@ -172,6 +172,14 @@ impl WindowsKernel {
             + self.journal.as_ref().map_or(0, |journal| journal.losses)
     }
 
+    // <llm-prose>
+    /// Without this, dropping the old world in `World::restore` would lower the new
+    /// world's file descriptor counts.
+    // </llm-prose>
+    pub(crate) fn close_handle(&mut self) {
+        self.held = None;
+    }
+
     pub(crate) fn hears(&self, fs: &SimFs, root: Option<Ino>) -> bool {
         let watched = self.watched(fs);
         watched.is_some() && watched == root

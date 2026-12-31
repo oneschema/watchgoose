@@ -161,6 +161,36 @@ impl DirectoryFds {
         }
     }
 
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn separate_copy(
+        &self,
+        owner: Option<(OwnerId, Waker)>,
+        used: usize,
+    ) -> (Self, Vec<DirectoryFd>) {
+        let copy = {
+            let count = self.count();
+            let owners = owner.iter().map(|(id, _)| id);
+            let is_alone = count.owners.keys().eq(owners) && count.used == used;
+            is_alone.then(|| Count {
+                policy: count.policy,
+                configured: count.configured,
+                learned: count.learned,
+                used,
+                owners: owner.into_iter().collect(),
+                next_owner: count.next_owner,
+            })
+        };
+        let copy = copy.expect("no other root shares the limit");
+        let fds = Self(Arc::new(Mutex::new(copy)));
+        let taken = (0..used).map(|_| DirectoryFd(fds.clone())).collect();
+        (fds, taken)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn owners(&self) -> Vec<OwnerId> {
+        self.count().owners.keys().copied().collect()
+    }
+
     fn count(&self) -> MutexGuard<'_, Count> {
         self.0.lock().expect("no thread panicked with this lock")
     }

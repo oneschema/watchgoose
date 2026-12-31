@@ -102,6 +102,10 @@ impl PortKernel {
         self.failing_comparisons = 0;
     }
 
+    pub fn take_events(&mut self) -> Vec<PortEvent> {
+        self.queue.drain(..).map(|queued| queued.event).collect()
+    }
+
     // <llm-prose>
     /// Models `port_dissociate`, returning `true` if the kernel still had the
     /// association.

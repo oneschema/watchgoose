@@ -106,6 +106,23 @@ pub struct Fsevents<D: DirSys, S, K> {
     events: u64,
 }
 
+#[cfg(any(test, feature = "testing"))]
+impl<D, S, K> Clone for Fsevents<D, S, K>
+where
+    D: DirSys<Dir: Clone> + Clone,
+    S: Clone,
+    K: KqueueSys<D::Dir> + Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            dirs: self.dirs.clone(),
+            sys: self.sys.clone(),
+            registrations: self.registrations.clone(),
+            events: self.events,
+        }
+    }
+}
+
 impl<D, S, K> Fsevents<D, S, K>
 where
     D: DirSys<Dir: Clone>,

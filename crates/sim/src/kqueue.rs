@@ -63,6 +63,10 @@ impl KqueueKernel {
         self.queue.iter().any(|(source, _)| *source == Source::Mounts)
     }
 
+    pub fn take_notes(&mut self) -> Vec<Note> {
+        self.take(usize::MAX)
+    }
+
     pub fn register(&mut self, id: RegistrationId, ino: Ino) {
         self.registrations.insert(id, Registered { ino, exists: true });
     }

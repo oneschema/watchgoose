@@ -22,6 +22,11 @@ hegeltest.workspace = true
 # </llm-prose>
 [features]
 mistakes = []
+# <llm-prose>
+# Lets the simulator's tests copy the macOS platform, and makes `RelPath::root` allocate so
+# that their threads don't contend for a shared reference count.
+# </llm-prose>
+testing = []
 
 [lints]
 workspace = true

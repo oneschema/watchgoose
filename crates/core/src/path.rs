@@ -164,7 +164,15 @@ pub struct RelPath(Arc<[u8]>);
 
 impl RelPath {
     pub fn root() -> Self {
-        Self(Arc::default())
+        // <llm-prose>
+        // Exhaustive test threads contend on the single reference count shared by
+        // `Arc::default()`, so `testing` builds give each root its own allocation.
+        // </llm-prose>
+        if cfg!(feature = "testing") {
+            Self(Arc::from(&[][..]))
+        } else {
+            Self(Arc::default())
+        }
     }
 
     pub fn new(bytes: &[u8]) -> Result<Self, InvalidPath> {

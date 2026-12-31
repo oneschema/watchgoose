@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 mod clients;
+mod exhaustive;
 mod helpers;
 mod inotify;
 mod macos;

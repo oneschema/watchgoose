@@ -15,7 +15,7 @@ watchy-core.workspace = true
 
 [dev-dependencies]
 hegeltest.workspace = true
-watchy-core = { workspace = true, features = ["mistakes"] }
+watchy-core = { workspace = true, features = ["mistakes", "testing"] }
 
 [lints]
 workspace = true

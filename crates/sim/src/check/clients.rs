@@ -30,6 +30,10 @@ pub struct Clients {
 }
 
 impl<P: SimPlatform> Checker<P> {
+    pub fn remove_clients(&mut self) {
+        self.world.borrow_mut().clients.clear();
+    }
+
     // <llm-prose>
     /// Switches clients to `Plan::Finish` and resumes them. Call this before the last
     /// round of a run.

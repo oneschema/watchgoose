@@ -304,6 +304,30 @@ impl<K: KqueueSys<D>, D> Registrations<K, D> {
     }
 }
 
+#[cfg(any(test, feature = "testing"))]
+impl<K: KqueueSys<D> + Clone, D: Clone> Clone for Registrations<K, D> {
+    fn clone(&self) -> Self {
+        let kqueue = self.kqueue.clone();
+        let owner =
+            kqueue.as_ref().map(|OwnedKqueue { sys, owner }| (*owner, sys.waker()));
+        let (fds, taken) = self.fds.separate_copy(owner, self.len());
+        let by_path = self.by_path.iter().zip(taken).map(
+            |((path, Registered { id, dir, .. }), fd)| {
+                (path.clone(), Registered { id: *id, dir: dir.clone(), _fd: fd })
+            },
+        );
+        Self {
+            kqueue,
+            by_path: by_path.collect(),
+            paths: self.paths.clone(),
+            next_id: self.next_id,
+            fds,
+            given_up: self.given_up.clone(),
+            notes: self.notes,
+        }
+    }
+}
+
 impl<K, D> Drop for Registrations<K, D> {
     fn drop(&mut self) {
         if let Some(OwnedKqueue { owner, .. }) = &self.kqueue {
@@ -459,6 +483,62 @@ mod tests {
         assert!(!registrations.contains(&root));
         let mut hints = Vec::new();
         assert_eq!((registrations.drain(at(0), &mut hints), hints), (Ok(()), Vec::new()));
+    }
+
+    #[test]
+    fn a_copy_of_the_registrations_has_its_own_limit() {
+        let all = ["", "a", "b"].map(path);
+        let original = || {
+            let fds = DirectoryFds::at_most(4);
+            let mut original = Registrations::new(Some(FailsLater::default()), fds);
+            for path in &all {
+                original.add(path, ());
+            }
+            original.give_up(&all[2]);
+            original.add(&all[2], ());
+            original
+        };
+        let count = |registrations: &Registrations<FailsLater, ()>| {
+            let fds = &registrations.fds;
+            (registrations.len(), fds.used(), fds.limit(), fds.owners())
+        };
+        let whole = (3, 3, 4, vec![OwnerId(0)]);
+
+        let mut first = original();
+        let mut copy = first.clone();
+        assert_eq!((count(&first), count(&copy)), (whole.clone(), whole.clone()));
+        let mut hints = Vec::new();
+        copy.take_own_hints(&mut hints);
+        assert_eq!(hints, [shallow(&all[2])]);
+        drop(copy);
+        assert_eq!(count(&first), whole);
+        let copy = first.clone();
+        first.forget(&all[1]);
+        first.fds.run_out(at(0));
+        assert_eq!(count(&first), (2, 2, 1, vec![OwnerId(0)]));
+        assert_eq!(count(&copy), whole);
+
+        let first = original();
+        let mut copy = first.clone();
+        copy.add(&path("c"), ());
+        copy.forget(&all[1]);
+        copy.forget(&all[2]);
+        assert_eq!(count(&copy), (2, 2, 4, vec![OwnerId(0)]));
+        assert_eq!(count(&first), whole);
+        let fds = first.fds.clone();
+        drop(first);
+        assert_eq!((fds.used(), fds.owners()), (0, Vec::new()));
+        assert_eq!(count(&copy), (2, 2, 4, vec![OwnerId(0)]));
+    }
+
+    #[test]
+    #[should_panic(expected = "no other root shares the limit")]
+    fn registrations_with_a_shared_limit_arent_copied() {
+        let fds = DirectoryFds::at_most(4);
+        let [one, _two] = [(); 2].map(|()| {
+            Registrations::<_, ()>::new(Some(FailsLater::default()), fds.clone())
+        });
+        let _ = one.clone();
     }
 
     #[derive(Debug, Default)]

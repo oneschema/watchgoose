@@ -219,11 +219,22 @@ pub struct World {
     pub(crate) unheard: Vec<Unheard>,
     // <llm-prose>
     /// Counts changes that failed or had no effect.
+    ///
+    /// Exhaustive tests treat a run as redundant only if
+    /// `failed_changes > refused_changes`, because they already test the same run without
+    /// that change. If all failures are refusals (`refused_changes`, a subset of this
+    /// count), they still try other timings, because the change can succeed then.
     // </llm-prose>
     pub failed_changes: usize,
+    // <llm-prose>
+    /// Subset of `failed_changes` that failed only because watchy still held a file
+    /// handle on the deleted root. They can succeed at another time.
+    // </llm-prose>
+    pub refused_changes: usize,
     log: Vec<String>,
     // <llm-prose>
-    /// Enables recording the run log.
+    /// Enables recording the run log. Exhaustive tests disable this because formatting
+    /// log lines dominates runtime, then turn it back on to rerun failures.
     // </llm-prose>
     pub logging: bool,
 }
@@ -284,9 +295,22 @@ impl World {
             reports: Vec::new(),
             unheard: Vec::new(),
             failed_changes: 0,
+            refused_changes: 0,
             log: Vec::new(),
             logging: true,
         }))
+    }
+
+    // <llm-prose>
+    /// Replaces the whole world with `saved`, an earlier clone.
+    ///
+    /// This clears the open descriptors first because cloning watchy's side of the saved
+    /// run reopens each handle's descriptor, and the saved originals must not count.
+    // </llm-prose>
+    pub(crate) fn restore(&mut self, saved: &Self) {
+        self.windows.close_handle();
+        self.open_descriptors.0.borrow_mut().clear();
+        *self = saved.clone();
     }
 
     pub fn note<F: FnOnce() -> String>(&mut self, line: F) {
@@ -567,6 +591,7 @@ impl World {
         let root_before = root(&self.fs);
         let is_refused = self.windows.has_pending_delete(&self.fs) && puts_at_root(op);
         let effects = if is_refused { Err(EBUSY) } else { self.fs.apply(op) };
+        self.refused_changes += usize::from(is_refused);
         self.root_changes += usize::from(root(&self.fs) != root_before);
         if let Some(before) = before_rollback {
             self.note_rollback(&before);
@@ -949,6 +974,10 @@ impl Clone for OpenDescriptor {
 impl Drop for OpenDescriptor {
     fn drop(&mut self) {
         let mut clones = self.all.0.borrow_mut();
+        // <llm-prose>
+        // Descriptors from a saved run can already be gone, because `World::restore`
+        // clears the map.
+        // </llm-prose>
         if let Some(count) = clones.get_mut(&self.number) {
             *count -= 1;
             if *count == 0 {
