@@ -347,6 +347,7 @@ fn a_comparison_that_takes_too_long_says_what_the_cause_can_be() {
     let evaluation = Evaluation {
         root: test.root.clone(),
         query: files_since(since_main(), "name"),
+        audience: Audience::Client,
         scope: Scope::Requested { cursor: None },
         caller: Caller::internal(),
     };

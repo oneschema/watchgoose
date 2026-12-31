@@ -16,6 +16,8 @@ mod events;
 mod harness;
 #[cfg(unix)]
 mod lifecycle;
+#[cfg(unix)]
+mod processes;
 #[cfg(target_os = "linux")]
 mod promises;
 #[cfg(target_os = "linux")]
@@ -31,6 +33,10 @@ mod subscriptions;
 #[cfg(target_os = "linux")]
 mod threads;
 #[cfg(target_os = "linux")]
+mod triggers;
+#[cfg(target_os = "linux")]
 mod watchy;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+mod windows_triggers;

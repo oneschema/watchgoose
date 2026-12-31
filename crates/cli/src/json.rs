@@ -121,7 +121,8 @@ mod tests {
     #[test]
     fn nesting_and_the_number_of_values_have_limits() {
         let nested = |depth: usize| "[".repeat(depth) + &"]".repeat(depth);
-        parse(nested(127).as_bytes(), 127).expect("this is allowed");
+        let parsed = parse(nested(127).as_bytes(), 127).expect("this is allowed");
+        assert_eq!(parsed.depth(), 127);
         for (text, max_values, expected) in [
             (nested(127), 126, "the message has too many values at line 1 column 126"),
             (nested(128), usize::MAX, "recursion limit exceeded at line 1 column 128"),

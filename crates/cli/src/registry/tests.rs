@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+mod triggers;
+
 use super::{
     testing::{
         TestRoot, block, registry_with_config, runtime, start_registry, wait_until,
@@ -393,6 +395,7 @@ fn lookups_that_hang_leave_threads_for_roots() {
     let path = dir.path().canonicalize().expect("directory exists");
     let root = runtime.block_on(registry.resolve(&path, IfNotWatched::Watch));
     let root = root.expect("the root can be watched");
+    let mut settled = root.settles();
 
     let mut releases = Vec::new();
     runtime.block_on(async {
@@ -412,6 +415,8 @@ fn lookups_that_hang_leave_threads_for_roots() {
     runtime.block_on(async {
         let limit = Some(TimeLimit::since(Instant::now(), Duration::from_secs(30)));
         root.sync_fully(limit).await.expect("the root can be read");
+        let announced = timeout(Duration::from_secs(30), settled.changed()).await;
+        announced.expect("listeners hear of it").expect("the root goes on");
         // <llm-prose>
         // `is_known_to_be_canonical` can return `false` while any process mounts or
         // unmounts something, making `resolve` wait for a lookup permit that the blocked

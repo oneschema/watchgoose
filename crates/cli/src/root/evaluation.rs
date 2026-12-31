@@ -9,7 +9,7 @@ use crate::{
     error::CommandError,
     expr::Horizon,
     held::HeldChanges,
-    query::{Baseline, Freshness, Query},
+    query::{Audience, Baseline, Freshness, Position, Query},
     rows::{Matches, RenderContext},
     runtime::{blocking, blocking_in_time},
     search::Search,
@@ -34,6 +34,7 @@ const THREAD_TIMEOUT: Duration = Duration::from_secs(10);
 pub(super) struct Evaluation {
     pub(super) root: Arc<Root>,
     pub(super) query: Arc<Query>,
+    pub(super) audience: Audience,
     pub(super) scope: Scope,
     pub(super) caller: Caller,
 }
@@ -72,9 +73,8 @@ impl Evaluation {
         })?;
         let can_wait = match (&this.scope, this.query.freshness) {
             (Scope::Requested { .. }, Freshness::AllowStale) => false,
-            (Scope::Requested { .. }, Freshness::Within(_)) | (Scope::Unsent(_), _) => {
-                true
-            }
+            (Scope::Requested { .. }, Freshness::Within(_))
+            | (Scope::ChangesSince(_) | Scope::Unsent(_), _) => true,
         };
         if !can_wait {
             return Ok(evaluated.output);
@@ -148,8 +148,8 @@ impl Evaluation {
             match &self.scope {
                 // <llm-prose>
                 // If every thread in the blocking pool is stuck, a client gets an error
-                // instead of waiting forever. Subscriptions keep waiting because giving up
-                // would lose changes.
+                // instead of waiting forever. Subscriptions and triggers keep waiting
+                // because giving up would lose changes.
                 // </llm-prose>
                 Scope::Requested { .. } => {
                     blocking_in_time(THREAD_TIMEOUT, evaluate).await.ok_or_else(|| {
@@ -160,7 +160,7 @@ impl Evaluation {
                         ))
                     })?
                 }
-                 Scope::Unsent(_) => blocking(evaluate).await,
+                Scope::ChangesSince(_) | Scope::Unsent(_) => blocking(evaluate).await,
             }
         };
         let evaluated = self.caller.unless_gone(evaluated).await??;
@@ -206,32 +206,36 @@ impl Evaluation {
         is_fresh_instance: bool,
         mut warnings: Vec<String>,
     ) -> Result<Evaluated, CommandError> {
-        let Self { root, query, scope: _, caller } = self;
+        let Self { root, query, audience, scope: _, caller } = self;
         let view = snapshot.into_view();
         let context =
             RenderContext { root: root.on_disk(), hashes: &root.hashes, era: root.era };
         let unreadable = view.unreadable();
         let has_lost_events = view.events_lost_since().is_some();
         let is_failing = view.failing().is_some();
+        let readiness = root.readiness(&view);
         warnings.extend(root.warning(&view, &unreadable));
-        let doubts = baseline.doubts();
+        let doubts = baseline.doubts(*audience);
         let has_directory_changed = baseline.oldest().is_some_and(|since| {
             has_directory_changed(&view, query.relative_root(), since, doubts)
         });
-        let search = Search::run(query, view, baseline, horizon, &context, caller)?;
+        let search =
+            Search::run(query, view, baseline, horizon, *audience, &context, caller)?;
         #[cfg(test)]
         root.run_hook(|hooks| &mut hooks.after_search);
-        let Matches { files, left_out, changed_files } = search.finish()?;
+        let Matches { files, names, left_out, changed_files } = search.finish()?;
         warnings.extend(left_out.warning());
         let output = QueryOutput {
             clock: Clock { era: root.era, tick: horizon.now },
             merge_base: None,
             is_fresh_instance,
             files,
+            names,
             forgotten: horizon.forgotten.through.tick,
             left_out,
             has_lost_events,
             is_failing,
+            readiness,
             has_directory_changed,
             unreadable,
             warning: join_warnings(&warnings),
@@ -284,6 +288,7 @@ struct Evaluated {
 #[derive(Debug)]
 pub(super) enum Scope {
     Requested { cursor: Option<Tick> },
+    ChangesSince(Option<Position>),
     Unsent(Arc<Unsent>),
 }
 
@@ -323,6 +328,11 @@ impl Scope {
                     .is_some_and(|since| query.has_lost_a_clock_since(since, horizon));
                 Ok(if has_lost_a_clock { Baseline::Fresh } else { baseline })
             }
+            Self::ChangesSince(position) => Ok(position
+                .filter(|Position { since, forgotten }| {
+                    !query.needs_complete_list(Some(*since), *forgotten, horizon)
+                })
+                .map_or(Baseline::Fresh, |position| Baseline::Since(position.since))),
             Self::Unsent(unsent) => {
                 let Unsent { held, since, doubts, forgotten } = &**unsent;
                 let unsent = Baseline::Unsent { held, since: *since, doubts: *doubts };

@@ -14,16 +14,18 @@ use super::{
 };
 use crate::{
     expr::Horizon,
+    names::TriggerName,
     query::Baseline,
     registry::{
         IdleAnswer, IfNotWatched,
         testing::{
             TestRoot, block, block_pool, parse_query, rename_during_failing_sync,
-            small_runtime, wait_until, watched_paths,
+            small_runtime, trigger_spec, wait_until, watched_paths,
         },
     },
     rows::RenderContext,
     search::Search,
+    trigger::{TriggerDefinition, TriggerSpec},
     utf8::AcceptedStrings,
 };
 use rustix::io::Errno as RawErrno;
@@ -32,6 +34,7 @@ use std::{
     future::ready,
     io::Write,
     mem,
+    os::unix::fs::PermissionsExt,
     path::PathBuf,
     pin::pin,
     sync::mpsc,
@@ -69,6 +72,11 @@ fn an_answer_never_has_a_newer_clock_than_its_files() {
 const FAILED_SYNC: SyncError = SyncError::TimedOut(Duration::from_secs(1));
 const HASH_OF_AND_AFTER: &str = "be941a2bcd3813cb1ff8cb40c6e3a6163da05b89";
 
+fn add_trigger(test: &TestRoot) -> Result<(), CommandError> {
+    let spec = trigger_spec(&test.root, "t", "true");
+    block(test.registry.set_trigger(&test.root, spec)).map(drop)
+}
+
 // <llm-prose>
 /// The sync with the returned mode may still be running when this returns.
 // </llm-prose>
@@ -87,6 +95,46 @@ fn wait_for_mode(root: &Root) -> SyncMode {
 
 fn has_error(field: &Value) -> bool {
     field.as_object().is_some_and(|field| field.contains_key("error"))
+}
+
+#[test]
+fn a_client_that_gave_a_time_hears_that_a_newer_file_is_gone() {
+    let test = TestRoot::new();
+    let root = &test.root;
+    let file = root.path().join("file");
+    let Clock { tick: since, .. } = root.latest_clock();
+    let forgotten = root.view_for_test().forgotten().through.tick;
+    let sync = || block(root.sync_fully(None)).expect("the root can be read");
+    fs::write(&file, "a large file").expect("file written");
+    sync();
+    let large = ["size", "gt"].map(Value::text).into_iter().chain([Value::Int(10)]);
+    let gone = Value::Array(vec![Value::Bytes(b"file".to_vec()), Value::Bool(false)]);
+    let caller = Caller::internal();
+    let assert_lost = || {
+        for (client_since, lost) in [
+            (Value::Int(0), vec![gone.clone()]),
+            (Value::text(root.latest_clock().to_string()), Vec::new()),
+        ] {
+            let query = parse_query(&[
+                ("since", client_since),
+                ("expression", Value::Array(large.clone().collect())),
+                ("fields", Value::Array(["name", "exists"].map(Value::text).into())),
+            ]);
+            let position = Some(Position { since, forgotten });
+            let changes = root.changes_since(&query, position, Audience::Client, &caller);
+            let files = Value::from(block(changes).expect("the query is valid").files);
+            let files = files.as_table().expect("there are two fields");
+            let files: Vec<Value> =
+                files.rows().map(|row| Value::Array(row.to_vec())).collect();
+            assert_eq!(files, lost);
+        }
+    };
+    fs::write(&file, "small").expect("file written");
+    sync();
+    assert_lost();
+    fs::remove_file(&file).expect("file removed");
+    sync();
+    assert_lost();
 }
 
 // <llm-prose>
@@ -178,6 +226,7 @@ fn an_answer_with_only_doubts_needs_a_job() {
         Evaluation {
             root: Arc::clone(&test.root),
             query: files_since(Value::text(clock.to_string()), "name"),
+            audience: Audience::Client,
             scope: Scope::Requested { cursor: None },
             caller: Caller::internal(),
         }
@@ -265,6 +314,26 @@ fn a_query_ends_when_its_client_leaves() {
         gone.cancel();
         assert_eq!(waiting.join().expect("the query doesn't panic"), left);
     });
+
+    fs::write(root.path().join("file"), "").expect("file written");
+    block(root.sync_fully(None)).expect("the root can be read");
+    let gone_caller = Caller::client(gone, AcceptedStrings::Any);
+    let no_files = ("expression", Value::text("false"));
+    for spec in [
+        vec![],
+        vec![no_files.clone()],
+        vec![no_files.clone(), ("glob", Value::Array(vec![Value::text("other")]))],
+        vec![no_files, ("glob", Value::Array(vec![Value::text("no directory/?")]))],
+        vec![("suffix", Value::text("other"))],
+    ] {
+        let changes = block(root.changes_since(
+            &parse_query(&spec),
+            None,
+            Audience::Client,
+            &gone_caller,
+        ));
+        assert_eq!(changes.map(drop), left);
+    }
 }
 
 // <llm-prose>
@@ -337,7 +406,9 @@ fn a_search_checks_for_its_client_with_files_that_it_doesnt_want() {
         RenderContext { root: root.on_disk(), hashes: &root.hashes, era: root.era };
     let caller = Caller::internal();
     let baseline = Baseline::Fresh;
-    let search = Search::run(&query, view, baseline, horizon, &context, &caller);
+    let audience = Audience::Client;
+    let search =
+        Search::run(&query, view, baseline, horizon, audience, &context, &caller);
     let checks = search.expect("the query works").checks;
     assert!(checks >= FILES, "{checks} checks");
 }
@@ -372,6 +443,31 @@ fn an_access_time_is_the_current_one() {
 }
 
 #[test]
+fn a_change_during_a_query_is_in_the_next_answer() {
+    let test = TestRoot::new();
+    let root = &test.root;
+    let changed = root.clone();
+    root.hooks().after_search = Some(Box::new(move || {
+        fs::write(changed.path().join("late"), "").expect("file written");
+        block(changed.sync_fully(None)).expect("the root can be read");
+    }));
+    let run = |position: Option<Position>| {
+        let output = block(root.changes_since(
+            &parse_query(&[]),
+            position,
+            Audience::Trigger,
+            &Caller::internal(),
+        ));
+        output.expect("the query is valid")
+    };
+    let first = run(None);
+    assert_eq!(first.names, []);
+    let second = run(Some(first.position()));
+    let names: Vec<_> = second.names.iter().map(RowName::as_bytes).collect();
+    assert_eq!(names, [b"late"]);
+}
+
+#[test]
 fn a_slow_query_doesnt_hold_up_syncs() {
     let test = TestRoot::new();
     let root = &test.root;
@@ -395,7 +491,7 @@ fn a_slow_query_doesnt_hold_up_syncs() {
 }
 
 #[test]
-fn subscriptions_keep_a_root() {
+fn subscriptions_and_triggers_keep_a_root() {
     let test = TestRoot::new();
     let root = &test.root;
     let much_later = || {
@@ -416,7 +512,40 @@ fn subscriptions_keep_a_root() {
     };
     assert!(idle_at >= before + age, "the idle time has just begun");
 
+    add_trigger(&test).expect("the root is watched");
+    assert!(is_kept(test.end_if_idle(much_later())));
+    let name = TriggerName::new("t").expect("the name is short");
+    assert_eq!(block(test.registry.remove_trigger(root, &name)), Ok(true));
     assert_eq!(test.end_if_idle(much_later()), IdleAnswer::Ended);
+}
+
+// <llm-prose>
+// After the first sync fails, the root hasn't settled yet during the second sync, so the
+// trigger has to notice on its own once the root settles.
+// </llm-prose>
+#[test]
+fn a_trigger_first_runs_after_a_sync_that_works() {
+    let test = TestRoot::with_config(r#"{"settle": 2000}"#);
+    let root = &test.root;
+    fs::write(root.path().join("file"), "").expect("file written");
+    block(root.sync_fully(None)).expect("the root can be read");
+    let outside = tempfile::tempdir().expect("directory created");
+    let output = outside.path().join("output");
+    let command = [Value::text("touch"), Value::path(&output)];
+    let definition = Value::object([
+        ("name", Value::text("t")),
+        ("command", Value::Array(command.to_vec())),
+    ]);
+    let spec = TriggerSpec::parse(TriggerDefinition::new(definition), root);
+    root.hooks().requested_modes.clear();
+    root.hooks().next_failure = Some(FAILED_SYNC);
+    let spec = spec.expect("the trigger is valid");
+    block(test.registry.set_trigger(root, spec)).expect("the root is watched");
+    wait_until("the command runs", || output.exists());
+    let modes = mem::take(&mut root.hooks().requested_modes);
+    assert_eq!(modes, [SyncMode::Normal, SyncMode::Normal]);
+    block(test.registry.end_watch(root, "the test ends it"))
+        .expect("the registry is running");
 }
 
 #[test]
@@ -437,6 +566,7 @@ fn nothing_can_be_added_once_the_watch_has_ended() {
         let name = SubscriptionName::new("sub");
         let error = block(test.root.subscribe(name, Value::Null, events));
         error.expect_err("the watch has ended");
+        add_trigger(&test).expect_err("the watch has ended");
     }
 }
 
@@ -470,6 +600,8 @@ fn a_setting_makes_every_query_crawl() {
         block(root.wait_until_settled(settle)).expect("nothing changes");
         assert_eq!(take_modes(), [chosen]);
 
+        add_trigger(&test).expect("the root is watched");
+        assert_eq!(wait_for_mode(root), chosen);
         block(root.inspect(|actor| actor.look = Look::SyncAt(Instant::now())));
         assert_eq!(wait_for_mode(root), SyncMode::Events, "nobody asks for this one");
     }

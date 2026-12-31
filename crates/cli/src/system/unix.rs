@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 mod background;
+mod command;
 mod container;
 mod errors;
 mod files;
@@ -19,18 +20,22 @@ pub use background::{
     priority_problem, raise_file_limit, redirect_output, signal_of, spawn_in_background,
     stop_sharing_handles,
 };
+pub use command::{
+    ArgsRoom, ChildExits, CommandId, RunningCommand, check_command, program_in,
+};
 pub use container::{check_vantage, vantage_fields};
-pub use errors::{describe_watch_limit, is_permanent};
+pub use errors::{describe_watch_limit, is_permanent, is_start_retryable};
 pub use files::{
     access_time_of, canonicalize, config_home, is_known_to_be_canonical, lock_path,
-    open_and_lock, permanent_dir, plain_path, prepare_private_dir,
+    open_and_lock, open_if_special, open_without_waiting, permanent_dir, plain_path,
+    prepare_private_dir,
 };
 pub use listener::{AddressError, ListenError, Listener, check_address};
 pub use names::{HAS_BACKSLASH_SEPARATORS, bytes_of, name_from, shown_path};
 pub use own_file::OwnFile;
 pub use peer::peer_of;
 pub use process::StoppingProcess;
-pub use signals::{StopSignal, StopSignals};
+pub use signals::{StopSignal, StopSignals, prepare_signals};
 pub use state_dir::{
     StateDirError, check_state_file, default_address, dir_for_socket, prepare_state_dir,
 };

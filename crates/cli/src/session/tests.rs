@@ -330,6 +330,8 @@ fn no_command_mistakes_a_daemon_that_exits_for_one_without_watches() {
         ("watch-list", vec![]),
         ("watch-del", vec![root.clone()]),
         ("watch-del-all", vec![]),
+        ("trigger-list", vec![root.clone()]),
+        ("trigger-del", vec![root.clone(), Value::text("t")]),
         ("debug-status", vec![]),
         ("debug-root-status", vec![root]),
     ] {

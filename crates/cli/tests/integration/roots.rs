@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::harness::*;
+#[cfg(target_os = "linux")]
+use rustix::fs::{CWD, RenameFlags, renameat_with};
 use rustix::process::geteuid;
 use serde_json::{Value, json};
 use std::{
@@ -159,6 +161,93 @@ fn a_root_that_cant_be_listed_isnt_empty() {
     let not_watched = format!("directory {} is not watched", root.display());
     let error = answer["error"].as_str().expect("the query fails");
     assert!(error.ends_with(&reason) || error.ends_with(&not_watched), "{error}");
+}
+
+const LOST_TRIGGERS: &str = "This also removes its triggers: `t`. Watching this path again \
+                             won't restore them";
+
+fn log_of(daemon: Daemon) -> String {
+    let dir = daemon.stop();
+    fs::read_to_string(state_dir(dir.path()).join("log")).expect("log read")
+}
+
+fn watch_with_trigger(client: &mut Client, root: &Path) {
+    watch(client, root);
+    set_trigger(client, root, &json!({"name": "t", "command": ["true"]}), "created");
+}
+
+#[test]
+fn the_log_names_the_triggers_that_a_lost_root_had() {
+    let daemon = Daemon::start();
+    let mut client = daemon.connect();
+    let root = temp_root();
+    watch_with_trigger(&mut client, &root);
+    fs::remove_dir(&*root).expect("directory deleted");
+    let answer = client.send(&json!(["query", *root, {}]));
+    assert!(answer["error"].is_string(), "{answer}");
+    let log = log_of(daemon);
+    let expected = format!(
+        "{}: the watch ends: opendir({0}) -> No such file or directory (os error 2). Root is \
+         inaccessible. {LOST_TRIGGERS}",
+        root.display()
+    );
+    assert_eq!(log.matches(&expected).count(), 1, "{log}");
+}
+
+#[test]
+fn the_log_names_the_triggers_that_an_unreadable_root_had() {
+    if geteuid().is_root() {
+        println!("skipped: the superuser can read every directory");
+        return;
+    }
+    let daemon = Daemon::start();
+    let mut client = daemon.connect();
+    let root = temp_root();
+    watch_with_trigger(&mut client, &root);
+    set_mode(&root, 0o300);
+    let answer = client.send(&json!(["query", *root, {}]));
+    set_mode(&root, 0o700);
+    assert!(answer["error"].is_string(), "{answer}");
+    let log = log_of(daemon);
+    assert_eq!(log.matches(LOST_TRIGGERS).count(), 1, "{log}");
+}
+
+#[test]
+fn deleting_a_watch_or_stopping_the_daemon_doesnt_warn_about_triggers() {
+    let daemon = Daemon::start();
+    let mut client = daemon.connect();
+    let [deleted, kept] = [temp_root(), temp_root()];
+    for root in [&deleted, &kept] {
+        watch_with_trigger(&mut client, root);
+    }
+    let answer = client.send(&json!(["watch-del", *deleted]));
+    assert_eq!(answer["watch-del"], json!(true), "{answer}");
+    let log = log_of(daemon);
+    assert!(!log.contains("removes its triggers"), "{log}");
+}
+
+// <llm-prose>
+// `RENAME_EXCHANGE` swaps the directories atomically, so the daemon never sees the root
+// missing.
+// </llm-prose>
+#[cfg(target_os = "linux")]
+#[test]
+fn a_replaced_root_keeps_its_triggers() {
+    let daemon = Daemon::start();
+    let mut client = daemon.connect();
+    let dir = temp_root();
+    let [root, other] = ["root", "other"].map(|name| dir.join(name));
+    for path in [&root, &other] {
+        fs::create_dir(path).expect("directory created");
+    }
+    watch_with_trigger(&mut client, &root);
+    renameat_with(CWD, &root, CWD, &other, RenameFlags::EXCHANGE)
+        .expect("directories exchanged");
+    client.query(&root, &json!({}));
+    let triggers = client.send(&json!(["trigger-list", root]));
+    assert_eq!(triggers["triggers"][0]["name"], json!("t"), "{triggers}");
+    let log = log_of(daemon);
+    assert!(!log.contains("removes its triggers"), "{log}");
 }
 
 fn cpu_time(daemon: &Daemon) -> Option<Duration> {

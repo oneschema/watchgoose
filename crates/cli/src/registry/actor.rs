@@ -1,7 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{ListedRoot, Registry, Resolved, RootInUse, WatchKey, usage::Usage};
-use crate::root::{End, Root, RootActor, WatchEnd};
+mod triggers;
+
+use super::{
+    Disposition, ListedRoot, Registry, Resolved, RootInUse, WatchKey, usage::Usage,
+};
+#[cfg(test)]
+use crate::inspect::Inspect;
+use crate::{
+    display::printable::Printable,
+    error::CommandError,
+    names::TriggerName,
+    root::{End, Root, RootActor, WatchEnd},
+    trigger::{Trigger, TriggerDefinition, TriggerSpec},
+};
+use iddqd::IdOrdMap;
 use std::{
     collections::{BTreeMap, BTreeSet},
     mem,
@@ -9,7 +22,12 @@ use std::{
     sync::Arc,
     time::Instant,
 };
-use tokio::{select, sync::oneshot, task::JoinSet, time::timeout};
+use tokio::{
+    select,
+    sync::oneshot,
+    task::{JoinHandle, JoinSet},
+    time::timeout,
+};
 use tracing::{Instrument, Span, info_span, warn};
 use watchy::mailbox::Inbox;
 
@@ -52,9 +70,25 @@ pub(super) enum Message {
         reason: String,
         reply: Reply<EndedWatches>,
     },
+    SetTrigger {
+        watch: WatchKey,
+        spec: Box<TriggerSpec>,
+        reply: Reply<Result<Disposition, CommandError>>,
+    },
+    RemoveTrigger {
+        watch: WatchKey,
+        name: TriggerName,
+        reply: Reply<Result<bool, CommandError>>,
+    },
+    TriggerDefinitions {
+        watch: WatchKey,
+        reply: Reply<Vec<TriggerDefinition>>,
+    },
     ShutDown {
         reply: Reply<()>,
     },
+    #[cfg(test)]
+    Inspect(Inspect<RegistryActor>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,12 +113,25 @@ pub(super) struct RegistryActor {
     registry: Registry,
     inbox: Inbox<Message>,
     directories: BTreeMap<PathBuf, Watched>,
+    // <llm-prose>
+    /// We key this by path, not `WatchKey`, so a new trigger with the same name waits for
+    /// the old task to end even under a new watch.
+    // </llm-prose>
+    ending: BTreeMap<(PathBuf, TriggerName), JoinHandle<()>>,
+    jobs: JoinSet<()>,
     roots: JoinSet<PathBuf>,
 }
 
 impl RegistryActor {
     pub(super) fn new(registry: Registry, inbox: Inbox<Message>) -> Self {
-        Self { registry, inbox, directories: BTreeMap::new(), roots: JoinSet::new() }
+        Self {
+            registry,
+            inbox,
+            directories: BTreeMap::new(),
+            ending: BTreeMap::new(),
+            jobs: JoinSet::new(),
+            roots: JoinSet::new(),
+        }
     }
 
     // <llm-prose>
@@ -103,6 +150,9 @@ impl RegistryActor {
                     Some(message) => self.handle(message),
                     None => return,
                 },
+                Some(stopped) = self.jobs.join_next() => {
+                    stopped.expect("a job of the registry ends normally");
+                }
                 Some(path) = self.roots.join_next() => {
                     path.expect("a root's task ends normally");
                 }
@@ -142,6 +192,7 @@ impl RegistryActor {
             Message::EndWatch { watch, end, reply } => {
                 let is_watched = self.find(&watch).is_some();
                 if is_watched {
+                    self.warn_about_lost_triggers(&watch.path, &end.reason);
                     self.end(&watch.path, end);
                 }
                 let _ = reply.send(is_watched);
@@ -157,7 +208,19 @@ impl RegistryActor {
             Message::Forget { path, reason, reply } => {
                 self.end_and_answer(vec![path], &reason, reply);
             }
+            Message::SetTrigger { watch, spec, reply } => {
+                self.set_trigger(&watch, *spec, reply);
+            }
+            Message::RemoveTrigger { watch, name, reply } => {
+                self.remove_trigger(&watch, name, reply);
+            }
+            Message::TriggerDefinitions { watch, reply } => {
+                let definitions = self.find(&watch).map(|watched| watched.definitions());
+                let _ = reply.send(definitions.unwrap_or_default());
+            }
             Message::ShutDown { .. } => unreachable!("`run` handles this message"),
+            #[cfg(test)]
+            Message::Inspect(Inspect(run)) => run(self),
         }
     }
 
@@ -190,6 +253,7 @@ impl RegistryActor {
             usage: Usage::new(root.idle_reap_age(), Instant::now()),
             root,
             end,
+            triggers: IdOrdMap::new(),
         };
         self.directories.insert(path, watched);
     }
@@ -205,7 +269,7 @@ impl RegistryActor {
             return IdleAnswer::AskAgain(None);
         };
         watched.usage.note_use(subscribers.last_left);
-        let listeners = subscribers.count;
+        let listeners = subscribers.count + watched.triggers.len();
         if !watched.usage.is_idle(now, listeners) {
             return IdleAnswer::AskAgain(watched.usage.next_check(now, listeners));
         }
@@ -213,9 +277,22 @@ impl RegistryActor {
         IdleAnswer::Ended
     }
 
+    fn warn_about_lost_triggers(&self, path: &Path, reason: &str) {
+        let triggers = self.directories[path].definitions();
+        if !triggers.is_empty() {
+            warn!(
+                "{}: the watch ends: {reason}. This also removes its triggers: {}. Watching \
+                 this path again won't restore them",
+                path.display(),
+                trigger_names(&triggers)
+            );
+        }
+    }
+
     fn end<E: Into<WatchEnd>>(&mut self, path: &Path, reason: E) -> Option<Arc<Root>> {
-        let Watched { root, end, .. } = self.directories.remove(path)?;
+        let Watched { root, end, triggers, .. } = self.directories.remove(path)?;
         let _ = end.send(End::Watch(reason.into()));
+        self.stop_triggers(path, triggers);
         Some(root)
     }
 
@@ -237,12 +314,25 @@ impl RegistryActor {
 
     // --- Shutdown ---
 
+    // <llm-prose>
+    /// We drop queued requests first, so a task we wait for can't wait forever for a
+    /// reply.
+    // </llm-prose>
     async fn shut_down(&mut self) {
         self.inbox.close();
         let mut waiting: BTreeSet<PathBuf> = BTreeSet::new();
-        for (path, Watched { end, .. }) in mem::take(&mut self.directories) {
-            let _ = end.send(End::Daemon);
+        let mut ends = Vec::new();
+        for (path, Watched { end, triggers, .. }) in mem::take(&mut self.directories) {
+            ends.push(end);
+            self.stop_triggers(&path, triggers);
             waiting.insert(path);
+        }
+        while let Some(stopped) = self.jobs.join_next().await {
+            stopped.expect("a job of the registry ends normally");
+        }
+
+        for end in ends {
+            let _ = end.send(End::Daemon);
         }
         let all = async {
             while let Some(path) = self.roots.join_next().await {
@@ -259,6 +349,11 @@ impl RegistryActor {
             }
         }
     }
+
+    #[cfg(test)]
+    pub(super) fn running_jobs(&self) -> usize {
+        self.jobs.len()
+    }
 }
 
 fn root_span(path: &Path) -> Span {
@@ -270,4 +365,21 @@ struct Watched {
     root: Arc<Root>,
     end: oneshot::Sender<End>,
     usage: Usage,
+    triggers: IdOrdMap<Trigger>,
+}
+
+impl Watched {
+    fn definitions(&self) -> Vec<TriggerDefinition> {
+        self.triggers.iter().map(|trigger| trigger.definition().clone()).collect()
+    }
+}
+
+fn trigger_names(triggers: &[TriggerDefinition]) -> String {
+    let names = triggers.iter().filter_map(TriggerDefinition::name);
+    let names: Vec<String> = names
+        .map(|name| {
+            format!("`{}`", Printable::new(&name.to_string()).without_backticks())
+        })
+        .collect();
+    names.join(", ")
 }

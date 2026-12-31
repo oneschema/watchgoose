@@ -14,6 +14,7 @@ use watchy_types::units::ProcessId;
 
 #[derive(Clone, Debug)]
 pub struct Caller {
+    kind: CallerKind,
     gone: CancellationToken,
     // <llm-prose>
     /// The connection updates this on each request because the daemon answers in the
@@ -32,11 +33,21 @@ pub struct Caller {
 
 impl Caller {
     pub fn client(gone: CancellationToken, accepted: AcceptedStrings) -> Self {
-        Self { gone, accepted, pid: None, asked: Instant::now() }
+        Self {
+            kind: CallerKind::Client,
+            gone,
+            accepted,
+            pid: None,
+            asked: Instant::now(),
+        }
     }
 
     pub fn internal() -> Self {
         Self::client(CancellationToken::new(), AcceptedStrings::Any)
+    }
+
+    pub fn trigger(stop: CancellationToken, accepted: AcceptedStrings) -> Self {
+        Self { kind: CallerKind::Trigger, ..Self::client(stop, accepted) }
     }
 
     pub fn check(&self) -> Result<(), CommandError> {
@@ -72,6 +83,15 @@ impl Caller {
     }
 
     fn gone_error(&self) -> CommandError {
-        CommandError::query_exec("the client has left")
+        CommandError::query_exec(match self.kind {
+            CallerKind::Client => "the client has left",
+            CallerKind::Trigger => "the trigger was stopped",
+        })
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CallerKind {
+    Client,
+    Trigger,
 }

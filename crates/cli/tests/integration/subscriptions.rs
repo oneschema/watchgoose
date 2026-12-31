@@ -406,7 +406,7 @@ fn a_subscription_to_a_quiet_root_hears_what_events_miss() {
     let fields = json!(["name", "size"]);
     // <llm-prose>
     // We want to subscribe while the daemon is waiting for changes without asking for
-    // checks, as it does with no subscription.
+    // checks, as it does with no subscription or trigger.
     //
     // Waiting 500 milliseconds without a change gives the daemon, which announces changes
     // after 20 milliseconds by default, time to enter that wait again.

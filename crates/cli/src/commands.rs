@@ -6,6 +6,7 @@ mod queries;
 pub mod server;
 mod states;
 mod subscriptions;
+mod triggers;
 pub mod watches;
 
 use crate::{
@@ -153,6 +154,7 @@ const COMMANDS: &[&[Command]] = &[
     queries::COMMANDS,
     subscriptions::COMMANDS,
     states::COMMANDS,
+    triggers::COMMANDS,
     log::COMMANDS,
     server::COMMANDS,
     debug::COMMANDS,

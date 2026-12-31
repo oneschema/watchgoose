@@ -9,6 +9,10 @@ const MAX_RECHECK: Duration = Duration::from_secs(3600);
 pub(super) struct Usage {
     max_idle: Option<Duration>,
     running_commands: usize,
+    // <llm-prose>
+    /// Removing a trigger doesn't need to update this, because only `trigger-del` removes
+    /// one from a watched root, and ending that command updates it.
+    // </llm-prose>
     last_use: Instant,
 }
 

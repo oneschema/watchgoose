@@ -40,6 +40,7 @@ serde.workspace = true
 serde_bser.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util.workspace = true
@@ -54,18 +55,18 @@ watchy-types.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
-nix = { workspace = true, features = ["signal", "socket"] }
+nix = { workspace = true, features = ["process", "signal", "socket"] }
 rustix = { workspace = true, features = ["net", "stdio", "termios"] }
 
 [target.'cfg(windows)'.dependencies]
 dunce.workspace = true
+tokio = { workspace = true, features = ["process"] }
 watchy-core.workspace = true
-windows-sys = { workspace = true, features = ["Wdk_System_Threading", "Win32_System_Console", "Win32_System_Pipes", "Win32_System_Threading", "Win32_UI_Shell"] }
+windows-sys = { workspace = true, features = ["Wdk_System_Threading", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading", "Win32_UI_Shell"] }
 
 [dev-dependencies]
 hegeltest.workspace = true
 schemars.workspace = true
-tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "test-util"] }
 watchy-cli = { path = ".", features = ["testing"] }
 

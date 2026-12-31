@@ -60,9 +60,10 @@ impl LeftOut {
 /// Omits any top-level field containing a non-UTF-8 string before JSON encoding,
 /// recording it in `warning`.
 ///
-/// Fields are dropped whole because removing only part of one would be misleading. A
-/// message that is all UTF-8 is returned unchanged, whatever its type. `fit_for_json`
-/// fails only if `message` isn't an object and contains a non-UTF-8 string.
+/// Fields are dropped whole because removing only part of one (for example, one argument
+/// of a trigger's command) would be misleading. A message that is all UTF-8 is returned
+/// unchanged, whatever its type. `fit_for_json` fails only if `message` isn't an object
+/// and contains a non-UTF-8 string.
 // </llm-prose>
 pub fn fit_for_json(message: &Value) -> Result<Cow<'_, Value>, NotUtf8> {
     if message.is_utf8() {

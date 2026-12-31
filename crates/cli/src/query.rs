@@ -147,7 +147,7 @@ impl Query {
     }
 
     // <llm-prose>
-    /// A subscription needs a complete list if watchy has forgotten a deletion
+    /// A subscription or trigger needs a complete list if watchy has forgotten a deletion
     /// newer than `oldest`, or if a clock in the expression became too old to use since
     /// the last search (when watchy had forgotten deletions up to `forgotten`).
     ///
@@ -253,6 +253,12 @@ impl Freshness {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Audience {
+    Client,
+    Trigger,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Baseline<'a> {
     Fresh,
     Since(Tick),
@@ -271,10 +277,15 @@ impl Baseline<'_> {
         }
     }
 
-    pub fn doubts(&self) -> Doubts {
-        match self {
-            Self::Unsent { doubts, .. } => *doubts,
-            Self::Fresh | Self::Since(_) | Self::Commit(_) => Doubts::Include,
+    pub fn doubts(&self, audience: Audience) -> Doubts {
+        match (self, audience) {
+            (Self::Unsent { doubts, .. }, _) => *doubts,
+            (Self::Fresh | Self::Since(_) | Self::Commit(_), Audience::Trigger) => {
+                Doubts::LeaveOut
+            }
+            (Self::Fresh | Self::Since(_) | Self::Commit(_), Audience::Client) => {
+                Doubts::Include
+            }
         }
     }
 }

@@ -10,7 +10,7 @@ use crate::{
     file::{Found, Version},
     filename::FileName,
     query::{
-        Baseline, Query,
+        Audience, Baseline, Query,
         generators::{Depth, NameGenerator, PathGenerator},
     },
     rows::{Matches, RenderContext, Rows},
@@ -53,6 +53,7 @@ impl<'a> Search<'a> {
         view: Arc<View>,
         baseline: Baseline<'_>,
         horizon: Horizon,
+        audience: Audience,
         context: &'a RenderContext<'a>,
         caller: &'a Caller,
     ) -> Result<Self, CommandError> {
@@ -67,16 +68,17 @@ impl<'a> Search<'a> {
         // from matches. With an `exists` term, the client has already said whether it
         // wants existing files.
         // </llm-prose>
-        let reports_lost =
-            query.fields.contains(Field::Exists) && !query.expr().mentions_exists();
+        let reports_lost = audience == Audience::Client
+            && query.fields.contains(Field::Exists)
+            && !query.expr().mentions_exists();
         let mut search = Self {
             query,
             horizon,
-            doubts: baseline.doubts(),
+            doubts: baseline.doubts(audience),
             known_through,
             reports_lost,
             listed: query.has_generator().then(HashSet::new),
-            rows: Rows::new(&query.fields, caller.accepted),
+            rows: Rows::new(&query.fields, audience, caller.accepted),
             context,
             caller,
             automata: Automata::new(caller),
@@ -284,9 +286,7 @@ const NEVER_SEEN: Version = {
 mod tests {
     use super::*;
     use crate::{
-        clock::{Clock, ClockSpec},
-        fields::FieldList,
-        query::Freshness,
+        query::Position,
         registry::testing::{TestRoot, block},
         root::Root,
         value::{Object, Value, object},
@@ -300,16 +300,16 @@ mod tests {
         since: Option<Tick>,
     ) -> Vec<RelPath> {
         let query = Query::parse(spec, CaseSensitivity::Sensitive);
-        let mut query = query.expect("the query is valid");
-        query.since = since.map(|tick| ClockSpec::Clock(Clock { era: root.era(), tick }));
-        query.freshness = Freshness::AllowStale;
-        query.fields = FieldList::from_names(&["name"]).expect("the field exists");
-        let output = block(root.query(&Arc::new(query), &Caller::internal()));
-        let Value::Array(names) = output.expect("the query can run").files.into() else {
-            panic!("it is a list")
-        };
-        let path = |name: &Value| RelPath::new(name.as_string().expect("it is a name"));
-        names.iter().map(|name| path(name).expect("path is valid")).collect()
+        let query = Arc::new(query.expect("the query is valid"));
+        let position = since.map(|since| Position { since, forgotten: Tick(0) });
+        let output = block(root.changes_since(
+            &query,
+            position,
+            Audience::Trigger,
+            &Caller::internal(),
+        ));
+        let names = output.expect("the query can run").names.into_iter();
+        names.map(|name| RelPath::new(name.as_bytes()).expect("path is valid")).collect()
     }
 
     #[test]

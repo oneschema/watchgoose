@@ -505,10 +505,14 @@ fn names_that_the_daemon_remembers_have_a_limit() {
         client.send(&match kind {
             "cursor" => json!(["query", root, {"since": name}]),
             "state" => json!(["state-enter", root, name]),
+            "trigger" => {
+                let command = ["true"];
+                json!(["trigger", root, {"name": name, "command": command}])
+            }
             other => panic!("{other} is one of the kinds above"),
         })
     };
-    for kind in ["cursor", "state"] {
+    for kind in ["cursor", "state", "trigger"] {
         let answer = name_with_len(kind, 4096);
         assert_eq!(answer.get("error"), None, "{answer}");
         let answer = name_with_len(kind, 4097);

@@ -34,6 +34,7 @@ fn a_daemon_answers_and_stops() {
     let capabilities = run_tool(&daemon, &["list-capabilities"])["capabilities"].take();
     let capabilities = capabilities.as_array().expect("it is a list");
     assert!(capabilities.contains(&json!("cmd-query")), "{capabilities:?}");
+    assert!(capabilities.contains(&json!("cmd-trigger")), "{capabilities:?}");
     daemon.stop();
 }
 

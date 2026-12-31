@@ -4,7 +4,7 @@ use std::fmt;
 use thiserror::Error;
 
 // <llm-prose>
-/// The daemon keeps cursors after their client disconnects, so unbounded
+/// The daemon keeps cursors and triggers after their client disconnects, so unbounded
 /// names could use a lot of memory.
 // </llm-prose>
 const MAX_NAME_LEN: usize = 4096;
@@ -57,3 +57,4 @@ client_name!(CursorName, "cursor");
 client_name!(RequestId);
 client_name!(StateName, "state");
 client_name!(SubscriptionName);
+client_name!(TriggerName, "trigger");

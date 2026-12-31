@@ -61,6 +61,7 @@ mod states;
 mod sync_gate;
 mod system;
 mod terminal;
+mod trigger;
 mod user_config;
 mod utf8;
 mod value;

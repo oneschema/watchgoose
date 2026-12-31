@@ -9,6 +9,10 @@ use tokio::{
     },
 };
 
+pub fn prepare_signals() -> io::Result<()> {
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StopSignal {
     Interrupt,

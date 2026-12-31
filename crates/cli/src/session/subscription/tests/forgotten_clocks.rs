@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
-use crate::{
-    registry::testing::write_unnoticed, session::testing::fold, states::StateId,
-};
+use crate::{query::Audience, registry::testing::write_unnoticed, states::StateId};
 use hegel::{TestCase, generators as gs};
 use std::slice;
 use watchy_sys::CaseSensitivity;
@@ -190,11 +188,15 @@ fn messages_fold_even_if_clocks_are_forgotten(tc: TestCase) {
     let spec = object([
         ("expression", expression),
         ("fields", Value::Array(fields.map(Value::text).to_vec())),
-        ("sync_timeout", Value::Int(0)),
     ]);
     let query = Query::parse(&spec, CaseSensitivity::Sensitive);
     let query = Arc::new(query.expect("the query is valid"));
-    let output = block(test.root.query(&query, &Caller::internal()));
+    let output = block(test.root.changes_since(
+        &query,
+        None,
+        Audience::Client,
+        &Caller::internal(),
+    ));
     let output = output.expect("the query is valid");
     let mut expected = BTreeSet::new();
     let list = object([

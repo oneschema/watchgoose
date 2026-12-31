@@ -51,7 +51,7 @@ impl Listener {
         let socket = socket(AddressFamily::UNIX, SocketType::STREAM, None)
             .map_err(|error| bind_failed(error.into()))?;
         // <llm-prose>
-        // macOS can't set `CLOEXEC` in `socket()`. Setting it here keeps other programs
+        // macOS can't set `CLOEXEC` in `socket()`. Setting it here keeps trigger commands
         // from inheriting the socket, and nothing can spawn in between because the daemon
         // starts programs only once it serves clients.
         // </llm-prose>

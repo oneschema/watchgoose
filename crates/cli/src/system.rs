@@ -8,7 +8,7 @@ mod unix;
 #[cfg(windows)]
 mod windows;
 
-use std::{io, path::PathBuf};
+use std::{fs::File, io, path::PathBuf, process::ExitStatus};
 use thiserror::Error;
 #[cfg(unix)]
 pub use unix::*;
@@ -30,6 +30,20 @@ pub fn is_not_running(error: &io::Error) -> bool {
 
 pub fn is_missing(error: &io::Error) -> bool {
     [io::ErrorKind::NotFound, io::ErrorKind::NotADirectory].contains(&error.kind())
+}
+
+pub enum Exit {
+    NotYet,
+    ByItself(ExitStatus),
+    Stopped,
+    Unknown(io::Error),
+}
+
+#[cfg_attr(windows, expect(dead_code))]
+pub enum Opened {
+    Special(File),
+    Ordinary,
+    NoReader,
 }
 
 pub type Warn = fn(&str);

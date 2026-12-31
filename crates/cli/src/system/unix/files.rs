@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use crate::{lock::LockError, paths::Paths};
+use crate::{lock::LockError, paths::Paths, system::Opened};
 use nix::unistd::{Uid, User};
 #[cfg(target_os = "linux")]
 use rustix::fs::{CWD, Mode, ResolveFlags, openat2};
-use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+use rustix::{
+    fs::{OFlags, fcntl_getfl, fcntl_setfl},
+    io::Errno,
+};
 use std::{
     env,
     fs::{self, File, OpenOptions, Permissions, TryLockError},
     io,
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{
+        DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
+    },
     path::{Path, PathBuf},
 };
 use thiserror::Error;
@@ -170,6 +175,39 @@ pub fn access_time_of(path: &Path) -> io::Result<(FileId, Timestamp)> {
 // </llm-prose>
 pub fn permanent_dir() -> io::Result<PathBuf> {
     Ok(PathBuf::from("/"))
+}
+
+pub fn open_if_special(options: &OpenOptions, path: &Path) -> io::Result<Opened> {
+    let open = || -> io::Result<Opened> {
+        let file_type = fs::metadata(path)?.file_type();
+        if file_type.is_file() {
+            return Ok(Opened::Ordinary);
+        }
+        // <llm-prose>
+        // Opening a socket fails with `ENXIO` too, so we also check the type.
+        // </llm-prose>
+        let file = match open_without_waiting(options, path) {
+            Err(error)
+                if file_type.is_fifo()
+                    && error.raw_os_error() == Some(Errno::NXIO.raw_os_error()) =>
+            {
+                return Ok(Opened::NoReader);
+            }
+            opened => opened?,
+        };
+        // <llm-prose>
+        // An ordinary file may have replaced `path` in the meantime.
+        // </llm-prose>
+        Ok(if file.metadata()?.is_file() {
+            Opened::Ordinary
+        } else {
+            Opened::Special(file)
+        })
+    };
+    match open() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Opened::Ordinary),
+        opened => opened,
+    }
 }
 
 pub fn open_without_waiting(options: &OpenOptions, path: &Path) -> io::Result<File> {

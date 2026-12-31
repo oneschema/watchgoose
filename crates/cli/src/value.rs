@@ -117,6 +117,37 @@ impl Value {
         }
     }
 
+    // <llm-prose>
+    /// Compares values like `==`, except `Bytes` and `Text` with the same bytes are equal
+    /// (`Table` still uses `==`).
+    ///
+    /// We use this for trigger definitions because different client encodings send
+    /// different string variants. Treating that as a change would kill the trigger's
+    /// command and rerun it for all matching files.
+    // </llm-prose>
+    pub fn is_same_as(&self, other: &Self) -> bool {
+        match self {
+            Self::Bytes(_) | Self::Text(_) => self.as_string() == other.as_string(),
+            Self::Array(values) => other.as_array().is_some_and(|others| {
+                values.len() == others.len()
+                    && values.iter().zip(others).all(|(a, b)| a.is_same_as(b))
+            }),
+            Self::Object(entries) => other.as_object().is_some_and(|others| {
+                entries.len() == others.len()
+                    && entries.iter().zip(others).all(
+                        |((key, value), (other_key, other))| {
+                            key == other_key && value.is_same_as(other)
+                        },
+                    )
+            }),
+            Self::Null
+            | Self::Bool(_)
+            | Self::Int(_)
+            | Self::Real(_)
+            | Self::Table(_) => self == other,
+        }
+    }
+
     pub fn is_utf8(&self) -> bool {
         match self {
             Self::Null | Self::Bool(_) | Self::Int(_) | Self::Real(_) | Self::Text(_) => {
@@ -127,6 +158,23 @@ impl Value {
             Self::Table(table) => table.cells.iter().all(Self::is_utf8),
             Self::Object(entries) => entries.values().all(Self::is_utf8),
         }
+    }
+
+    pub fn depth(&self) -> usize {
+        let deepest = match self {
+            Self::Null
+            | Self::Bool(_)
+            | Self::Int(_)
+            | Self::Real(_)
+            | Self::Bytes(_)
+            | Self::Text(_) => return 0,
+            Self::Array(values) => values.iter().map(Self::depth).max(),
+            Self::Table(table) => {
+                table.cells.iter().map(Self::depth).max().map(|depth| depth + 1)
+            }
+            Self::Object(entries) => entries.values().map(Self::depth).max(),
+        };
+        1 + deepest.unwrap_or(0)
     }
 
     pub fn memory_size(&self) -> usize {

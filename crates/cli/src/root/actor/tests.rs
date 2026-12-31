@@ -133,6 +133,14 @@ fn start_quiet_wait(root: &Root) -> CancellationToken {
 }
 
 #[test]
+fn a_new_listener_ends_the_wait_without_listeners() {
+    let test = TestRoot::new();
+    let wait = start_quiet_wait(&test.root);
+    let _listener = test.root.settles();
+    assert!(block(test.root.inspect(move |_| wait.is_cancelled())));
+}
+
+#[test]
 fn a_new_subscriber_ends_the_wait_without_listeners() {
     let test = TestRoot::new();
     let wait = start_quiet_wait(&test.root);

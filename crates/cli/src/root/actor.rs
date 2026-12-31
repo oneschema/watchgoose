@@ -53,10 +53,11 @@ use watchy::{
 
 pub(super) const RETRY_DELAY: Duration = Duration::from_secs(1);
 // <llm-prose>
-/// Waits with listeners time out after this duration.
+/// Because removing the last trigger sends no message here, waits with listeners time out
+/// after this duration so we notice.
 // </llm-prose>
 const MAX_WAIT: Duration = Duration::from_secs(1);
-const IDLE_REASON: &str = "it has had no activity, and has no subscriptions. Set \
+const IDLE_REASON: &str = "it has had no activity, and has no triggers or subscriptions. Set \
                            idle_reap_age_seconds in .watchmanconfig to change how long that takes";
 
 pub(super) type Reply<T> = oneshot::Sender<T>;
@@ -68,6 +69,7 @@ pub(super) enum Message {
         view: Snapshot,
         reply: Reply<()>,
     },
+    NewListener,
     AnnounceRecovery,
     CountRecrawl {
         reply: Reply<()>,
@@ -281,6 +283,7 @@ impl RootActor {
                 self.note_synced(mode, &view);
                 let _ = reply.send(());
             }
+            Message::NewListener => self.end_quiet_wait(),
             Message::AnnounceRecovery => self.owes_recovery = true,
             Message::CountRecrawl { reply } => {
                 self.status.send_modify(|status| status.recrawls += 1);
@@ -501,7 +504,7 @@ impl RootActor {
 
     // <llm-prose>
     /// While syncs fail, subscribers hear nothing and clients would think nothing
-    /// changed. The watch remains because the cause can go away.
+    /// changed. The watch and its triggers remain because the cause can go away.
     // </llm-prose>
     pub(crate) fn end_stale_subscriptions(&mut self, now: Instant) {
         let Some(failing) = self.failing() else { return };
@@ -531,7 +534,8 @@ impl RootActor {
     pub(super) fn start_wait(&mut self) {
         self.look = Look::Running;
         let root = self.root.clone();
-        let has_listeners = !self.subscribers.is_empty();
+        let has_listeners =
+            !self.subscribers.is_empty() || self.root.settled.receiver_count() > 0;
         let wait = Wait {
             after: self.announced,
             settle: self.root.settings.settle,
@@ -577,6 +581,7 @@ impl RootActor {
 
     pub(super) fn announce_settled(&self) {
         self.tell_subscribers();
+        self.root.settled.send_replace(());
     }
 
     fn tell_subscribers(&self) {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use crate::{lock::LockError, paths::Paths};
+use crate::{lock::LockError, paths::Paths, system::Opened};
 use std::{
     fs::{File, OpenOptions},
     io,
@@ -257,6 +257,17 @@ pub fn access_time_of(path: &Path) -> io::Result<(FileId, Timestamp)> {
 // </llm-prose>
 pub fn permanent_dir() -> io::Result<PathBuf> {
     known_folder(&FOLDERID_ProgramData)
+}
+
+// <llm-prose>
+/// On Windows, opening a file for writing never waits for a reader.
+// </llm-prose>
+pub fn open_if_special(_: &OpenOptions, _: &Path) -> io::Result<Opened> {
+    Ok(Opened::Ordinary)
+}
+
+pub fn open_without_waiting(options: &OpenOptions, path: &Path) -> io::Result<File> {
+    options.open(path)
 }
 
 #[cfg(test)]

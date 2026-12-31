@@ -6,6 +6,8 @@ mod usage;
 pub use actor::{IdleAnswer, Subscribers};
 
 #[cfg(test)]
+use crate::inspect::Inspect;
+#[cfg(test)]
 use crate::sync_gate::SyncGate;
 use crate::{
     clock::Era,
@@ -13,9 +15,11 @@ use crate::{
     environment::Environment,
     error::{CommandError, WatchError},
     filename::relative_path,
+    names::TriggerName,
     root::{Root, RootActor, WatchEnd},
     runtime::blocking,
     system::{self, is_known_to_be_canonical, plain_path},
+    trigger::{TriggerDefinition, TriggerSpec},
     user_config::UserConfig,
 };
 use actor::{EndedWatches, Message, RegistryActor, Reply};
@@ -390,8 +394,8 @@ impl Registry {
     }
 
     // <llm-prose>
-    /// Ends a watch that can't continue. When a client deletes a watch, use `forget_watch`
-    /// instead.
+    /// Ends a watch that can't continue and logs any triggers lost with it. When a client
+    /// deletes a watch, use `forget_watch` instead.
     ///
     /// Returns false and does nothing if the watch has already ended.
     // </llm-prose>
@@ -497,6 +501,45 @@ impl Registry {
         Ok(paths)
     }
 
+    // <llm-prose>
+    /// When replacing a trigger, the new trigger doesn't start until the old command
+    /// ends, and this returns once it has. If the old command can't be stopped, this
+    /// returns an error, but the new trigger is still defined.
+    // </llm-prose>
+    pub async fn set_trigger(
+        &self,
+        root: &Root,
+        spec: TriggerSpec,
+    ) -> Result<Disposition, CommandError> {
+        let watch = root.key();
+        let spec = Box::new(spec);
+        self.ask(|reply| Message::SetTrigger { watch, spec, reply }).await?
+    }
+
+    // <llm-prose>
+    /// Returns false if no trigger has this name or if the watch has ended. If the
+    /// trigger's command can't be stopped, this returns an error, though the trigger is
+    /// still deleted.
+    // </llm-prose>
+    pub async fn remove_trigger(
+        &self,
+        root: &Root,
+        name: &TriggerName,
+    ) -> Result<bool, CommandError> {
+        let watch = root.key();
+        let name = name.clone();
+        let removed = self.ask(|reply| Message::RemoveTrigger { watch, name, reply });
+        removed.await?
+    }
+
+    pub async fn trigger_definitions(
+        &self,
+        root: &Root,
+    ) -> Result<Vec<TriggerDefinition>, DaemonExiting> {
+        let watch = root.key();
+        self.ask(|reply| Message::TriggerDefinitions { watch, reply }).await
+    }
+
     pub async fn shut_down(&self) {
         let _ = self.ask(|reply| Message::ShutDown { reply }).await;
     }
@@ -510,6 +553,20 @@ impl Registry {
         F: FnOnce(Reply<T>) -> Message,
     {
         ask(&self.messages, message).await.ok_or(DaemonExiting)
+    }
+
+    #[cfg(test)]
+    async fn inspect<T, F>(&self, run: F) -> T
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut RegistryActor) -> T + Send + 'static,
+    {
+        let result = self.ask(|reply| {
+            Message::Inspect(Inspect(Box::new(move |actor| {
+                let _ = reply.send(run(actor));
+            })))
+        });
+        result.await.expect("the registry hasn't been shut down")
     }
 }
 
@@ -649,6 +706,17 @@ impl ListedRoot {
 pub enum IfNotWatched {
     Watch,
     Fail,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Disposition {
+    // <llm-prose>
+    /// We leave an identical trigger alone because replacing it would rerun its command
+    /// on all matching files.
+    // </llm-prose>
+    AlreadyDefined,
+    Created,
+    Replaced,
 }
 
 #[derive(Debug)]

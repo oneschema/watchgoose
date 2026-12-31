@@ -122,6 +122,10 @@ pub fn redirect_output(
     dup2_stdin(&null).map_err(failed)?;
     let output = match &log {
         Some(log) => log.as_fd(),
+        // <llm-prose>
+        // If a trigger's command inherited the tool's pipes, it would get `SIGPIPE` when
+        // writing after the tool exits.
+        // </llm-prose>
         None if is_spawned => null.as_fd(),
         None => return dup2_stdout(io::stderr()).map_err(failed),
     };

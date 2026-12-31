@@ -12,8 +12,6 @@ use serde::{Deserialize, Serialize, Serializer, de::DeserializeOwned};
 use serde_bser::bytestring::ByteString;
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
-#[cfg(unix)]
-use std::os::unix::{fs::PermissionsExt, net::UnixStream};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
@@ -24,6 +22,11 @@ use std::{
     process::{Child, Command, ExitStatus, Output},
     thread,
     time::{Duration, Instant},
+};
+#[cfg(unix)]
+use std::{
+    os::unix::{fs::PermissionsExt, net::UnixStream},
+    sync::mpsc,
 };
 use tempfile::TempDir;
 
@@ -111,6 +114,10 @@ impl Daemon {
         if let Some(status) = self.child.try_wait().expect("the daemon is a child") {
             return status;
         }
+        // <llm-prose>
+        // A killed daemon can't stop its trigger commands, so they could outlive the test
+        // if we don't ask it to stop first.
+        // </llm-prose>
         self.ask_to_stop();
         let deadline = Instant::now() + EXIT_TIMEOUT;
         while Instant::now() < deadline {
@@ -658,6 +665,16 @@ pub fn sha1_of(contents: &[u8]) -> String {
     Sha1::digest(contents).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+pub fn set_trigger(client: &mut Client, root: &Path, trigger: &Value, disposition: &str) {
+    let answer = client.send(&json!(["trigger", root, trigger]));
+    assert_eq!(answer["disposition"], json!(disposition), "{answer}");
+}
+
+#[cfg(unix)]
+pub fn shell_trigger(script: &str, pipe: &Path) -> Value {
+    json!({"name": "t", "command": ["sh", "-c", script, pipe]})
+}
+
 // <llm-prose>
 /// Makes opening `root` block like a dead network file system (see `wait_while_stuck` in
 /// the daemon).
@@ -682,6 +699,59 @@ pub fn named_pipe() -> TempPath {
     mknodat(CWD, &path, FileType::Fifo, Mode::RUSR | Mode::WUSR, 0)
         .expect("pipe created");
     TempPath { path, dir }
+}
+
+// <llm-prose>
+/// `wait_for` skips non-matching outputs because a change doesn't guarantee one complete
+/// run:
+///
+/// - On macOS and illumos, watchy can report a write twice.
+/// - The daemon kills an active run when the next one is due.
+// </llm-prose>
+#[cfg(unix)]
+pub struct CommandRuns {
+    pub pipe: TempPath,
+    outputs: mpsc::Receiver<String>,
+}
+
+#[cfg(unix)]
+impl CommandRuns {
+    pub fn new() -> Self {
+        let pipe = named_pipe();
+        let (sender, outputs) = mpsc::channel();
+        let path = pipe.to_path_buf();
+        thread::spawn(move || {
+            // <llm-prose>
+            // Each script must open the pipe only once so one read captures its full
+            // output.
+            //
+            // Nothing stops a second run from opening the pipe before we see the first
+            // close it, so we rely on runs staying far enough apart.
+            // </llm-prose>
+            while let Ok(output) = fs::read_to_string(&path) {
+                if sender.send(output).is_err() {
+                    return;
+                }
+            }
+        });
+        Self { pipe, outputs }
+    }
+
+    pub fn wait_for<F>(&self, is_expected: F) -> String
+    where
+        F: Fn(&str) -> bool,
+    {
+        let mut others = Vec::new();
+        let deadline = Instant::now() + RECEIVE_TIMEOUT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.outputs.recv_timeout(left) {
+                Ok(output) if is_expected(&output) => return output,
+                Ok(output) => others.push(output),
+                Err(error) => panic!("the expected output arrives ({error}): {others:?}"),
+            }
+        }
+    }
 }
 
 pub fn wait_for_log(log: &mut Client, expected: &str) -> String {

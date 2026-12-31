@@ -8,6 +8,7 @@ use crate::{
     fields::{ContentField, Field, FieldList},
     file::{Found, Version},
     filename::FileName,
+    query::Audience,
     utf8::{AcceptedStrings, LeftOut},
     value::{Object, Table, Value},
 };
@@ -34,19 +35,32 @@ pub struct Rows<'a> {
     // </llm-prose>
     cells: Vec<Value>,
     changed: Vec<Tick>,
+    // <llm-prose>
+    /// Trigger file names paired with their change tick. Unlike `cells` and `changed`,
+    /// this keeps files left out by `accepted`, so it isn't parallel to them.
+    // </llm-prose>
+    names: Option<Vec<(Tick, RowName)>>,
     contents: Option<Vec<ContentRow>>,
     accepted: AcceptedStrings,
     left_out: LeftOut,
 }
 
 impl<'a> Rows<'a> {
-    pub fn new(fields: &'a FieldList, accepted: AcceptedStrings) -> Self {
+    pub fn new(
+        fields: &'a FieldList,
+        audience: Audience,
+        accepted: AcceptedStrings,
+    ) -> Self {
         let has_contents =
             fields.fields.iter().any(|(_, field)| field.content().is_some());
         Self {
             fields: &fields.fields,
             cells: Vec::new(),
             changed: Vec::new(),
+            names: match audience {
+                Audience::Client => None,
+                Audience::Trigger => Some(Vec::new()),
+            },
             contents: has_contents.then(Vec::new),
             accepted,
             left_out: LeftOut::default(),
@@ -71,6 +85,9 @@ impl<'a> Rows<'a> {
         context: &RenderContext<'_>,
     ) {
         let changed = file.changed().tick;
+        if let Some(names) = &mut self.names {
+            names.push((changed, RowName(name.as_bytes().into())));
+        }
         // <llm-prose>
         // We leave the file out regardless of the requested fields, so every answer lists
         // the same files.
@@ -105,6 +122,14 @@ impl<'a> Rows<'a> {
         order.sort_unstable_by_key(|row| (Reverse(self.changed[*row]), Reverse(*row)));
         reorder(&mut self.cells, self.fields.len().max(1), &order);
         reorder(&mut self.changed, 1, &order);
+        if let Some(names) = &mut self.names {
+            // <llm-prose>
+            // Because `names` starts in path order, reversing it before a stable sort
+            // matches the row order on ties.
+            // </llm-prose>
+            names.reverse();
+            names.sort_by_key(|(changed, _)| Reverse(*changed));
+        }
         if let Some(contents) = &mut self.contents {
             reorder(contents, 1, &order);
         }
@@ -162,13 +187,20 @@ impl<'a> Rows<'a> {
                 Files::Table(Box::new(Table { columns, cells: self.cells }))
             }
         };
-        Matches { files, left_out: self.left_out, changed_files }
+        let names = self.names.into_iter().flatten().map(|(_, name)| name).collect();
+        Matches { files, names, left_out: self.left_out, changed_files }
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct Matches {
     pub files: Files,
+    // <llm-prose>
+    /// Matching file names for a trigger's command, or empty unless the search ran for
+    /// `Audience::Trigger`. They follow the order of `files`, but also include files left
+    /// out of `files` because of their names.
+    // </llm-prose>
+    pub names: Vec<RowName>,
     pub left_out: LeftOut,
     // <llm-prose>
     /// Files that changed after the search found them. In `files`, their hash or symlink
@@ -181,6 +213,15 @@ pub struct Matches {
 struct ContentRow {
     path: RelPath,
     version: Version,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowName(Box<[u8]>);
+
+impl RowName {
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
 }
 
 // <llm-prose>
@@ -224,6 +265,15 @@ impl Files {
         match self {
             Self::List(files) => files.is_empty(),
             Self::Table(table) => table.cells.is_empty(),
+        }
+    }
+
+    pub fn truncate(&mut self, limit: usize) {
+        match self {
+            Self::List(files) => files.truncate(limit),
+            Self::Table(table) => {
+                table.cells.truncate(limit.saturating_mul(table.columns.len()));
+            }
         }
     }
 }
@@ -343,6 +393,23 @@ mod tests {
             reorder(&mut cells, width, &order);
             let expected = order.iter().flat_map(|row| row * width..(row + 1) * width);
             assert_eq!(cells, expected.collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn a_limit_counts_files() {
+        let table = |height: i64| {
+            let columns = vec!["size".to_owned(), "ino".to_owned()];
+            let cells = (0..height * 2).map(Value::Int).collect();
+            Files::Table(Box::new(Table { columns, cells }))
+        };
+        let list = |len: i64| Files::List((0..len).map(Value::Int).collect());
+        for (limit, left) in [(0, 0), (2, 2), (3, 3), (usize::MAX, 3)] {
+            for files in [table as fn(i64) -> Files, list] {
+                let mut truncated = files(3);
+                truncated.truncate(limit);
+                assert_eq!(truncated, files(left));
+            }
         }
     }
 }

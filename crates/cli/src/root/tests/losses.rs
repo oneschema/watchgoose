@@ -2,7 +2,68 @@
 
 use super::*;
 use crate::registry::testing::{MovedAway, write_unnoticed};
+use rustix::process::geteuid;
 use std::time::SystemTime;
+
+#[test]
+fn a_trigger_from_before_a_forgotten_deletion_gets_everything() {
+    let test = TestRoot::new();
+    let root = &test.root;
+    let path = root.path().join("file");
+    fs::write(&path, "").expect("file written");
+    block(root.sync_fully(None)).expect("the root can be read");
+    let before = root.latest_clock().tick;
+    fs::remove_file(&path).expect("file removed");
+    block(root.sync_fully(None)).expect("the root can be read");
+    let query = parse_query(&[]);
+    for is_fresh in [false, true] {
+        let output = block(root.changes_since(
+            &query,
+            Some(Position { since: before, forgotten: Tick(0) }),
+            Audience::Client,
+            &Caller::internal(),
+        ));
+        let output = output.expect("the query is valid");
+        assert_eq!(output.is_fresh_instance, is_fresh);
+        block(root.forget_deleted(Duration::ZERO)).expect("the root is watched");
+    }
+}
+
+#[test]
+fn a_warning_is_as_old_as_the_answer() {
+    if geteuid().is_root() {
+        println!("skipped: the superuser can read every directory");
+        return;
+    }
+    let test = TestRoot::new();
+    let root = &test.root;
+    let dir = root.path().join("dir");
+    fs::create_dir(&dir).expect("directory created");
+    fs::write(dir.join("file"), "").expect("file written");
+    let set_mode = |root: &Arc<Root>, mode: u32| {
+        let permissions = fs::Permissions::from_mode(mode);
+        fs::set_permissions(root.path().join("dir"), permissions).expect("mode set");
+        block(root.update(SyncMode::Crawl, None)).expect("the root can be read");
+    };
+    for (before, after) in [(0, 0o700), (0o700, 0)] {
+        set_mode(root, before);
+        let changed = root.clone();
+        root.hooks().after_search = Some(Box::new(move || set_mode(&changed, after)));
+        let output = block(root.changes_since(
+            &parse_query(&[]),
+            None,
+            Audience::Trigger,
+            &Caller::internal(),
+        ));
+        let output = output.expect("the query is valid");
+        let has_file = output.names.iter().any(|name| name.as_bytes() == b"dir/file");
+        assert_eq!(has_file, before != 0);
+        assert_eq!(output.unreadable.is_empty(), has_file);
+        assert_eq!(output.warning.is_none(), has_file, "{:?}", output.warning);
+        assert_eq!(root.view_for_test().unreadable().is_empty(), after != 0);
+    }
+    set_mode(root, 0o700);
+}
 
 // <llm-prose>
 // Even after the daemon crawls the tree again, a client may have observed a file state
@@ -72,6 +133,42 @@ fn an_answer_says_that_events_were_lost() {
     block(root.sync_fully(None)).expect("the root can be read");
     assert!(!is_known_to_be_empty(), "a sync makes up for the loss");
     assert_eq!(run(), None);
+}
+
+#[test]
+fn a_root_that_cant_be_listed_loses_no_files() {
+    if geteuid().is_root() {
+        println!("skipped: the superuser can read every directory");
+        return;
+    }
+    let test = TestRoot::new();
+    let root = &test.root;
+    fs::write(root.path().join("file"), "").expect("file written");
+    block(root.sync_fully(None)).expect("the root can be read");
+    let before = root.latest_clock().tick;
+    let set_mode = |mode: u32| {
+        let permissions = fs::Permissions::from_mode(mode);
+        fs::set_permissions(root.path(), permissions).expect("mode set");
+    };
+    set_mode(0o300);
+    // <llm-prose>
+    // `Root::update` would end the watch on this error, so we call the library's `sync`
+    // directly.
+    // </llm-prose>
+    let outcome = block(root.watched.sync(SyncMode::Crawl, None));
+    let output = block(root.changes_since(
+        &parse_query(&[]),
+        None,
+        Audience::Trigger,
+        &Caller::internal(),
+    ));
+    set_mode(0o700);
+    outcome.expect_err("the root can't be listed");
+    let output = output.expect("the query is valid");
+    let names: Vec<_> = output.names.iter().map(RowName::as_bytes).collect();
+    assert_eq!(names, [b"file"]);
+    assert_eq!(output.clock.tick, before);
+    block(root.sync_fully(None)).expect("the root can be read again");
 }
 
 // <llm-prose>
@@ -152,6 +249,56 @@ fn a_complete_list_comes_once_on_a_quiet_root() {
         block(root.forget_deleted(Duration::ZERO)).expect("the root is watched");
         assert_eq!([ask(), ask(), ask()], [true, false, false]);
     }
+}
+
+// <llm-prose>
+// If a client passes a clock with a tick watchy hasn't reached yet, watchy mustn't treat
+// it as unusable. Doing so would match every file until the tick caught up, when
+// unchanged files would silently stop matching without appearing in a delta.
+// </llm-prose>
+#[test]
+fn a_future_clock_in_an_expression_means_the_same_when_it_has_passed() {
+    let test = TestRoot::new();
+    let root = &test.root;
+    fs::write(root.path().join("file"), "").expect("file written");
+    block(root.sync_fully(None)).expect("the root can be read");
+    let now = root.latest_clock();
+    let future = Clock { tick: Tick(now.tick.0 + 2), ..now };
+    let term = ["since", &future.to_string()].map(Value::text);
+    let query = parse_query(&[
+        ("expression", Value::Array(term.to_vec())),
+        ("fields", Value::Array(["name", "exists"].map(Value::text).to_vec())),
+    ]);
+    let run = |position: Option<Position>| {
+        let caller = Caller::internal();
+        let output =
+            block(root.changes_since(&query, position, Audience::Client, &caller));
+        output.expect("the query is valid")
+    };
+    let mut known = BTreeMap::new();
+    let mut fold = |output: QueryOutput| {
+        if output.is_fresh_instance {
+            known.clear();
+        }
+        let Value::Table(files) = Value::from(output.files) else {
+            panic!("the query asks for two fields");
+        };
+        for row in files.rows() {
+            let [name, exists] = row else { panic!("there are two fields: {row:?}") };
+            let name = name.as_str().expect("the name is UTF-8").to_owned();
+            known.insert(name, exists.clone());
+        }
+        known.retain(|_, exists| *exists == Value::Bool(true));
+        known.clone()
+    };
+    let first = run(None);
+    let before = first.position();
+    assert_eq!(fold(first), BTreeMap::new());
+    while root.latest_clock().tick <= future.tick {
+        block(root.sync_fully(None)).expect("the root can be read");
+    }
+    let folded = fold(run(Some(before)));
+    assert_eq!(folded, fold(run(None)));
 }
 
 #[test]

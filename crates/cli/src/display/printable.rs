@@ -7,7 +7,7 @@ use watchy_types::paths::PathBytes;
 // <llm-prose>
 /// Text escaped so it can't control the terminal.
 ///
-/// File and client names can contain anything, so all text passes through this
+/// File, trigger, and client names can contain anything, so all text passes through this
 /// type before it's written:
 ///
 /// - `a\nb` (a newline) becomes `a\u{a}b`.
@@ -53,6 +53,14 @@ impl Printable {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    // <llm-prose>
+    /// Our prose uses backticks to mark commands, so external text (such as from a
+    /// project's `.watchmanconfig`) must not contain them.
+    // </llm-prose>
+    pub fn without_backticks(&self) -> String {
+        self.0.replace('`', r"\u{60}")
     }
 
     pub fn width(&self) -> usize {

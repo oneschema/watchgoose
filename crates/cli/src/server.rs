@@ -21,6 +21,7 @@ use crate::{
     session::{Host, Mode, WATCHMAN_VERSION},
     system::{
         ListenError, Listener, StopSignal, StopSignals, Stream, lock_path, peer_of,
+        prepare_signals,
     },
     user_config::UserConfig,
     value::Value,
@@ -113,6 +114,7 @@ impl Server {
         let pid_lock =
             paths.pid_file.as_deref().map(DaemonLock::acquire_pid_file).transpose()?;
 
+        prepare_signals().map_err(ServerError::Signals)?;
         let runtime =
             runtime::start(Workers::OnePerCore).map_err(ServerError::Runtime)?;
         let entered = runtime.enter();
@@ -282,7 +284,10 @@ async fn force_exit(mut signals: StopSignals, signal: Option<StopSignal>, log: L
         sleep(LAST_LINE_TIMEOUT).await;
         process::exit(1);
     });
-    log.finish_with("listener", &reason);
+    log.finish_with(
+        "listener",
+        &format!("{reason}. Commands of triggers may go on running"),
+    );
     process::exit(1);
 }
 

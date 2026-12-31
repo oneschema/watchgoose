@@ -7,6 +7,17 @@ use tokio::{
     signal::unix::{Signal as SignalStream, SignalKind, signal},
 };
 
+// <llm-prose>
+/// Unblocks `SIGCHLD`, which the parent process may have blocked, so triggers can detect
+/// when their commands exit.
+///
+/// Call this before starting the Tokio runtime, because Tokio's threads inherit this
+/// thread's signal mask.
+// </llm-prose>
+pub fn prepare_signals() -> io::Result<()> {
+    SigSet::from(Signal::SIGCHLD).thread_unblock().map_err(io::Error::from)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StopSignal {
     Hangup,

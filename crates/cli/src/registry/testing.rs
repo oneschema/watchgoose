@@ -19,7 +19,10 @@ use rustix::{
 use std::sync::mpsc as std_mpsc;
 use std::{env, fs, process::Command, sync::LazyLock, thread, time::Duration};
 #[cfg(target_os = "linux")]
-use std::{fs::Permissions, os::unix::fs::PermissionsExt};
+use std::{
+    fs::Permissions,
+    os::unix::fs::{PermissionsExt, symlink},
+};
 use tempfile::TempDir;
 #[cfg(target_os = "linux")]
 use tokio::{
@@ -95,6 +98,21 @@ pub(crate) fn parse_query(entries: &[(&str, Value)]) -> Arc<Query> {
     let spec = entries.iter().map(|(key, value)| ((*key).to_owned(), value.clone()));
     let query = Query::parse(&spec.collect(), CaseSensitivity::Sensitive);
     Arc::new(query.expect("the query is valid"))
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn trigger(name: &str, command: &str) -> Value {
+    Value::object([
+        ("name", Value::text(name)),
+        ("command", Value::Array(vec![Value::text(command)])),
+        ("expression", Value::Array(vec![Value::text("false")])),
+    ])
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn trigger_spec(root: &Root, name: &str, command: &str) -> TriggerSpec {
+    let definition = TriggerDefinition::new(trigger(name, command));
+    TriggerSpec::parse(definition, root).expect("the trigger is valid")
 }
 
 pub(crate) fn wait_until<F: FnMut() -> bool>(what: &str, mut is_done: F) {
@@ -186,6 +204,32 @@ impl Drop for ClosedAbove {
 impl Drop for MovedAway {
     fn drop(&mut self) {
         fs::rename(&self.to, &self.from).expect("root renamed back");
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) struct ReplacedAbove {
+    above: PathBuf,
+    away: PathBuf,
+}
+
+#[cfg(target_os = "linux")]
+impl ReplacedAbove {
+    pub(crate) fn new(root: &Root) -> Self {
+        let above = root.path().parent().expect("the root is in a directory").to_owned();
+        let away = above.with_added_extension("away");
+        fs::rename(&above, &away).expect("directory renamed");
+        fs::create_dir_all(away.join("new/root")).expect("directories created");
+        symlink(away.join("new"), &above).expect("symlink created");
+        Self { above, away }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for ReplacedAbove {
+    fn drop(&mut self) {
+        fs::remove_file(&self.above).expect("symlink removed");
+        fs::rename(&self.away, &self.above).expect("directory renamed back");
     }
 }
 

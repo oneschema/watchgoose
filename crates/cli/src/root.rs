@@ -32,9 +32,9 @@ use crate::{
     events::EventSender,
     held::HeldChanges,
     names::{CursorName, StateName, SubscriptionName},
-    query::{Freshness, Position, Query, Settle},
+    query::{Audience, Freshness, Position, Query, Settle},
     registry::{Registry, WatchKey},
-    rows::Files,
+    rows::{Files, RowName},
     runtime::{FreeOnPool, blocking},
     system::{canonicalize, plain_path},
     utf8::LeftOut,
@@ -45,7 +45,7 @@ use crate::{
     inspect::Inspect,
     sync_gate::{HeldSyncs, SyncGate},
 };
-use actor::{Message, Reply, RootStatus};
+use actor::{Message, RETRY_DELAY, Reply, RootStatus};
 use comparisons::ComparisonRequest;
 use evaluation::{Evaluation, Scope};
 use queries::{StartedQueries, Step};
@@ -101,6 +101,7 @@ pub struct Root {
     comparison_room: Arc<Semaphore>,
     started_queries: StartedQueries,
     status: watch::Receiver<RootStatus>,
+    settled: watch::Sender<()>,
     hashes: FreeOnPool<HashCache>,
     registry: Registry,
     #[cfg(test)]
@@ -152,6 +153,7 @@ impl Root {
             comparison_room: Arc::new(Semaphore::new(1)),
             started_queries,
             status,
+            settled: watch::Sender::new(()),
             hashes: FreeOnPool::new(HashCache::new(settings.max_hashes)),
             registry,
             #[cfg(test)]
@@ -210,8 +212,36 @@ impl Root {
         self.settings.idle_reap_age
     }
 
+    pub fn readiness(&self, view: &View) -> Readiness {
+        // <llm-prose>
+        // If syncs start working again without finding a change, nothing is announced, so
+        // the trigger must look again itself.
+        // </llm-prose>
+        if view.failing().is_some() {
+            return Readiness::NotYet { ready_at: Some(Instant::now() + RETRY_DELAY) };
+        }
+        if view.lacks_changes() || is_vcs_busy(view) {
+            return Readiness::NotYet { ready_at: None };
+        }
+        let changed = view.last_news_at();
+        if changed.elapsed() >= self.settings.settle {
+            return Readiness::Ready;
+        }
+        Readiness::NotYet { ready_at: changed.checked_add(self.settings.settle) }
+    }
+
     pub fn announce_recovery(&self) {
         self.send(Message::AnnounceRecovery);
+    }
+
+    // <llm-prose>
+    /// Returns a receiver notified after file changes, after lost events or recovery from
+    /// them, and after forgotten deletions. Each receiver counts as a listener.
+    // </llm-prose>
+    pub fn settles(&self) -> watch::Receiver<()> {
+        let receiver = self.settled.subscribe();
+        self.send(Message::NewListener);
+        receiver
     }
 
     pub async fn synced_clock(
@@ -257,7 +287,7 @@ impl Root {
     }
 
     // <llm-prose>
-    /// Returns the newest snapshot for a subscription reacting to a change.
+    /// Returns the newest snapshot for a subscription or trigger reacting to a change.
     ///
     /// Requests that synced must use their own sync's snapshot instead. If a sync failed
     /// partway through, this snapshot can leave out existing files, so check
@@ -448,6 +478,7 @@ impl Root {
         let evaluation = Evaluation {
             root: self.clone(),
             query: query.clone(),
+            audience: Audience::Client,
             scope,
             caller: caller.clone(),
         };
@@ -461,6 +492,27 @@ impl Root {
         let output = evaluation.answer(snapshot, new_base, limit).await?;
         let merge_base = CheckedBase { base: merge_base, failure: None };
         Ok(QueryOutput { merge_base: Some(merge_base), ..output })
+    }
+
+    // <llm-prose>
+    /// Searches the newest view without syncing. Triggers call this because the root
+    /// wakes them only after the view has the changes.
+    // </llm-prose>
+    pub async fn changes_since(
+        self: &Arc<Self>,
+        query: &Arc<Query>,
+        position: Option<Position>,
+        audience: Audience,
+        caller: &Caller,
+    ) -> Result<QueryOutput, CommandError> {
+        let evaluation = Evaluation {
+            root: self.clone(),
+            query: query.clone(),
+            audience,
+            scope: Scope::ChangesSince(position),
+            caller: caller.clone(),
+        };
+        evaluation.answer(self.announced_snapshot()?, None, None).await
     }
 
     // <llm-prose>
@@ -850,6 +902,19 @@ pub(crate) struct TestHooks {
     pub(crate) after_search: Option<TestHook>,
     pub(crate) before_comparison: Option<TestHook>,
     pub(crate) before_cursor_moves: Option<TestHook>,
+    pub(crate) before_redirect: Option<TestHook>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Readiness {
+    Ready,
+    NotYet {
+        // <llm-prose>
+        /// `None` when the tree must be read again first or a lock file must clear. The
+        /// root announces both.
+        // </llm-prose>
+        ready_at: Option<Instant>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -864,10 +929,15 @@ pub struct QueryOutput {
     pub merge_base: Option<CheckedBase>,
     pub is_fresh_instance: bool,
     pub files: Files,
+    // <llm-prose>
+    /// Populated only for triggers (`Audience::Trigger`).
+    // </llm-prose>
+    pub names: Vec<RowName>,
     pub left_out: LeftOut,
     pub forgotten: Tick,
     pub has_lost_events: bool,
     pub is_failing: bool,
+    pub readiness: Readiness,
     // <llm-prose>
     /// Whether `relative_root` (or the root, if unset) may have changed. `files` never
     /// includes that directory itself.

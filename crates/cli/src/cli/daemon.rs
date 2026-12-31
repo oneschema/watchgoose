@@ -91,7 +91,8 @@ pub fn run_daemon(
     problems.extend(priority_problem());
     if let Err(error) = closed {
         problems.push(format!(
-            "files that were open when the daemon started may stay open: {error}"
+            "files that were open when the daemon started may stay open, also in the \
+             commands of triggers: {error}"
         ));
     }
     if let Err(error) = raise_file_limit() {
