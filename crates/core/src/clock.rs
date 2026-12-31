@@ -5,7 +5,10 @@
 //! with the same timestamps, so watchy could miss the write.
 // </llm-prose>
 
-use crate::stat::{Stat, Timestamp};
+use crate::{
+    dirs::DirSys,
+    stat::{Stat, Timestamp},
+};
 use std::time::Duration;
 
 // <llm-prose>
@@ -149,6 +152,10 @@ impl Moment {
         uptime_after: Duration,
     ) -> Self {
         Self { uptime_before, clock, uptime_after }
+    }
+
+    pub(crate) fn now<D: DirSys>(dirs: &mut D) -> Self {
+        Self::new(dirs.uptime(), dirs.now(), dirs.uptime())
     }
 
     fn latest_start(self) -> i128 {

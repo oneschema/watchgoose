@@ -492,3 +492,50 @@ pub struct WatcherStats {
     // </llm-prose>
     pub events: u64,
 }
+
+// <llm-prose>
+/// Called when a name may have been created, deleted, renamed, mounted, or unmounted.
+///
+/// Everything at `path` counts as changed because the kernel reuses device numbers. We
+/// reread it even with a matching inode number, because another process can move a
+/// directory away and back while watchy reads below it.
+// </llm-prose>
+pub(crate) fn push_name_hints(hints: &mut Vec<Hint>, path: &RelPath) {
+    if let Some(parent) = path.parent() {
+        hints.push(Hint {
+            path: parent,
+            scope: Scope::Listing,
+            evidence: Evidence::Look,
+        });
+    }
+    hints.push(Hint {
+        path: path.clone(),
+        scope: Scope::Subtree,
+        evidence: Evidence::Event,
+    });
+}
+
+// <llm-prose>
+/// Stops after `queued` bytes or events rather than draining the queue, because other
+/// processes can keep filling it.
+///
+/// If a read fails, the caller must still use `events`, because the kernel won't deliver
+/// them again.
+// </llm-prose>
+pub(crate) fn read_queued<T, F>(
+    queued: usize,
+    events: &mut Vec<T>,
+    mut read: F,
+) -> Result<(), Errno>
+where
+    F: FnMut(&mut Vec<T>) -> Result<usize, Errno>,
+{
+    let mut taken = 0;
+    while taken < queued {
+        match read(events)? {
+            0 => break,
+            count => taken += count,
+        }
+    }
+    Ok(())
+}

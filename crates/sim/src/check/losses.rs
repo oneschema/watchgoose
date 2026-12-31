@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: MPL-2.0
+
+// <llm-prose>
+//! Checks whether each failed barrier had a real cause.
+//!
+//! A failed barrier triggers a crawl, which leaves the view right no matter what else
+//! went wrong. A platform that fails needlessly would otherwise hide its other bugs.
+// </llm-prose>
+
+use crate::world::World;
+use std::collections::BTreeSet;
+use watchy_core::{
+    errno::Errno,
+    platform::{Barrier, LossReason},
+};
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct Losses {
+    explained_overflows: usize,
+    // <llm-prose>
+    /// Errors from the previous barrier.
+    // </llm-prose>
+    last_errors: BTreeSet<Errno>,
+    pub(super) unexplained: Option<LossReason>,
+}
+
+impl Losses {
+    pub(super) fn note_barrier(
+        &mut self,
+        world: &World,
+        before: KernelState,
+        barrier: Barrier,
+    ) {
+        let now = KernelState::new(world);
+        let faults = &world.injected[before.faults..];
+        let is_explained = match barrier {
+            Ok(()) => true,
+            Err(LossReason::EventsDropped) => {
+                now.overflows_read > self.explained_overflows
+            }
+            Err(LossReason::SystemCall(error)) => {
+                !faults.is_empty() || self.last_errors.contains(&error)
+            }
+            // <llm-prose>
+            // The engine reports `TooManyPaths`, not a platform.
+            // </llm-prose>
+            Err(
+                LossReason::TimedOut
+                | LossReason::LossUnknown(_)
+                | LossReason::OutOfMemory
+                | LossReason::TooManyEvents
+                | LossReason::TooManyPaths,
+            ) => false,
+        };
+        if let Err(reason) = barrier
+            && !is_explained
+        {
+            self.unexplained = Some(reason);
+        }
+        self.last_errors.clear();
+        match barrier {
+            Err(LossReason::EventsDropped) => {
+                self.explained_overflows = now.overflows_read;
+            }
+            Err(LossReason::SystemCall(_)) => self.last_errors.extend(faults),
+            Err(
+                LossReason::TimedOut
+                | LossReason::LossUnknown(_)
+                | LossReason::OutOfMemory
+                | LossReason::TooManyEvents
+                | LossReason::TooManyPaths,
+            )
+            | Ok(()) => {}
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct KernelState {
+    overflows_read: usize,
+    faults: usize,
+}
+
+impl KernelState {
+    pub(super) fn new(world: &World) -> Self {
+        Self { overflows_read: world.overflows_read, faults: world.injected.len() }
+    }
+}

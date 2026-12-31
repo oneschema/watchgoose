@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use crate::{
+    check::{
+        Checker,
+        coverage::looks_at,
+        seen::{everything, walk},
+    },
+    world::Touched,
+};
+use std::{collections::BTreeSet, mem};
+use watchy_core::{
+    engine::SyncMode,
+    path::RelPath,
+    platform::Platform,
+    stat::{FileKind, Ino},
+    store::State,
+    uncovered::Uncovered,
+};
+
+impl<P: Platform> Checker<P> {
+    pub(super) fn find_hidden_links(&mut self) {
+        let mut world = self.world.borrow_mut();
+        let linked = mem::take(&mut world.linked);
+        let uncovered = self.engine.uncovered().iter();
+        self.known_links = uncovered
+            .filter(|(_, reason)| *reason == Uncovered::SeveralLinks)
+            .filter_map(|(path, _)| {
+                Some((path.clone(), self.store.get(path)?.stat()?.id))
+            })
+            .collect();
+        self.hidden_links.extend(linked);
+        self.hidden_links.retain(|file| world.fs.exists(*file));
+        self.discoverable.clear();
+        if self.hidden_links.is_empty() {
+            return;
+        }
+        if let Ok(root) = world.root_ino() {
+            for (path, seen) in walk(&world.fs, root) {
+                let file = seen.stat().and_then(|stat| world.fs.object_of(stat));
+                if let Some(file) = file {
+                    self.discoverable.entry(file).or_default().push(path);
+                }
+            }
+        }
+    }
+
+    // <llm-prose>
+    /// Deleting a file's other hard links doesn't make it covered again, because a
+    /// program may still have it open through a deleted name.
+    // </llm-prose>
+    pub(super) fn check_links(&self, touched: &Touched) -> Result<(), String> {
+        for (path, id) in &self.known_links {
+            let id_now = match self.store.get(path) {
+                Some(State::Leaf { stat, .. }) => Some(stat.id),
+                Some(
+                    State::Dir { .. }
+                    | State::UnreadableDir { .. }
+                    | State::StatFailed(_),
+                )
+                | None => None,
+            };
+            if id_now == Some(*id)
+                && !touched.contains(path)
+                && self.engine.uncovered().get(path) != Some(Uncovered::SeveralLinks)
+                && !self.engine.platform().refused.contains(path)
+            {
+                return Err(format!(
+                    "watchy has forgotten that {path:?} had several links"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    // <llm-prose>
+    // Called after a sync. Watchy had to find a file's hard links if the sync could see
+    // at least two names for it inside the root beforehand and it didn't change during
+    // the sync.
+    // </llm-prose>
+    pub(super) fn reveal_links(&mut self, touched: &Touched, mode: SyncMode) {
+        if self.hidden_links.is_empty() {
+            return;
+        }
+        let world = self.world.borrow();
+        let is_noticed = |path: &RelPath| {
+            let is_unseen = self.hidden.as_ref().is_some_and(|hidden| {
+                hidden.visibility.hides_contents()
+                    && *path != hidden.path
+                    && path.is_at_or_below(&hidden.path)
+            });
+            let state = self.store.get(path);
+            !is_unseen
+                && state.is_some_and(|state| state.stat().is_some())
+                && path.ancestors().all(|dir| {
+                    let state = self.store.get(&dir);
+                    state.is_some_and(|state| state.error().is_none())
+                        && self
+                            .engine
+                            .uncovered()
+                            .get(&dir)
+                            .is_none_or(|reason| looks_at(mode, reason))
+                })
+        };
+        let known: BTreeSet<Ino> = everything(&self.store)
+            .values()
+            .filter_map(State::stat)
+            .filter(|stat| stat.kind != FileKind::Dir && stat.nlink > 1)
+            .map(|stat| stat.id.ino)
+            .collect();
+        self.hidden_links.retain(|file| {
+            let settled_names = self.discoverable.get(file).map_or(0, |paths| {
+                paths
+                    .iter()
+                    .filter(|path| !touched.contains(path) && is_noticed(path))
+                    .count()
+            });
+            let had_a_chance = settled_names > 1 && !touched.objects.contains(file);
+            world.fs.exists(*file) && !had_a_chance && !known.contains(&file.ino)
+        });
+    }
+}

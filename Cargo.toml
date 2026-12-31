@@ -16,6 +16,7 @@ dhat = "0.3.3"
 hegeltest = "0.54.8"
 thiserror = "2"
 unicode-normalization = "0.1"
+watchy-core = { path = "crates/core" }
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(watchy_nightly)'] }

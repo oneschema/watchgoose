@@ -1,0 +1,810 @@
+// SPDX-License-Identifier: MPL-2.0
+
+// <llm-prose>
+//! Runs watchy against the simulated file system and checks promises P1 to P5 from
+//! `docs/design.md`.
+//!
+//! The `check_...` functions here verify watchy and aren't the background checks of
+//! `SyncMode::Check`.
+// </llm-prose>
+
+mod callers;
+pub mod coverage;
+mod links;
+mod looks;
+mod losses;
+pub mod observed;
+pub mod seen;
+mod watches;
+
+use crate::{
+    check::{
+        callers::{Caller, Folded, WaitingCaller},
+        coverage::looks_at,
+        observed::Observed,
+        seen::{Seen, diff, everything, visible, walk},
+    },
+    fs::{Object, SimFs, Version},
+    hidden::Hidden,
+    owed::{Owed, Report},
+    world::{OpenedFile, Scheduled, SharedWorld, Touched},
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    iter, mem,
+};
+use watchy_core::{
+    engine::{CrawlReason, Engine, Limits, RootUnavailable, SyncMode},
+    path::RelPath,
+    platform::{LossReason, Platform},
+    stat::{FileId, FileKind, Gid, Ino, Permissions, Stat, Timestamp, Uid},
+    store::{Doubts, Evidence, HiddenPaths, State, Store, Tick, Visibility},
+    uncovered::Uncovered,
+};
+
+#[derive(Clone, Debug)]
+pub struct Checker<P> {
+    world: SharedWorld,
+    pub case: String,
+    pub engine: Engine<Observed<P>>,
+    limits: Limits,
+    pub store: Store,
+    pub changes_left_after_sync: usize,
+    // <llm-prose>
+    // Files whose writes watchy may miss, such as a write through a hard link outside the
+    // root, so the checker can excuse out-of-date state for them.
+    // </llm-prose>
+    hidden_links: BTreeSet<Object>,
+    // <llm-prose>
+    // Watchy notices a setback only at the end of a sync, so the sync can have relied on
+    // repeated timestamps.
+    // </llm-prose>
+    has_setback: bool,
+    known_links: Vec<(RelPath, FileId)>,
+    discoverable: BTreeMap<Object, Vec<RelPath>>,
+    caller: Caller,
+    slow_caller: Caller,
+    waiting_caller: WaitingCaller,
+    named_in_failed_syncs: BTreeSet<RelPath>,
+    early_caller: Caller,
+    syncs: u32,
+    has_read_tree: bool,
+    contents: BTreeMap<RelPath, Version>,
+    // <llm-prose>
+    // A fresh result doesn't clear this, because the daemon's hash cache isn't cleared
+    // either.
+    // </llm-prose>
+    cached: BTreeMap<RelPath, (Tick, Version)>,
+    hidden: Option<Hidden>,
+    unread: BTreeSet<RelPath>,
+    owed: Owed,
+}
+
+impl<P: Platform> Checker<P> {
+    pub fn new<F: FnOnce(SharedWorld) -> P>(world: &SharedWorld, platform: F) -> Self {
+        let platform = platform(world.clone());
+        Self {
+            engine: Engine::new(Observed::new(world.clone(), platform)),
+            limits: Limits::default(),
+            world: world.clone(),
+            case: String::new(),
+            store: Store::new(),
+            changes_left_after_sync: 0,
+            hidden_links: BTreeSet::new(),
+            has_setback: false,
+            known_links: Vec::new(),
+            discoverable: BTreeMap::new(),
+            caller: Caller::default(),
+            slow_caller: Caller::default(),
+            waiting_caller: WaitingCaller::default(),
+            named_in_failed_syncs: BTreeSet::new(),
+            early_caller: Caller::default(),
+            syncs: 0,
+            has_read_tree: false,
+            contents: BTreeMap::new(),
+            cached: BTreeMap::new(),
+            hidden: None,
+            unread: BTreeSet::new(),
+            owed: Owed::default(),
+        }
+    }
+
+    pub fn set_limits(&mut self, limits: Limits) {
+        self.limits = limits;
+        self.engine.set_limits(limits);
+    }
+
+    // <llm-prose>
+    /// Gives `path` and every path below it `visibility`.
+    ///
+    /// Normally `Visibility::Hidden` hides only one path, while here it also applies to
+    /// every path below `path`. This replaces the store with an empty one, so call it
+    /// before the first sync.
+    // </llm-prose>
+    pub fn hide(&mut self, path: RelPath, visibility: Visibility) {
+        let hidden = Hidden { path, visibility };
+        self.hidden = Some(hidden.clone());
+        self.store = Store::with_hidden(Some(HiddenPaths::new(move |path| {
+            let is_included = path.is_at_or_below(&hidden.path);
+            if is_included { hidden.visibility } else { Visibility::Reported }
+        })));
+    }
+
+    // <llm-prose>
+    /// Runs one sync and checks watchy's promises.
+    ///
+    /// Changes in `during` run while the sync is in progress, or after the checks if they
+    /// aren't due yet.
+    // </llm-prose>
+    pub fn round(
+        &mut self,
+        during: Vec<Scheduled>,
+        mode: SyncMode,
+    ) -> Result<(), String> {
+        let (synced, touched) = self.sync_during(during, mode)?;
+        self.check_promises(synced, &touched, mode)?;
+        self.finish_round();
+        Ok(())
+    }
+
+    #[track_caller]
+    pub fn expect_round(&mut self, during: Vec<Scheduled>, mode: SyncMode) {
+        let outcome = self.round(during, mode);
+        self.expect(outcome);
+    }
+
+    #[track_caller]
+    pub fn expect_faulted_round(&mut self, during: Vec<Scheduled>, mode: SyncMode) {
+        let outcome = self.faulted_round(during, mode);
+        self.expect(outcome);
+    }
+
+    #[track_caller]
+    pub fn expect_unchecked_round(&mut self, during: Vec<Scheduled>, mode: SyncMode) {
+        let outcome = self.unchecked_round(during, mode);
+        self.expect(outcome);
+    }
+
+    #[track_caller]
+    pub fn expect(&self, outcome: Result<(), String>) {
+        if let Err(message) = outcome {
+            panic!("{}: {message}\n{}", self.case, self.world.borrow().log());
+        }
+    }
+
+    fn check_after_failures(
+        &mut self,
+        synced: Result<(), RootUnavailable>,
+        touched: &Touched,
+        mode: SyncMode,
+    ) -> Result<(), String> {
+        let is_answer = answers_a_query(mode);
+        let has_failed = !self.world.borrow().injected.is_empty();
+        if is_answer && !has_failed {
+            return self.check_promises(synced, touched, mode);
+        }
+        if let Err(error) = synced {
+            return self.check_failure(error, touched);
+        }
+        self.store.check_invariants();
+        self.reveal_links(touched, mode);
+        self.fold(mode)?;
+        if is_answer {
+            self.check_owed()?;
+            self.check_errors_are_visible(touched, mode)?;
+        }
+        Ok(())
+    }
+
+    // <llm-prose>
+    /// Runs a sync without comparing the view to the file system, for rounds where an
+    /// out-of-date result is legitimate.
+    ///
+    /// Deltas still have to fold (P2).
+    // </llm-prose>
+    pub fn unchecked_round(
+        &mut self,
+        during: Vec<Scheduled>,
+        mode: SyncMode,
+    ) -> Result<(), String> {
+        let (synced, _) = self.sync_during(during, mode)?;
+        if synced.is_ok() {
+            self.store.check_invariants();
+            self.fold(mode)?;
+        }
+        self.finish_round();
+        Ok(())
+    }
+
+    pub fn faulted_round(
+        &mut self,
+        during: Vec<Scheduled>,
+        mode: SyncMode,
+    ) -> Result<(), String> {
+        let (synced, touched) = self.sync_during(during, mode)?;
+        self.check_after_failures(synced, &touched, mode)?;
+        self.finish_round();
+        Ok(())
+    }
+
+    fn finish_round(&mut self) {
+        self.world.borrow_mut().run_scheduled();
+    }
+
+    fn sync_during(
+        &mut self,
+        during: Vec<Scheduled>,
+        mode: SyncMode,
+    ) -> Result<(Result<(), RootUnavailable>, Touched), String> {
+        self.start_sync(during, mode);
+        let paths_before =
+            self.needs_reasons_to_look(mode).then(|| everything(&self.store));
+        let uncovered_before = self.engine.uncovered().iter();
+        let own_looks: BTreeSet<RelPath> = uncovered_before
+            .filter(|(_, reason)| looks_at(mode, *reason))
+            .map(|(path, _)| path.clone())
+            .collect();
+        let stats_before = self.world.borrow().looks.stats;
+        let setbacks_before = self.world.borrow().setbacks;
+        let had_dropped_hints = self.has_dropped_hints();
+        let before = self.store.now();
+        let view_before = self.view();
+        let prepared = self.engine.prepare(mode, &mut self.store);
+        if self.view() != view_before {
+            return Err("a sync changed the view before it was allowed to".to_owned());
+        }
+        self.early_caller
+            .fold(&self.store, Doubts::Include)
+            .map_err(|error| format!("early caller: {error}"))?;
+        self.note_collected_events();
+        self.world.borrow_mut().wait();
+        let has_dropped_hints = self.has_dropped_hints();
+        let had_loss =
+            mem::take(&mut self.engine.platform_mut().has_loss) || has_dropped_hints;
+        let synced =
+            prepared.and_then(|prepared| self.engine.apply(prepared, &mut self.store));
+        assert!(self.store.now() > before, "each sync has its own clock");
+        self.check_loss(synced, mode, before, had_loss)?;
+        if let Some(reason) = self.engine.platform().losses.unexplained {
+            return Err(format!("{reason:?} was reported without a reason"));
+        }
+        if !had_dropped_hints && (has_dropped_hints || self.has_dropped_hints()) {
+            self.check_dropped_hints()?;
+        }
+        if synced.is_err() {
+            let named = self.named_by_events();
+            self.named_in_failed_syncs.extend(named);
+        }
+        self.has_setback = self.world.borrow().setbacks != setbacks_before;
+        let touched = self.note_synced(synced);
+        if let Some(paths_before) = &paths_before
+            && synced.is_ok()
+            && touched.is_empty()
+        {
+            let stats = self.world.borrow().looks.stats - stats_before;
+            self.check_looks(paths_before, &own_looks, stats)?;
+        }
+        self.check_unopened()?;
+        Ok((synced, touched))
+    }
+
+    fn start_sync(&mut self, during: Vec<Scheduled>, mode: SyncMode) {
+        self.find_hidden_links();
+        {
+            let mut world = self.world.borrow_mut();
+            let new = world.take_reports();
+            self.owed.start_sync(new, &self.store, self.hidden.as_ref());
+            world.take_touched();
+            world.injected.clear();
+            world.note(|| format!("=== sync {mode:?}"));
+            world.schedule(during);
+        }
+        self.engine.platform_mut().forget_looks();
+        if !self.engine.has_pending() {
+            self.engine.platform_mut().hinted.clear();
+        }
+    }
+
+    fn note_collected_events(&mut self) {
+        let mut world = self.world.borrow_mut();
+        self.owed.events_collected(world.take_reports());
+    }
+
+    fn note_synced(&mut self, synced: Result<(), RootUnavailable>) -> Touched {
+        let mut world = self.world.borrow_mut();
+        self.changes_left_after_sync = world.pending_changes();
+        world.note(|| format!("=== synced {synced:?}"));
+        world.take_touched()
+    }
+
+    fn has_dropped_hints(&self) -> bool {
+        let lost = self.engine.lost_events();
+        lost.is_some_and(|lost| lost.reason == LossReason::TooManyPaths)
+    }
+
+    fn check_dropped_hints(&self) -> Result<(), String> {
+        let Observed { hinted, .. } = self.engine.platform();
+        // <llm-prose>
+        // The engine also adds a hint for the root after a failed sync.
+        // </llm-prose>
+        let most_hints = hinted.len() + 1;
+        match self.limits.pending_paths {
+            Some(limit) if most_hints > limit => Ok(()),
+            limit => Err(format!(
+                "{most_hints} hints at most were dropped without a reason, with a limit of \
+                 {limit:?}"
+            )),
+        }
+    }
+
+    // <llm-prose>
+    /// `CrawlReason::RootChanged` returns `false` because a `RootChanged` sync doesn't
+    /// make up for lost events.
+    // </llm-prose>
+    fn has_crawled(&self) -> bool {
+        match self.engine.last_crawl() {
+            Some(
+                CrawlReason::FirstSync
+                | CrawlReason::Requested
+                | CrawlReason::EventsLost(_),
+            ) => true,
+            Some(CrawlReason::RootChanged) | None => false,
+        }
+    }
+
+    fn check_loss(
+        &mut self,
+        synced: Result<(), RootUnavailable>,
+        mode: SyncMode,
+        before: Tick,
+        had_loss: bool,
+    ) -> Result<(), String> {
+        let has_read_tree = synced.is_ok() && self.has_crawled();
+        if !has_read_tree {
+            self.engine.platform_mut().has_loss |= had_loss;
+        }
+        let reason_to_read = match mode {
+            SyncMode::Crawl => Some("a crawl was requested"),
+            SyncMode::Normal | SyncMode::Events | SyncMode::Check => {
+                had_loss.then_some("events were lost")
+            }
+            SyncMode::EventsOnly => None,
+        };
+        if synced.is_ok()
+            && !has_read_tree
+            && let Some(reason) = reason_to_read
+        {
+            return Err(format!("{reason}, and the sync didn't read the tree"));
+        }
+        // <llm-prose>
+        // We can't rely on `CrawlReason::FirstSync` here, because the first read may be a
+        // crawl the test requested.
+        // </llm-prose>
+        let is_first = !self.has_read_tree;
+        self.has_read_tree |= has_read_tree;
+        if has_read_tree && (had_loss || is_first) && self.store.since(before).is_some() {
+            return Err(format!("P3: {before:?} is from before a gap, and still works"));
+        }
+        Ok(())
+    }
+
+    // <llm-prose>
+    /// This applies only to limits where both sides are the same file.
+    // </llm-prose>
+    fn is_known_limit(
+        &self,
+        path: &RelPath,
+        expected: Option<&Seen>,
+        actual: Option<&Seen>,
+    ) -> bool {
+        let [Some(expected), Some(actual)] = [expected, actual] else { return false };
+        expected.stat().map(|stat| stat.id) == actual.stat().map(|stat| stat.id)
+            && self.is_excused(path, expected)
+            && self.is_excused(path, actual)
+    }
+
+    fn is_excused(&self, path: &RelPath, seen: &Seen) -> bool {
+        let Some(stat) = seen.stat() else { return false };
+        let world = self.world.borrow();
+        let has_unknown_change = world
+            .fs
+            .object_of(stat)
+            .is_some_and(|file| self.hidden_links.contains(&file));
+        // <llm-prose>
+        // `has_unknown_change` applies only to covered files, because a check finds
+        // changes without events in uncovered ones anyway.
+        // </llm-prose>
+        has_unknown_change && self.engine.uncovered().get(path).is_none()
+    }
+
+    fn check_promises(
+        &mut self,
+        synced: Result<(), RootUnavailable>,
+        touched: &Touched,
+        mode: SyncMode,
+    ) -> Result<(), String> {
+        if let Err(error) = synced {
+            return self.check_failure(error, touched);
+        }
+        self.store.check_invariants();
+        self.reveal_links(touched, mode);
+        // <llm-prose>
+        // A crawl reads the whole tree again, so we drop older excuses except for
+        // `hidden_links` files that changed during it.
+        // </llm-prose>
+        if self.has_crawled() {
+            self.hidden_links.retain(|file| touched.objects.contains(file));
+        }
+        self.fold(mode)?;
+        self.check_owed()?;
+        self.check_links(touched)?;
+        let real = {
+            let world = self.world.borrow();
+            match world.root_ino() {
+                Ok(root) => Some(self.walk_visible(&world.fs, root)),
+                Err(_) if !touched.is_empty() => None,
+                Err(error) => {
+                    return Err(format!("root is gone but sync passed: {error}"));
+                }
+            }
+        };
+        if let Some(real) = real {
+            let seen = self.view();
+            self.check_fresh(&real, &seen, touched, mode)?;
+            self.read_reported_files(&real, &seen, touched, mode)?;
+        }
+        self.check_reasons_fit_system()?;
+        if touched.is_empty() {
+            self.check_leaks()?;
+            self.check_reasons(mode)?;
+            self.check_watches()?;
+        }
+        Ok(())
+    }
+
+    fn check_errors_are_visible(
+        &self,
+        touched: &Touched,
+        mode: SyncMode,
+    ) -> Result<(), String> {
+        let world = self.world.borrow();
+        let Ok(root) = world.root_ino() else { return Ok(()) };
+        let real = self.walk_visible(&world.fs, root);
+        let seen = self.view();
+        // <llm-prose>
+        // We check `unreadable_paths` instead of `seen`, because callers receive this
+        // list with every result regardless of their query filters.
+        // </llm-prose>
+        let unreadable: BTreeMap<_, _> =
+            self.store.unreadable_paths().into_iter().collect();
+        let Observed { falsely_gone, failed_looks, .. } = self.engine.platform();
+        let has_failed_look = |path: &RelPath| {
+            let error = unreadable.get(path);
+            error.is_some() && error == failed_looks.get(path)
+        };
+        for path in self.wrong_paths(&real, &seen, touched, mode) {
+            let expected = real.get(&path);
+            let actual = seen.get(&path);
+            let mut above = iter::successors(Some(path.clone()), RelPath::parent);
+            let is_excused = above.any(|above| {
+                has_failed_look(&above)
+                    || (actual.is_none() && falsely_gone.contains(&above))
+            });
+            if !is_excused {
+                return Err(format!(
+                    "P5: {path:?} is {expected:?}, but the view has {actual:?} and no \
+                     error"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn check_failure(
+        &self,
+        error: RootUnavailable,
+        touched: &Touched,
+    ) -> Result<(), String> {
+        // <llm-prose>
+        // Operating systems differ in whether they can open an unreadable root, so a sync
+        // doesn't have to fail on one.
+        // </llm-prose>
+        if !touched.contains(&RelPath::root())
+            && self.world.borrow().has_readable_root()
+            && !self.engine.platform().has_failed_at_root
+        {
+            return Err(format!("sync failed although the root is there: {error:?}"));
+        }
+        Ok(())
+    }
+
+    fn named_by_events(&self) -> BTreeSet<RelPath> {
+        let observed = self.engine.platform();
+        let named = observed.hints.iter().filter(|hint| hint.evidence == Evidence::Event);
+        named.map(|hint| hint.path.clone()).collect()
+    }
+
+    fn fold(&mut self, mode: SyncMode) -> Result<(), String> {
+        self.check_unreadable_paths()?;
+        // <llm-prose>
+        // `waiting_caller` requires this sync to report every path in `named`. We clear
+        // `named` after a loss because the engine may have dropped their hints, and we
+        // skip adding event paths when hints are pending because those hints arrived
+        // during this sync.
+        // </llm-prose>
+        let mut named = mem::take(&mut self.named_in_failed_syncs);
+        if self.engine.lost_events().is_some() {
+            named.clear();
+        } else if !self.engine.has_pending() {
+            named.extend(self.named_by_events());
+        }
+        self.waiting_caller
+            .fold(&self.store, mode, &named)
+            .map_err(|error| format!("waiting caller: {error}"))?;
+        let store = &self.store;
+        self.syncs += 1;
+        if self.syncs.is_multiple_of(3) {
+            self.slow_caller
+                .fold(store, Doubts::Include)
+                .map_err(|error| format!("slow caller: {error}"))?;
+        }
+        let mut reported = mem::take(&mut self.unread);
+        let news = self.caller.fold(store, Doubts::Include)?;
+        match news {
+            Folded::Delta(paths) => {
+                self.owed.settle(&paths);
+                reported.extend(paths);
+            }
+            Folded::Fresh => {
+                self.owed.clear();
+                reported.extend(self.caller.folded.keys().cloned());
+                self.contents.clear();
+            }
+        }
+        self.open_files(reported);
+        Ok(())
+    }
+
+    fn open_files(&mut self, reported: BTreeSet<RelPath>) {
+        let world = self.world.borrow();
+        for path in reported {
+            let Some(State::Leaf { stat: reported, .. }) = self.store.get(&path) else {
+                self.contents.remove(&path);
+                continue;
+            };
+            match OpenedFile::open(&world.fs, &path) {
+                Some(opened) if opened.stat == reported => {
+                    self.contents.insert(path.clone(), opened.version);
+                }
+                Some(_) | None => {
+                    self.contents.remove(&path);
+                    self.unread.insert(path);
+                }
+            }
+        }
+    }
+
+    // <llm-prose>
+    /// This checks changes that finished before the sync, even if the same path changed
+    /// again since.
+    // </llm-prose>
+    fn check_owed(&self) -> Result<(), String> {
+        match self.owed.overdue(&self.store) {
+            Some(Report { path, sign }) => Err(format!(
+                "P3: a change of {path:?} was over before the sync, and the caller never \
+                 heard of it ({sign:?})"
+            )),
+            None => Ok(()),
+        }
+    }
+
+    fn check_fresh(
+        &mut self,
+        real: &BTreeMap<RelPath, Seen>,
+        seen: &BTreeMap<RelPath, Seen>,
+        touched: &Touched,
+        mode: SyncMode,
+    ) -> Result<(), String> {
+        let wrong = self.wrong_paths(real, seen, touched, mode);
+        if wrong.is_empty() {
+            return Ok(());
+        }
+        let [expected, actual] = [real, seen].map(|tree| {
+            let mut tree = tree.clone();
+            tree.retain(|path, _| wrong.contains(path));
+            tree
+        });
+        Err(diff("P1: real tree and view", &expected, &actual))
+    }
+
+    // <llm-prose>
+    /// If the system clock moves back during a sync, a new `A` can reuse the inode number
+    /// and timestamps of a deleted `a`, so on a case-insensitive volume a stat of `a`
+    /// shows no change.
+    // </llm-prose>
+    fn is_touched(&self, path: &RelPath, touched: &Touched) -> bool {
+        touched.contains(path)
+            || (self.has_setback
+                && self.world.borrow().fs.ignores_case()
+                && touched.contains_spelling(path))
+    }
+
+    fn wrong_paths(
+        &self,
+        real: &BTreeMap<RelPath, Seen>,
+        seen: &BTreeMap<RelPath, Seen>,
+        touched: &Touched,
+        mode: SyncMode,
+    ) -> BTreeSet<RelPath> {
+        let paths: BTreeSet<&RelPath> = real.keys().chain(seen.keys()).collect();
+        let mut wrong = BTreeSet::new();
+        for path in paths {
+            let expected = real.get(path);
+            let actual = seen.get(path);
+            let is_right = expected == actual
+                || self.is_touched(path, touched)
+                || self.is_known_limit(path, expected, actual)
+                || self.is_left_to_check(path, real, seen, mode);
+            if !is_right {
+                wrong.insert(path.clone());
+            }
+        }
+        wrong
+    }
+
+    fn walk_visible(&self, fs: &SimFs, root: Ino) -> BTreeMap<RelPath, Seen> {
+        let mut found = walk(fs, root);
+        self.leave_out_hidden(&mut found);
+        found
+    }
+
+    fn view(&self) -> BTreeMap<RelPath, Seen> {
+        let mut found = visible(&self.store);
+        self.leave_out_hidden(&mut found);
+        found
+    }
+
+    fn is_unopened(&self, path: &RelPath) -> bool {
+        self.hidden.as_ref().is_some_and(|hidden| {
+            hidden.visibility.hides_contents() && *path == hidden.path
+        })
+    }
+
+    // <llm-prose>
+    /// For an unopened directory, only the ID and kind have to be right.
+    // </llm-prose>
+    fn leave_out_hidden(&self, tree: &mut BTreeMap<RelPath, Seen>) {
+        let Some(hidden) = &self.hidden else { return };
+        tree.retain(|path, _| hidden.is_reported(path));
+        if hidden.visibility.hides_contents()
+            && let Some(Seen::Known { stat, listing_error }) = tree.get_mut(&hidden.path)
+            && stat.kind == FileKind::Dir
+        {
+            let time = Timestamp { secs: 0, nanos: 0 };
+            *stat = Stat {
+                size: 0,
+                nlink: 0,
+                permissions: Permissions::new(0),
+                uid: Uid(0),
+                gid: Gid(0),
+                mtime: time,
+                ctime: time,
+                ..*stat
+            };
+            *listing_error = None;
+        }
+    }
+
+    fn check_unreadable_paths(&self) -> Result<(), String> {
+        let listed: BTreeMap<_, _> = self.store.unreadable_paths().into_iter().collect();
+        let unread: BTreeMap<_, _> = everything(&self.store)
+            .into_iter()
+            .filter_map(|(path, state)| Some((path, state.error()?)))
+            .collect();
+        let is_told = |path: &RelPath| match &self.hidden {
+            Some(hidden) => {
+                !hidden.visibility.hides_contents() || hidden.is_reported(path)
+            }
+            None => true,
+        };
+        let mut expected = unread.clone();
+        expected.retain(|path, _| is_told(path));
+        if listed != expected {
+            return Err(format!(
+                "unreadable paths: {listed:?}, but the view has {expected:?}"
+            ));
+        }
+        let is_left = |path: &RelPath| {
+            let reason = self.engine.uncovered().get(path);
+            !reason.is_some_and(|reason| looks_at(SyncMode::Normal, reason))
+        };
+        if let Some(path) = unread.keys().find(|path| is_left(path)) {
+            return Err(format!(
+                "{path:?} can't be read, and no query looks at it again"
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_leaks(&self) -> Result<(), String> {
+        let world = self.world.borrow();
+        let all = everything(&self.store);
+        let dirs = all.values().filter(|state| state.is_dir()).count();
+        let watches = world.inotify.watch_count();
+        if watches > dirs {
+            return Err(format!("leaked: {watches} watches for {dirs} directories"));
+        }
+        let mut uncovered = self.engine.uncovered().iter();
+        if let Some((path, _)) =
+            uncovered.find(|(path, _)| self.store.get(path).is_none())
+        {
+            return Err(format!("leaked: {path:?} is uncovered, but isn't in the view"));
+        }
+        let mut counts: BTreeMap<Uncovered, usize> = BTreeMap::new();
+        for (_, reason) in self.engine.uncovered().iter() {
+            *counts.entry(reason).or_default() += 1;
+        }
+        if counts != *self.engine.uncovered().counts() {
+            return Err(format!("{counts:?} are uncovered, but not counted like that"));
+        }
+        Ok(())
+    }
+
+    // <llm-prose>
+    /// Checks P3 for file contents and verifies that new contents get a new tick, even
+    /// across a fresh result.
+    // </llm-prose>
+    fn read_reported_files(
+        &mut self,
+        real: &BTreeMap<RelPath, Seen>,
+        seen: &BTreeMap<RelPath, Seen>,
+        touched: &Touched,
+        mode: SyncMode,
+    ) -> Result<(), String> {
+        let world = self.world.borrow();
+        let mut cacheable = Vec::new();
+        for (path, state) in seen {
+            let opened = OpenedFile::open(&world.fs, path);
+            let current = opened.map(|opened| opened.version);
+            let is_excused = || {
+                self.unread.contains(path)
+                    || touched.contains(path)
+                    || self.is_excused(path, state)
+                    || self.is_left_to_check(path, real, seen, mode)
+            };
+            if self.contents.get(path).copied() != current && !is_excused() {
+                return Err(format!(
+                    "P3: {path:?} has contents {current:?}, but the caller was last told to \
+                     read it at {:?}",
+                    self.contents.get(path),
+                ));
+            }
+            let record = self.store.record(path).expect("the view has the path");
+            let tick = record.changed().tick;
+            let Some(opened) = opened.filter(|opened| state.stat() == Some(&opened.stat))
+            else {
+                continue;
+            };
+            let cached = self.cached.get(path);
+            if cached
+                .is_none_or(|(old, version)| *old != tick || *version == opened.version)
+            {
+                cacheable.push((path.clone(), (tick, opened.version)));
+            } else if !is_excused() {
+                return Err(format!(
+                    "{path:?} has other contents, but it still has the tick {tick:?}"
+                ));
+            }
+        }
+        drop(world);
+        self.cached.extend(cacheable);
+        Ok(())
+    }
+}
+
+fn answers_a_query(mode: SyncMode) -> bool {
+    match mode {
+        SyncMode::Normal | SyncMode::Events | SyncMode::Check | SyncMode::Crawl => true,
+        SyncMode::EventsOnly => false,
+    }
+}

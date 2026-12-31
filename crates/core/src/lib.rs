@@ -7,7 +7,10 @@
 //! Events can be lost or out of date, so watchy treats them only as _hints_ and stats or
 //! lists the path to see what is there.
 //!
-//! [`engine`] updates the view of the watched tree, and [`store`] holds it.
+//! - [`engine`] updates the view of the watched tree, and [`store`] holds it.
+//! - [`inotify`] (Linux) implements [`platform::Platform`].
+//! - `watchy-sys` implements traits such as [`dirs::DirSys`] with system calls, and
+//!   `watchy-sim` uses a simulated kernel.
 //!
 //! See `docs/design.md` for watchy's guarantees to callers.
 // </llm-prose>
@@ -15,8 +18,11 @@
 #![cfg_attr(not(test), deny(clippy::print_stderr, clippy::print_stdout))]
 
 pub mod clock;
+pub mod dirs;
 pub mod engine;
 pub mod errno;
+pub mod inotify;
+pub mod inotify_wire;
 pub mod path;
 pub mod platform;
 pub mod stat;

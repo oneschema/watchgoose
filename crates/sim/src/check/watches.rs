@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use crate::{check::Checker, path::SimPath, world::World};
+use watchy_core::{engine::Difference, path::RelPath, platform::Platform, stat::Ino};
+
+impl<P: Platform> Checker<P> {
+    pub(super) fn check_watches(&self) -> Result<(), String> {
+        let world = self.world.borrow();
+        for (path, state) in self.store.dirs() {
+            let Some(known) = self.known_ino(&path) else { continue };
+            let is_there = !self.is_replaced(&world, &path)
+                && !path.ancestors().any(|dir| self.is_replaced(&world, &dir));
+            if is_there
+                && state.error().is_none()
+                && !self.is_unopened(&path)
+                && !self.engine.will_find(&path, Difference::Names)
+                && !world.inotify.is_watched_as(known, &path)
+            {
+                return Err(format!("{path:?} isn't watched, and watchy can't know"));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn is_replaced(&self, world: &World, path: &RelPath) -> bool {
+        world.fs.resolve(&SimPath::in_root(path)).ok() != self.known_ino(path)
+    }
+
+    fn known_ino(&self, path: &RelPath) -> Option<Ino> {
+        Some(self.store.get(path)?.stat()?.id.ino)
+    }
+}
