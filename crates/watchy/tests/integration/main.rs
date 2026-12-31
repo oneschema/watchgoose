@@ -5,6 +5,10 @@ mod case;
 #[cfg(unix)]
 mod conformance;
 mod helpers;
+#[cfg(unix)]
+mod lifetime_model;
+#[cfg(target_os = "linux")]
+mod lifetimes;
 mod lost_roots;
 #[cfg(target_os = "linux")]
 mod mount_over_root;
@@ -14,6 +18,7 @@ mod mounts;
 mod namespace;
 #[cfg(target_os = "macos")]
 mod registrations;
+mod runtimes;
 mod snapshots;
 mod statistics;
 mod waits;

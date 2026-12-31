@@ -12,7 +12,6 @@ use std::{env, time::Duration};
 #[cfg(unix)]
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 use tempfile::TempDir;
-#[cfg(target_os = "linux")]
 use tokio::runtime::{Builder, Runtime};
 
 // <llm-prose>
@@ -46,7 +45,6 @@ pub(crate) fn set_mode(path: &Path, mode: u32) {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("mode set");
 }
 
-#[cfg(target_os = "linux")]
 pub(crate) fn runtime() -> Runtime {
     let mut builder = Builder::new_multi_thread();
     builder.worker_threads(2).enable_all().build().expect("runtime created")
