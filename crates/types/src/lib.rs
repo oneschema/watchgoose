@@ -2,4 +2,11 @@
 
 pub mod bser;
 
-pub use watchy_types_versions::latest::{daemon_status, paths, query, request, units};
+pub use watchy_types_versions::latest::{
+    config, daemon_status, error, hello, limits, native_stat, paths, query, request,
+    root_status, stat, sync, uncovered, units, watch,
+};
+
+pub mod version {
+    pub use watchy_types_versions::{ProtocolVersion, SchemaFingerprint};
+}

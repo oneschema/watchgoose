@@ -15,3 +15,6 @@ pub mod latest;
 // </llm-prose>
 #[path = "initial/mod.rs"]
 pub mod v1;
+mod version;
+
+pub use version::{ProtocolVersion, SchemaFingerprint};

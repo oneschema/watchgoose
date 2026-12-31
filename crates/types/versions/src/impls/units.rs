@@ -1,7 +1,32 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use crate::latest::units::{ProcessId, Unsigned};
-use std::{fmt, process};
+use crate::latest::units::{Nanos, ProcessId, Unsigned};
+use std::{fmt, process, time::Duration};
+
+// <llm-prose>
+// BSER integers are signed, so `i64::MAX` is the largest value a message can hold.
+// </llm-prose>
+const MAX: u64 = i64::MAX as u64;
+
+macro_rules! durations {
+    ($($unit:ident: $to:ident, $from:ident;)*) => {$(
+        impl From<Duration> for $unit {
+            fn from(duration: Duration) -> Self {
+                Self(u64::try_from(duration.$to()).unwrap_or(MAX).min(MAX))
+            }
+        }
+
+        impl From<$unit> for Duration {
+            fn from($unit(number): $unit) -> Self {
+                Self::$from(number)
+            }
+        }
+    )*};
+}
+
+durations! {
+    Nanos: as_nanos, from_nanos;
+}
 
 impl From<u64> for Unsigned {
     fn from(number: u64) -> Self {
@@ -12,6 +37,12 @@ impl From<u64> for Unsigned {
 impl From<Unsigned> for u64 {
     fn from(Unsigned(number): Unsigned) -> Self {
         number.cast_unsigned()
+    }
+}
+
+impl From<usize> for Unsigned {
+    fn from(number: usize) -> Self {
+        (number as u64).into()
     }
 }
 

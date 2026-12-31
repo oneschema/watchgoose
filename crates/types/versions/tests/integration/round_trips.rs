@@ -1,8 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use crate::samples;
 use hegel::{TestCase, generators as gs};
 use serde::{Serialize, de::DeserializeOwned};
-use watchy_types_versions::v1::{paths::PathBytes, units::Unsigned};
+use serde_json::{Value, json};
+use std::time::Duration;
+use watchy_types_versions::v1::{
+    config::IgnoreSource,
+    error::{SystemError, SystemErrorKind},
+    hello::HelloAnswer,
+    paths::PathBytes,
+    query::QueryResult,
+    units::{Nanos, Unsigned},
+    watch::SeenPath,
+};
 
 fn through_bser<T: Serialize + DeserializeOwned>(value: &T) -> T {
     let bytes = serde_bser::ser::serialize(Vec::new(), value).expect("it is BSER");
@@ -26,6 +37,63 @@ fn json_keeps_every_path_that_is_utf8(tc: TestCase) {
     assert_eq!(through_json(&path), path);
 }
 
+#[hegel::test]
+fn numbers_round_trip(tc: TestCase) {
+    let nanos = Nanos(tc.draw(gs::integers::<u64>().max_value(i64::MAX as u64)));
+    assert_eq!(through_bser(&nanos), nanos);
+    let error = SystemError {
+        kind: SystemErrorKind::Other,
+        code: tc.draw(gs::optional(gs::integers::<i32>())),
+        message: tc.draw(gs::text().max_size(20)),
+    };
+    assert_eq!(through_bser(&error), error);
+}
+
+#[test]
+fn unknown_fields_are_ignored_and_unknown_variants_are_errors() {
+    let error = r#"{"kind": "gone", "code": 2, "message": "", "new": [1]}"#;
+    let read: SystemError = serde_json::from_str(error).expect("the field is ignored");
+    assert_eq!(read.kind, SystemErrorKind::Gone);
+    serde_json::from_str::<SystemErrorKind>(r#""new""#)
+        .expect_err("nobody knows what this means");
+}
+
+#[test]
+fn a_value_that_is_only_shown_can_be_a_new_name() {
+    for (name, expected) in [
+        ("user_ignore_dirs", IgnoreSource::UserIgnoreDirs),
+        ("a_newer_one", IgnoreSource::Other("a_newer_one".to_owned())),
+    ] {
+        let source: IgnoreSource =
+            serde_json::from_value(json!(name)).expect("each name is fine");
+        assert_eq!(source, expected);
+        assert_eq!(json!(source), json!(name));
+    }
+    serde_json::from_value::<IgnoreSource>(json!({"fanotify": 1}))
+        .expect_err("it has to be a name");
+}
+
+fn check_must_be_there<T: DeserializeOwned>(key: &str, mut message: Value) {
+    let parse = |message: &Value| serde_json::from_value::<T>(message.clone());
+    message[key] = Value::Null;
+    parse(&message).unwrap_or_else(|error| panic!("`{key}` can be null: {error}"));
+    message.as_object_mut().expect("it is an object").remove(key);
+    let error = parse(&message).map(drop).expect_err("the field is missing").to_string();
+    assert_eq!(error, format!("missing field `{key}`"));
+}
+
+#[test]
+fn fields_that_a_program_acts_on_have_to_be_there() {
+    let hello = &samples::hello_answers()[0];
+    check_must_be_there::<HelloAnswer>("root_directory", json!(hello));
+    let result = json!({
+        "clock": {"watch": 1, "tick": 1}, "changes": "fresh_without_files",
+        "has_unnamed_root_changes": false, "uncovered": [], "unreadable": [], "crawl": null,
+    });
+    check_must_be_there::<QueryResult>("events_lost_since", result);
+    check_must_be_there::<SeenPath>("id", json!({"path": ""}));
+}
+
 #[test]
 fn every_64_bit_number_fits_into_a_message() {
     for number in [0, 1, i64::MAX as u64, 1 << 63, u64::MAX] {
@@ -33,4 +101,6 @@ fn every_64_bit_number_fits_into_a_message() {
         assert_eq!(u64::from(through_bser(&sent)), number);
         assert_eq!(u64::from(through_json(&sent)), number);
     }
+    let longest = Nanos::from(Duration::MAX);
+    assert_eq!(through_bser(&longest), Nanos(i64::MAX as u64));
 }

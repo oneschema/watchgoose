@@ -1586,6 +1586,7 @@ dependencies = [
 name = "watchy-types-versions"
 version = "0.1.0"
 dependencies = [
+ "expectorate",
  "hegeltest",
  "schemars",
  "serde",

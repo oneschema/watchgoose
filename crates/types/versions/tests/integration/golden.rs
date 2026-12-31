@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use crate::{native_samples, samples, schemas::history};
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::json;
+use std::{
+    fmt::{Debug, Write},
+    fs,
+    path::Path,
+};
+use watchy_types_versions::ProtocolVersion;
+
+#[derive(Default)]
+struct Golden {
+    json: String,
+    bser: String,
+}
+
+impl Golden {
+    fn add<T>(&mut self, name: &str, messages: &[T])
+    where
+        T: Serialize + DeserializeOwned + PartialEq + Debug,
+    {
+        for message in messages {
+            let text = serde_json::to_string(message).expect("it is JSON");
+            let read: T = serde_json::from_str(&text).expect("the message is valid");
+            assert_eq!(read, *message);
+            writeln!(self.json, "[{}, {text}]", json!(name)).expect("a String has room");
+        }
+        self.add_bser(name, messages);
+    }
+
+    fn add_bser<T>(&mut self, name: &str, messages: &[T])
+    where
+        T: Serialize + DeserializeOwned + PartialEq + Debug,
+    {
+        for message in messages {
+            let bytes = serde_bser::ser::serialize(Vec::new(), message);
+            let bytes = bytes.expect("it is BSER");
+            let read: T = serde_bser::from_slice(&bytes).expect("the message is valid");
+            assert_eq!(read, *message);
+            write!(self.bser, "{} ", json!(name)).expect("a String has room");
+            for byte in bytes {
+                write!(self.bser, "{byte:02x}").expect("a String has room");
+            }
+            self.bser.push('\n');
+        }
+    }
+
+    fn check(self, name: &str, is_released: bool) {
+        for (extension, current) in [("jsonl", self.json), ("bser.hex", self.bser)] {
+            let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("golden");
+            let path = directory.join(format!("{name}.{extension}"));
+            if is_released {
+                let released = fs::read_to_string(&path).expect("the file is there");
+                assert!(
+                    released == current,
+                    "{} is released, so its messages can't change any more. Undo the change, \
+                     and add a version instead (see docs/protocol-versions.md)",
+                    path.display()
+                );
+            } else {
+                expectorate::assert_contents(path, &current);
+            }
+        }
+    }
+}
+
+// <llm-prose>
+/// Clients read these before knowing which versions the daemon speaks, so they can't
+/// change across versions, even after version 1 is no longer supported.
+// </llm-prose>
+#[test]
+fn the_first_messages_never_change() {
+    let mut golden = Golden::default();
+    golden.add("watchy-hello request", &[("watchy-hello".to_owned(),)]);
+    golden.add("watchy-hello", &samples::hello_answers());
+    golden.add("refusal", &native_samples::refusals_without_a_common_version());
+    golden.check("first-contact", ProtocolVersion::NEWEST_RELEASED.is_some());
+}
+
+#[test]
+fn messages_of_released_versions_never_change() {
+    for version in history() {
+        let mut golden = Golden::default();
+        match version {
+            ProtocolVersion::INITIAL => add_v1(&mut golden),
+            ProtocolVersion(version) => panic!("version {version} has golden messages"),
+        }
+        let newest = ProtocolVersion::NEWEST_RELEASED;
+        let is_released = newest.is_some_and(|released| version <= released);
+        golden.check(&format!("v{version}"), is_released);
+    }
+}
+
+fn add_v1(golden: &mut Golden) {
+    golden.add("watchy-watch request", &native_samples::watch_requests());
+    golden.add("watchy-watch", &native_samples::started_watches());
+    golden.add("watchy-watch, at the end", &native_samples::watch_ends());
+    golden.add("watchy-query request", &native_samples::queries());
+    golden.add("watchy-query", &native_samples::query_results());
+    golden.add("watchy-sync request", &native_samples::syncs());
+    golden.add("watchy-sync", &native_samples::synced());
+    golden.add("watchy-wait request", &native_samples::waits());
+    golden.add("watchy-wait", &native_samples::wait_outcomes());
+    golden.add("watchy-look-again request", &native_samples::look_again());
+    golden.add("watchy-look-again", &native_samples::will_look_again());
+    golden.add("refusal", &native_samples::refusals());
+
+    golden.add_bser("watchy-watch request", &native_samples::watch_of_odd_path());
+}
