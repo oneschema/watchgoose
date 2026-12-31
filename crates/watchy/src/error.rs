@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 use thiserror::Error;
-use watchy_core::errno::Errno;
+use watchy_core::{errno::Errno, path::RelPath};
 use watchy_sys::os_errno;
 
 // <llm-prose>
@@ -58,13 +58,32 @@ pub enum Error {
     WatchyStopped,
     // <llm-prose>
     /// Watchy couldn't open or list `root`, for example because it was deleted. The root
-    /// stays watched, and syncs work again once watchy can open and list a directory
+    /// stays watched, and queries work again once watchy can open and list a directory
     /// there.
     // </llm-prose>
     #[error("the root `{}` can't be reached: {error}", root.display())]
     RootUnavailable { root: PathBuf, error: Errno },
     // <llm-prose>
-    /// A sync exceeded its timeout.
+    /// The filter is nested too deeply (see [`Filter`]), or one of its globs can't be
+    /// parsed.
+    ///
+    /// [`Filter`]: crate::Filter
+    // </llm-prose>
+    #[error("invalid filter: {reason}")]
+    InvalidFilter { reason: String },
+    // <llm-prose>
+    /// A query used [`Filter::Below`](crate::Filter::Below) on a directory whose contents
+    /// the watch leaves out, or a path inside it. `path` is that directory, relative to
+    /// `root`.
+    // </llm-prose>
+    #[error(
+        "the watch of `{}` leaves out paths at or below `{path}`; to see them, use \
+         `Watchy::watch` for that path",
+        root.display()
+    )]
+    Ignored { root: PathBuf, path: RelPath },
+    // <llm-prose>
+    /// A query or sync exceeded its timeout.
     // </llm-prose>
     #[error("the answer about `{}` took longer than {timeout:?}", root.display())]
     TimedOut { root: PathBuf, timeout: Duration },

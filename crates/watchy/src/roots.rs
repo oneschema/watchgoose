@@ -346,7 +346,7 @@ impl OpenRoot {
         let runtime = Handle::current();
         let pool = runtime.clone();
         let start_job = move |job: Job<NativePlatform>| pool.spawn_blocking(|| job.run());
-        let (actor, handle, stop) = RootActor::new(parts, start_job);
+        let (actor, handle, stop) = RootActor::new(parts, runtime.clone(), start_job);
         runtime.spawn(async move {
             let ended = actor.run().await;
             let _ = spawn_blocking(move || drop(ended)).await;

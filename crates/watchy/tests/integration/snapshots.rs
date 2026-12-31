@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use crate::helpers::test_dir;
+use crate::helpers::{PATIENCE, test_dir};
 use std::{
     collections::BTreeSet,
     fs,
@@ -12,7 +12,7 @@ use std::{
 };
 use tokio::{spawn, sync::Barrier, task::yield_now};
 use watchy::{
-    LocalWatchy, RelPath, SyncMode,
+    LocalWatchy, Query, RelPath, SyncMode,
     view::{Doubts, File, Latest, Stamp, View, Which},
 };
 
@@ -141,5 +141,50 @@ async fn readers_never_see_a_part_of_a_sync() {
     is_done.store(true, Ordering::SeqCst);
     for reader in readers {
         assert_eq!(reader.await.expect("each view is whole"), (0, FILES));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn readers_dont_hold_up_a_sync_forever() {
+    let dir = test_dir();
+    let root = LocalWatchy::new().watch(dir.path()).await.expect("root watched");
+    root.clock().await.expect("query answered");
+    let is_done = Arc::new(AtomicBool::new(false));
+    let have_started = Arc::new(Barrier::new(9));
+    let readers = [(); 8].map(|()| {
+        let root = root.clone();
+        let is_done = is_done.clone();
+        let have_started = have_started.clone();
+        spawn(async move {
+            have_started.wait().await;
+            let without_sync = Query { sync: SyncMode::None, ..Query::default() };
+            let mut held = root.view().expect("the view is whole");
+            let mut look = async || {
+                let result = root.query(without_sync.clone()).await;
+                let result = result.expect("the root is there");
+                assert!(result.clock >= held.clock());
+                held = root.view().expect("the view is whole");
+                assert!(held.clock() >= result.clock);
+            };
+            look().await;
+            while !is_done.load(Ordering::SeqCst) {
+                look().await;
+            }
+        })
+    });
+    have_started.wait().await;
+    for index in 0..100 {
+        let name = format!("f{index}");
+        fs::write(dir.path().join(&name), "").expect("file written");
+        let synced = root.sync(SyncMode::Normal, Some(PATIENCE)).await;
+        let synced = synced.expect("the sync gets its turn");
+        let view = root.view().expect("the view is whole");
+        assert!(view.clock() >= synced.clock);
+        let path = RelPath::new(name.as_bytes()).expect("path is valid");
+        assert!(view.file(&path).is_some_and(File::exists));
+    }
+    is_done.store(true, Ordering::SeqCst);
+    for reader in readers {
+        reader.await.expect("each view is whole");
     }
 }

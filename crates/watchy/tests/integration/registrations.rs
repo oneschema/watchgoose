@@ -1,20 +1,30 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use crate::helpers::{PATIENCE, test_dir};
+use crate::{
+    helpers::{PATIENCE, runtime, test_dir},
+    mirror::Mirror,
+};
 use rustix::{
     io::fcntl_getfd,
     process::{Resource, Rlimit, getrlimit, setrlimit},
 };
 use std::{
+    collections::BTreeMap,
     fs::{self, File},
     io::stdin,
     iter,
     os::fd::AsRawFd,
+    path::{Path, PathBuf},
+    process::{Command, Output},
     thread,
     time::{Duration, Instant},
 };
 use tempfile::TempDir;
-use watchy::{DirectoryFds, LocalRoot, LocalWatchy, OpenFileLimits, Options, Uncovered};
+use watchy::{
+    CrawlReason, DirectoryFds, Error, LocalRoot, LocalWatchy, LossReason, OpenFileLimits,
+    Options, Query, Uncovered, Wait, WaitOutcome,
+};
+use watchy_sys::open_file_limits;
 
 fn with_fds(directory_fds: &DirectoryFds) -> LocalWatchy {
     LocalWatchy::with_options(Options { directory_fds: directory_fds.clone() })
@@ -24,9 +34,8 @@ fn with_fds(directory_fds: &DirectoryFds) -> LocalWatchy {
 /// A query can change what is registered, so call this before `fds.used()`.
 // </llm-prose>
 async fn unregistered(root: &LocalRoot) -> usize {
-    root.clock().await.expect("the root is there");
-    let view = root.view().expect("the view is whole");
-    view.uncovered().get(&Uncovered::Unregistered).copied().unwrap_or(0)
+    let result = root.query(Query::default()).await.expect("the root is there");
+    result.uncovered.get(&Uncovered::Unregistered).copied().unwrap_or(0)
 }
 
 fn tree_with_dirs(count: usize) -> TempDir {
@@ -37,6 +46,39 @@ fn tree_with_dirs(count: usize) -> TempDir {
         fs::write(below.join("file"), "file").expect("file written");
     }
     dir
+}
+
+// <llm-prose>
+// Only a kqueue note can end the waits below:
+//
+// - Deleting a file that has had a second hard link usually generates no FSEvents event,
+//   so we briefly give each `file` a second link.
+// - Watchy runs no background checks here, because every directory is registered.
+// </llm-prose>
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_removal_without_an_event_ends_a_wait() {
+    let dir = tree_with_dirs(20);
+    for index in 0..20 {
+        let below = dir.path().join(format!("d{index}"));
+        let link = below.join("link");
+        fs::hard_link(below.join("file"), &link).expect("link created");
+        fs::remove_file(&link).expect("link removed");
+    }
+    // <llm-prose>
+    // If the tree is under two seconds old, watchy can report an unchanged path as
+    // changed, which could end a wait below without a kqueue note.
+    // </llm-prose>
+    thread::sleep(Duration::from_millis(2_100));
+    let root = LocalWatchy::new().watch(dir.path()).await.expect("root watched");
+    for index in 0..20 {
+        let before = root.query(Query::default()).await.expect("the root is there");
+        assert_eq!(before.uncovered, BTreeMap::new());
+        let file = format!("d{index}/file");
+        fs::remove_file(dir.path().join(&file)).expect("file removed");
+        let wait =
+            Wait { after: before.clock, settle: Duration::ZERO, timeout: Some(PATIENCE) };
+        assert_eq!(root.wait(wait).await, Ok(WaitOutcome::Changed), "{file}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -92,6 +134,42 @@ async fn an_idle_root_gives_descriptors_back() {
     assert_eq!((unregistered(&root).await, fds.used()), (70, 30));
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_root_gets_descriptors_from_an_idle_one() {
+    let fds = DirectoryFds::at_most(usize::MAX);
+    let [one, two] = [(); 2].map(|()| tree_with_dirs(300));
+    let limits = getrlimit(Resource::Nofile);
+    let limit = |files| Rlimit { current: Some(files), ..limits };
+    setrlimit(Resource::Nofile, limit(2_000)).expect("limit set");
+    let first = with_fds(&fds).watch(one.path()).await.expect("root watched");
+    let second = with_fds(&fds).watch(two.path()).await.expect("root watched");
+    assert_eq!(unregistered(&first).await, 0);
+    // <llm-prose>
+    // We fill the free low file descriptor numbers first so that nothing more can be
+    // opened until watchy closes a directory. A new descriptor gets the lowest free
+    // number, so if we set the limit to a number that happens to be free, nothing could
+    // ever be opened.
+    // </llm-prose>
+    let open = || File::open(one.path()).expect("directory opened");
+    let number = |file: &File| {
+        u64::try_from(file.as_raw_fd()).expect("a descriptor isn't negative")
+    };
+    let registered = u64::try_from(fds.used()).expect("the count fits");
+    let fillers: Vec<File> =
+        iter::repeat_with(open).take_while(|file| number(file) < registered).collect();
+    let lowest_free = number(&open());
+    setrlimit(Resource::Nofile, limit(lowest_free)).expect("limit lowered");
+    let end = Instant::now() + PATIENCE;
+    let mut mirror = Mirror::new(second.into());
+    while mirror.update().await.is_err() {
+        assert!(Instant::now() < end, "{} are still open", fds.used());
+        thread::sleep(Duration::from_millis(5));
+    }
+    setrlimit(Resource::Nofile, limit(2_000)).expect("limit raised");
+    drop(fillers);
+    mirror.check().await;
+}
+
 // <llm-prose>
 // FSEvents opens each directory above the root, so with few free descriptors it can't
 // create a stream. Because `FSEventStreamCreate` can close descriptor 0 when it runs out
@@ -144,4 +222,165 @@ async fn a_path_that_is_too_long_for_fsevents_is_refused() {
         }
     }
     assert!((1..8).contains(&refused), "only the long paths are refused: {refused}");
+}
+
+// <llm-prose>
+// We create more directories than the process's open-file limit so that some stay
+// unregistered, capped at 12,100 to keep the tree small. If the limit is well above
+// 12,100, this test doesn't exercise unregistered directories.
+// </llm-prose>
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_limit_that_is_too_high_does_no_harm() {
+    let OpenFileLimits { process: files, system: _ } = open_file_limits();
+    let dirs = files.min(12_000) + 100;
+    let dir = tree_with_dirs(dirs);
+    let fds = DirectoryFds::at_most(usize::MAX);
+    let root = with_fds(&fds).watch(dir.path()).await.expect("root watched");
+    let mut mirror = Mirror::new(root.clone().into());
+    mirror.check().await;
+    let registered = fds.used();
+    assert_eq!(registered + unregistered(&root).await, dirs + 1);
+    assert!(registered > 0 && registered < files, "{registered} of {files}");
+    for name in ["d0", "d50"].into_iter().chain([format!("d{}", dirs - 1).as_str()]) {
+        fs::remove_file(dir.path().join(name).join("file")).expect("file removed");
+        fs::write(dir.path().join(name).join("new"), "new").expect("file written");
+    }
+    mirror.check_eventually().await;
+}
+
+// <llm-prose>
+/// A disk image that any user can mount with `hdiutil`. It uses APFS because watchy
+/// registers directories only on APFS.
+// </llm-prose>
+struct DiskImage {
+    dir: TempDir,
+}
+
+impl DiskImage {
+    fn new() -> Self {
+        let image = Self { dir: test_dir() };
+        let path = image.path();
+        let create = ["create", "-size", "20m", "-fs", "APFS", "-volname", "watchy-test"];
+        hdiutil(&create, &path).expect("image created");
+        image
+    }
+
+    fn path(&self) -> PathBuf {
+        self.dir.path().join("image.dmg")
+    }
+
+    fn attach(&self, at: &Path) -> AttachedDisk {
+        let at = at.to_str().expect("the path is UTF-8");
+        let attach = ["attach", "-nobrowse", "-mountpoint", at];
+        let output = hdiutil(&attach, &self.path()).expect("image attached");
+        let output = String::from_utf8(output.stdout).expect("the output is UTF-8");
+        let device = output.split_whitespace().next().expect("the disk comes first");
+        assert!(device.starts_with("/dev/disk"), "the disk comes first: {output}");
+        AttachedDisk { device: device.into() }
+    }
+}
+
+struct AttachedDisk {
+    device: PathBuf,
+}
+
+impl AttachedDisk {
+    // <llm-prose>
+    /// Detaching can fail when a program such as Spotlight has a file open on a new
+    /// volume. Because a failed attempt can already have unmounted the volume, we pass
+    /// the disk device rather than the mount point.
+    // </llm-prose>
+    fn detach(self) {
+        let device = self.device.display();
+        let end = Instant::now() + PATIENCE;
+        let mut first_error = None;
+        while let Err(error) = hdiutil(&["detach"], &self.device) {
+            let first = first_error.get_or_insert_with(|| error.clone());
+            assert!(
+                Instant::now() < end,
+                "{device} is detached; first error: {first:?}; last error: {error:?}"
+            );
+            thread::yield_now();
+        }
+    }
+}
+
+fn hdiutil(args: &[&str], path: &Path) -> Result<Output, Output> {
+    let output = Command::new("hdiutil").args(args).arg(path).output();
+    let output = output.expect("hdiutil started");
+    if output.status.success() { Ok(output) } else { Err(output) }
+}
+
+// <llm-prose>
+// Watchy registers directories only on the same volume as its cookie directory, so here
+// it has to ask macOS for a private directory on the new volume instead of using the
+// user's temporary directory.
+// </llm-prose>
+#[test]
+fn a_volume_with_registered_directories_can_be_unmounted() {
+    let image = DiskImage::new();
+    let volume = image.dir.path().join("volume");
+    fs::create_dir(&volume).expect("directory created");
+    runtime().block_on(unmount_while_watching(&image, &volume)).detach();
+}
+
+async fn unmount_while_watching(image: &DiskImage, volume: &Path) -> AttachedDisk {
+    let disk = image.attach(volume);
+    // <llm-prose>
+    // We watch a subdirectory so that the cookie directory can be on the same volume
+    // without lying inside the root, where each cookie would change the tree.
+    // </llm-prose>
+    let tree = volume.join("root");
+    fs::create_dir_all(tree.join("a/b")).expect("directories created");
+    fs::write(tree.join("a/b/file"), "file").expect("file written");
+    let fds = DirectoryFds::at_most(100);
+    let root = with_fds(&fds).watch(&tree).await.expect("root watched");
+    let mut mirror = Mirror::new(root.clone().into());
+    mirror.update().await.expect("the root is there");
+    assert_eq!(fds.used(), 3);
+    // <llm-prose>
+    // On a busy machine, a cookie event can time out and make the query crawl, so we
+    // retry until a query succeeds without crawling.
+    // </llm-prose>
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let quiet = root.query(Query::default()).await.expect("the root is there");
+        assert_eq!(quiet.uncovered, BTreeMap::new());
+        let Some(crawl) = quiet.crawl else { break };
+        assert_eq!(crawl, CrawlReason::EventsLost(LossReason::TimedOut));
+        assert!(Instant::now() < end, "a cookie arrives in time");
+    }
+
+    disk.detach();
+    let gone = root.query(Query::default()).await.expect_err("the root is gone");
+    let Error::RootUnavailable { .. } = gone else {
+        panic!("the root is unavailable: {gone}");
+    };
+    assert_eq!(fds.used(), 0, "nothing on the old volume stays open");
+
+    let disk = image.attach(volume);
+    fs::write(tree.join("a/new"), "new").expect("file written");
+    mirror.check().await;
+    disk
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mount_over_a_registered_directory_is_noticed() {
+    let image = DiskImage::new();
+    let dir = tree_with_dirs(3);
+    let mount_point = dir.path().join("d1");
+    let mut mirror = Mirror::new(
+        LocalWatchy::new().watch(dir.path()).await.expect("root watched").into(),
+    );
+    mirror.update().await.expect("the root is there");
+    assert_eq!(unregistered(mirror.root.local().expect("it is in-process")).await, 0);
+
+    let disk = image.attach(&mount_point);
+    mirror.update().await.expect("the root is there");
+    let is_mounted =
+        !mirror.states.keys().any(|path| path.as_path() == Path::new("d1/file"));
+    disk.detach();
+    assert!(is_mounted, "the volume hides the file");
+    mirror.check().await;
+    assert_eq!(unregistered(mirror.root.local().expect("it is in-process")).await, 0);
 }

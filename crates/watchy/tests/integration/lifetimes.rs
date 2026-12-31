@@ -45,8 +45,8 @@ use tokio::{
     task::{JoinSet, yield_now},
 };
 use watchy::{
-    EndReason, Error, HiddenPaths, Ignore, LocalRoot, LocalWatchy, SyncMode, Visibility,
-    Wait, WatchOptions,
+    Changes, EndReason, Error, HiddenPaths, Ignore, LocalRoot, LocalWatchy, Query,
+    SyncMode, Visibility, Wait, WatchOptions,
 };
 
 const WANTED_CRASH: &str = "this test wants a crash";
@@ -247,6 +247,7 @@ struct Round {
     callback: Option<HiddenPaths>,
     can_crash: bool,
     has_endless_waits: bool,
+    names: AtomicU64,
     unwatched: Mutex<BTreeSet<PathBuf>>,
 }
 
@@ -282,7 +283,11 @@ impl Round {
                 self.unwatched.lock().expect("no panic").contains(root)
             }
             Error::TimedOut { .. } | Error::WatchedWithOtherRules { .. } => true,
-            Error::CantWatch { .. } | Error::RootUnavailable { .. } | _ => false,
+            Error::CantWatch { .. }
+            | Error::RootUnavailable { .. }
+            | Error::InvalidFilter { .. }
+            | Error::Ignored { .. }
+            | _ => false,
         };
         assert!(is_right, "{name}: {error:?}, {:?}", self.seed);
     }
@@ -305,13 +310,15 @@ impl Round {
 
 impl Round {
     async fn step(&self, random: &mut Random) {
-        match random.below(10) {
+        match random.below(14) {
             0..=2 => self.watch(random).await,
-            3 => self.ask_for_little(random).await,
-            4 | 5 => self.wait(random).await,
-            6 => self.give_up_root(random).await,
-            7 => self.change_file(random),
-            8 => {
+            3 | 4 => self.query(random).await,
+            5 | 6 => self.query_for_new_file(random).await,
+            7 => self.ask_for_little(random).await,
+            8 | 9 => self.wait(random).await,
+            10 => self.give_up_root(random).await,
+            11 => self.change_file(random),
+            12 => {
                 let Some(watchy) = self.watchy() else { return };
                 self.call("roots", random.patience(), watchy.roots()).await;
             }
@@ -334,6 +341,32 @@ impl Round {
         if let Some(root) = self.call("watch", random.patience(), watched).await {
             self.held().roots.push(root);
         }
+    }
+
+    async fn query(&self, random: &mut Random) {
+        let Some(root) = self.root(random) else { return };
+        let modes = [SyncMode::Normal, SyncMode::Events, SyncMode::None, SyncMode::Crawl];
+        let sync = modes[random.below(4) as usize];
+        let timeout = random.one_in(4).then(|| random.pause());
+        let query = Query { sync, timeout, ..Query::default() };
+        self.call("query", random.patience(), root.query(query)).await;
+    }
+
+    async fn query_for_new_file(&self, random: &mut Random) {
+        let Some(root) = self.root(random) else { return };
+        let number = self.names.fetch_add(1, Ordering::Relaxed);
+        let name = format!("new{number}");
+        let path = root.path().join(&name);
+        fs::write(&path, "").expect("file written");
+        let query = root.query(Query::default());
+        if let Some(result) = self.call("query for a new file", None, query).await {
+            let Changes::Fresh { files } = result.changes else {
+                panic!("the query has no clock")
+            };
+            let is_there = files.iter().any(|file| file.path.to_string() == name);
+            assert!(is_there, "{name} is in the result, {:?}", self.seed);
+        }
+        let _ = fs::remove_file(path);
     }
 
     async fn ask_for_little(&self, random: &mut Random) {
@@ -453,6 +486,7 @@ fn run_round(seed: Seed, base: &Path) {
         can_crash: can_crash && callback.is_some(),
         callback,
         has_endless_waits,
+        names: AtomicU64::new(0),
         unwatched: Mutex::default(),
     });
 

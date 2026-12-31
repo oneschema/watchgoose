@@ -5,8 +5,8 @@ use std::time::Duration;
 use watchy_core::{errno::Errno, path::RelPath};
 
 // <llm-prose>
-/// Controls how (or whether) [`WatchedRoot::sync`](crate::WatchedRoot::sync) brings the
-/// view up to date.
+/// Controls how (or whether) a query or [`WatchedRoot::sync`](crate::WatchedRoot::sync)
+/// brings the view up to date.
 // </llm-prose>
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SyncMode {
@@ -17,29 +17,30 @@ pub enum SyncMode {
     ///
     /// This is fast when few paths are uncovered. On a file system without events, such
     /// as NFS, every path is uncovered and this mode is as slow as `Crawl`.
-    /// [`View::uncovered`](crate::view::View::uncovered) reports how many paths are
-    /// uncovered.
+    /// [`QueryResult::uncovered`] reports how many paths are uncovered.
     ///
-    /// The view then includes every change that finished before the sync started. The
-    /// main exceptions are:
+    /// Results include every change that finished before the query started, unless
+    /// [`Query::max_age`] allows reusing an earlier sync. The main exceptions are:
     ///
     /// - Paths uncovered due to an operating system defect (`Unsettled`, `Unregistered`,
     ///   and `UnreportedDeletes`), until a background check looks at them. Checks are
     ///   normally at least [`CHECK_INTERVAL`] apart and run only while the root is in
-    ///   use: a caller has synced it since the last check, or is waiting in
-    ///   [`WatchedRoot::wait`] ([`SyncMode::None`] doesn't count). After a quiet period,
-    ///   the first sync can therefore leave an old state for these paths.
+    ///   use: a caller has queried or synced it since the last check, or is waiting in
+    ///   [`WatchedRoot::wait`] ([`SyncMode::None`] queries don't count). After a quiet
+    ///   period, the first query can therefore return an old state for these paths.
     /// - On macOS, changes anywhere in the root while the system is behind on events. It
     ///   can fall minutes behind, for example when a program replaces one file thousands
-    ///   of times per second. Nothing in the result flags this, though a later sync finds
-    ///   the change.
+    ///   of times per second. Nothing in the result flags this, though a later query
+    ///   reports the change.
     /// - On macOS and Windows, writes to a file held open by a program, until the file is
     ///   closed (or flushed, on Windows).
     ///
-    /// [`SyncMode::Crawl`] normally finds these changes. [What a sync can
-    /// miss](crate#what-a-sync-can-miss) also describes writes through `mmap`.
+    /// [`SyncMode::Crawl`] normally finds these changes. [What a query can
+    /// miss](crate#what-a-query-can-miss) also describes writes through `mmap`.
     ///
     /// [`CHECK_INTERVAL`]: crate::CHECK_INTERVAL
+    /// [`Query::max_age`]: crate::Query::max_age
+    /// [`QueryResult::uncovered`]: crate::QueryResult::uncovered
     /// [`Uncovered`]: crate::Uncovered
     /// [`WatchedRoot::wait`]: crate::WatchedRoot::wait
     // </llm-prose>
@@ -82,7 +83,8 @@ pub enum SyncMode {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Synced {
     // <llm-prose>
-    /// Clock of this sync.
+    /// Clock of this sync. Pass it as [`Query::since`](crate::Query::since) to get
+    /// changes found after this sync.
     // </llm-prose>
     pub clock: Clock,
     pub crawl: Option<CrawlReason>,

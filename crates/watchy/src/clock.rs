@@ -15,9 +15,18 @@ use watchy_core::store::Tick;
 ///
 /// When watchy starts watching a directory that it isn't watching yet, it begins a new
 /// _watch_ with its own history. If the directory is already watched, `Watchy::watch`
-/// returns another handle to the same watch, so saved clocks stay valid.
+/// returns another handle to the same watch, so saved clocks stay valid. Querying with a
+/// clock from another watch returns [`Changes::Fresh`], or [`FreshWithoutFiles`] if the
+/// query asks for that.
 ///
 /// A clock stays valid for as long as its watch exists.
+///
+/// Save the directory and filter alongside the clock. If either changes on a later run,
+/// query without the clock, or you will miss older files that match only the new
+/// directory or filter.
+///
+/// [`Changes::Fresh`]: crate::Changes::Fresh
+/// [`FreshWithoutFiles`]: crate::Changes::FreshWithoutFiles
 // </llm-prose>
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Clock {

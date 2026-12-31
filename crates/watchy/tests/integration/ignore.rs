@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::backend::watchy;
-use crate::helpers::test_dir;
+use crate::{helpers::test_dir, mirror::changed_paths};
 use std::{
     fs,
     path::{Path, PathBuf},
 };
 use tempfile::TempDir;
 use watchy::{
-    IgnoreRule, IgnoreRules, IgnoreSource, IgnoredPart, ProjectConfig, RelPath,
-    WatchedRoot, view::Which,
+    Error, Filter, IgnoreRule, IgnoreRules, IgnoreSource, IgnoredPart, ProjectConfig,
+    Query, RelPath, WatchedRoot,
 };
 
 pub(crate) fn project(config: Option<&str>) -> TempDir {
@@ -37,14 +37,8 @@ pub(crate) fn config_file(root: &Path) -> PathBuf {
 }
 
 pub(crate) async fn listed(root: &WatchedRoot) -> Vec<String> {
-    root.clock().await.expect("query answered");
-    let view = root.local().expect("it is in-process").view().expect("the view is whole");
-    let mut files = view.files(&RelPath::root(), Which::Existing);
-    let mut paths = Vec::new();
-    while let Some((path, _)) = files.next() {
-        paths.push(path.to_path().to_string());
-    }
-    paths
+    let result = root.query(Query::default()).await.expect("query answered");
+    changed_paths(&result.changes)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -114,5 +108,46 @@ async fn a_source_control_directory_can_be_a_root() {
     ] {
         let root = watchy.watch(dir.path().join(path)).await.expect("root watched");
         assert_eq!(listed(&root).await, expected, "{path}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_query_about_an_ignored_directory_is_an_error() {
+    let dir = project(Some(r#"{"ignore_dirs": ["target", "missing"]}"#));
+    let root = watchy().await.watch(dir.path()).await.expect("root watched");
+    let below =
+        |path: &str| Filter::Below(RelPath::new(path.as_bytes()).expect("path is valid"));
+    let ask = async |filter| {
+        let query = Query { filter, ..Query::default() };
+        root.query(query).await.map(|result| changed_paths(&result.changes))
+    };
+    for (path, ignored) in [
+        (".git/objects", ".git/objects"),
+        (".git/objects/ab/c", ".git/objects"),
+        (".jj", ".jj"),
+        ("target", "target"),
+        ("target/debug", "target"),
+    ] {
+        let expected = Error::Ignored {
+            root: root.path().to_owned(),
+            path: RelPath::new(ignored.as_bytes()).expect("path is valid"),
+        };
+        assert_eq!(ask(below(path)).await, Err(expected.clone()), "{path}");
+        let either = Filter::AnyOf(vec![below("src"), below(path)]);
+        assert_eq!(ask(either).await, Err(expected), "{path}");
+        let without = Filter::AllOf(vec![
+            below("src/.git/objects"),
+            Filter::Not(Box::new(below(path))),
+        ]);
+        let listed = ask(without).await.expect("nothing ignored is wanted");
+        assert_eq!(listed, ["src/.git/objects", "src/.git/objects/ab"], "{path}");
+    }
+    for (path, expected) in [
+        (".git", &[".git", ".git/index.lock", ".git/objects"][..]),
+        (".git/index.lock", &[".git/index.lock"]),
+        (".git/index.lock/x", &[]),
+        ("missing", &[]),
+    ] {
+        assert_eq!(ask(below(path)).await.expect("query answered"), expected, "{path}");
     }
 }

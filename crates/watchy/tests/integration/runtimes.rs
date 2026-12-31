@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use crate::helpers::{PATIENCE, runtime, test_dir};
+use crate::{
+    helpers::{PATIENCE, runtime, test_dir},
+    mirror::changed_paths,
+};
 use std::{
     fs,
     future::ready,
@@ -12,8 +15,8 @@ use std::{
 use tempfile::TempDir;
 use tokio::{runtime::Builder, select, spawn, task::yield_now, time::timeout};
 use watchy::{
-    EndReason, Error, HiddenPaths, Ignore, LocalRoot, LocalWatchy, SyncMode, Visibility,
-    Wait, WatchOptions,
+    EndReason, Error, HiddenPaths, Ignore, LocalRoot, LocalWatchy, Query, SyncMode,
+    Visibility, Wait, WaitOutcome, WatchOptions,
 };
 
 // <llm-prose>
@@ -49,6 +52,54 @@ async fn watch_with_gate(
     let root = watchy.watch_with(dir.path(), options).await.expect("root watched");
     root.clock().await.expect("the root is there");
     (dir, root, gate)
+}
+
+#[test]
+fn one_blocking_thread_is_enough() {
+    let mut builder = Builder::new_multi_thread();
+    let builder = builder.worker_threads(2).max_blocking_threads(1).enable_all();
+    let runtime = builder.build().expect("runtime created");
+    runtime.block_on(async {
+        let watchy = LocalWatchy::new();
+        let (dir, root, gate) = watch_with_gate(&watchy, "slow").await;
+        let other_dir = test_dir();
+        let other = watchy.watch(other_dir.path()).await.expect("root watched");
+        let known = root.view().expect("the view is whole");
+        fs::write(dir.path().join("slow"), "").expect("file written");
+        let ask = |root: &LocalRoot, sync| {
+            let root = root.clone();
+            spawn(async move { root.query(Query { sync, ..Query::default() }).await })
+        };
+        let syncing = ask(&root, SyncMode::Normal);
+        gate.reached.recv().expect("the sync has the only thread");
+
+        assert_eq!(root.view().expect("nobody waits").clock(), known.clock());
+        let after = known.clock();
+        let limit = Duration::from_millis(20);
+        let wait = Wait { after, settle: Duration::ZERO, timeout: Some(limit) };
+        assert_eq!(root.wait(wait).await, Ok(WaitOutcome::TimedOut));
+        let limited = Query { timeout: Some(limit), ..Query::default() };
+        let timed_out = Error::TimedOut { root: other.path().to_owned(), timeout: limit };
+        assert_eq!(other.query(limited).await, Err(timed_out), "no thread is free");
+
+        let searches = [(); 3]
+            .map(|()| ask(&root, SyncMode::None))
+            .into_iter()
+            .chain([ask(&other, SyncMode::Normal), ask(&root, SyncMode::Crawl)]);
+        let searches: Vec<_> = searches.collect();
+        let cancelled = ask(&root, SyncMode::None);
+        yield_now().await;
+        cancelled.abort();
+        gate.open.send(()).expect("the sync is waiting");
+        let result = syncing.await.expect("no panic").expect("the root is there");
+        assert_eq!(changed_paths(&result.changes), [".", "slow"]);
+        for search in searches {
+            let result = timeout(PATIENCE, search).await.expect("the pool isn't stuck");
+            result.expect("no panic").expect("the root is there");
+        }
+        root.unwatch().await.expect("the root is watched");
+        other.clock().await.expect("the other root goes on");
+    });
 }
 
 #[test]

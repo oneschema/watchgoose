@@ -25,15 +25,19 @@ pub struct Options {
 #[derive(Clone, Debug, Default)]
 pub struct WatchOptions {
     // <llm-prose>
-    /// Which paths the watch leaves out of its [`View`](crate::view::View), such as a
-    /// build directory. By default, the project decides (see [`Ignore`]).
+    /// Which paths the watch leaves out of
+    /// [`QueryResult::changes`](crate::QueryResult::changes), such as a build directory.
+    /// By default, the project decides (see [`Ignore`]).
     ///
     /// Changes to ignored paths don't end a wait, with one exception: changing the root's
     /// metadata, or creating or deleting an entry directly in the root, still ends a wait
-    /// even if the root or that entry is ignored.
+    /// even if the root or that entry is ignored (see
+    /// [`QueryResult::has_unnamed_root_changes`](crate::QueryResult::has_unnamed_root_changes)).
     ///
-    /// Watchy remembers only a limited number of deleted paths. Deletions of ignored
-    /// paths don't count toward that limit.
+    /// Ignoring a directory with many short-lived files also helps queries on other
+    /// paths. Watchy remembers only a limited number of deleted paths, and once one is
+    /// forgotten, a query with a clock from before that deletion gets a fresh result.
+    /// Deletions of ignored paths don't count toward that limit.
     // </llm-prose>
     pub ignore: Ignore,
 }

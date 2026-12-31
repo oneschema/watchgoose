@@ -2,7 +2,8 @@
 
 // <llm-prose>
 //! In-memory snapshots of a watched root, returned by
-//! [`LocalRoot::view`](crate::LocalRoot::view) .
+//! [`LocalRoot::view`](crate::LocalRoot::view) for searches that [`Query`](crate::Query)
+//! can't express.
 // </llm-prose>
 
 use crate::{
@@ -40,7 +41,10 @@ use watchy_core::{
 ///
 /// When watchy can no longer read a directory `d`, `unreadable` lists `d` and the view
 /// records `d/file` as deleted even though it may still exist. If `d/file` later turns
-/// out to be gone, the view reports it again.
+/// out to be gone, the view reports it again. In
+/// [`WatchedRoot::query`](crate::WatchedRoot::query), the first removal has the reason
+/// [`RemovalReason::Unreachable`](crate::RemovalReason::Unreachable) and the second has
+/// [`RemovalReason::Gone`](crate::RemovalReason::Gone).
 ///
 /// The view returned by `LocalRoot::view` is a _snapshot_ that later syncs don't change.
 /// Cloning one is cheap, but holding onto a snapshot for a long time can take as much
@@ -417,6 +421,10 @@ impl View {
     // </llm-prose>
     pub fn has_unnamed_root_changes_since(&self, tick: Tick) -> bool {
         self.store.root_changed_since(tick)
+    }
+
+    pub(crate) fn root_is_news_since(&self, tick: Tick) -> bool {
+        self.store.root_is_news_since(tick)
     }
 
     // <llm-prose>

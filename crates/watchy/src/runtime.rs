@@ -58,6 +58,10 @@ impl Deadline {
         self.asked.checked_add(self.timeout?)
     }
 
+    pub(crate) fn has_passed(self) -> bool {
+        self.at().is_some_and(|at| at < now())
+    }
+
     pub(crate) async fn limit<F: Future>(self, future: F) -> Result<F::Output, TimedOut> {
         match self.timeout.zip(self.at()) {
             Some((timeout, at)) => {

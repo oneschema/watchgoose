@@ -4,6 +4,7 @@ mod backend;
 mod case;
 #[cfg(unix)]
 mod conformance;
+mod deltas;
 mod helpers;
 mod ignore;
 mod ignore_choices;
@@ -11,16 +12,23 @@ mod ignore_choices;
 mod lifetime_model;
 #[cfg(target_os = "linux")]
 mod lifetimes;
+mod local;
 mod lost_roots;
+mod mirror;
 #[cfg(target_os = "linux")]
 mod mount_over_root;
 #[cfg(target_os = "linux")]
 mod mounts;
 #[cfg(target_os = "linux")]
 mod namespace;
+mod queries;
 #[cfg(target_os = "macos")]
 mod registrations;
 mod runtimes;
 mod snapshots;
 mod statistics;
+#[cfg(unix)]
+mod unix_queries;
 mod waits;
+#[cfg(windows)]
+mod windows;

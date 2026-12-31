@@ -6,6 +6,7 @@ use crate::{
     error::Error,
     ignore::IgnoreRules,
     options::{Options, WatchOptions},
+    query::{Query, QueryResult},
     root::RootHandle,
     roots::RootsHandle,
     schedule::Checks,
@@ -20,7 +21,7 @@ use std::{
     time::Duration,
 };
 use tokio::runtime::Handle;
-use watchy_core::path::RelPath;
+use watchy_core::{path::RelPath, store::Doubts};
 use watchy_sys::EventReach;
 
 // <llm-prose>
@@ -162,6 +163,38 @@ impl LocalRoot {
     }
 
     // <llm-prose>
+    /// See [`WatchedRoot::query`].
+    ///
+    /// [`WatchedRoot::query`]: crate::WatchedRoot::query
+    // </llm-prose>
+    pub async fn query(&self, query: Query) -> Result<QueryResult, Error> {
+        self.root.query(query).await
+    }
+
+    // <llm-prose>
+    /// Like [`query`](Self::query), except `doubts` controls whether to include files
+    /// with [`File::has_doubt`](crate::view::File::has_doubt) set.
+    ///
+    /// A caller that leaves them out hears about them after the next background check.
+    // </llm-prose>
+    pub async fn query_with(
+        &self,
+        query: Query,
+        doubts: Doubts,
+    ) -> Result<QueryResult, Error> {
+        self.root.query_with(query, doubts).await
+    }
+
+    // <llm-prose>
+    /// See [`WatchedRoot::since`].
+    ///
+    /// [`WatchedRoot::since`]: crate::WatchedRoot::since
+    // </llm-prose>
+    pub async fn since(&self, clock: Clock) -> Result<QueryResult, Error> {
+        self.query(Query { since: Some(clock), ..Query::default() }).await
+    }
+
+    // <llm-prose>
     /// See [`WatchedRoot::sync`].
     ///
     /// [`WatchedRoot::sync`]: crate::WatchedRoot::sync
@@ -178,9 +211,9 @@ impl LocalRoot {
     // <llm-prose>
     /// Like [`sync`](Self::sync), but returns the view snapshot that the sync produced.
     ///
-    /// Use this instead of calling `sync` followed by [`view`](Self::view). Because
-    /// `view` returns the newest snapshot, a later failed sync can leave it missing files
-    /// that exist.
+    /// Use this instead of calling `sync` followed by [`view`](Self::view) when you need
+    /// results as complete as a [`query`](Self::query). Because `view` returns the newest
+    /// snapshot, a later failed sync can leave it missing files that exist.
     // </llm-prose>
     pub async fn sync_view(
         &self,
@@ -194,9 +227,10 @@ impl LocalRoot {
     /// Returns the newest snapshot of the view without syncing or waiting for a running
     /// sync.
     ///
-    /// Use this to search the tree. Until a sync has succeeded, the snapshot can be
-    /// missing files (see [`View::is_synced`](crate::view::View::is_synced)). Holding the
-    /// snapshot blocks nothing, but it uses memory (see [`View`](crate::view::View)).
+    /// Use this to search the tree in ways a [`Query`] can't express. Until a sync has
+    /// succeeded, the snapshot can be missing files (see
+    /// [`View::is_synced`](crate::view::View::is_synced)). Holding the snapshot blocks
+    /// nothing, but it uses memory (see [`View`](crate::view::View)).
     ///
     /// This still works after [`unwatch`](LocalRoot::unwatch), and fails with
     /// [`Error::WatchEnded`](crate::Error::WatchEnded) and
@@ -250,14 +284,14 @@ impl LocalRoot {
     /// caller triggers a check.
     ///
     /// A loss of events ends this wait as soon as watchy notices it, and the wait also
-    /// ends when another call (such as a sync) crawls after a loss.
+    /// ends when another call (such as a query) crawls after a loss.
     ///
     /// On illumos, watchy sometimes can't tell whether events were lost, for example in a
     /// chroot. That ends a wait once. After that, until the problem clears, only changes
     /// that generate an event or that another call finds will end this wait.
     ///
     /// On Linux and illumos, this doesn't notice if a directory above the root is
-    /// renamed. The next sync does.
+    /// renamed. The next query or sync does.
     // </llm-prose>
     pub async fn wait_for_events(&self, wait: Wait) -> Result<WaitOutcome, Error> {
         self.root.wait(wait, Checks::Never).await
@@ -266,9 +300,9 @@ impl LocalRoot {
     // <llm-prose>
     /// Forgets paths that were deleted at least `min_age` ago to save memory.
     ///
-    /// Watchy remembers deleted paths so that
-    /// [`View::changed_since`](crate::view::View::changed_since) can report them. It
-    /// returns `None` for a clock from before a forgotten deletion.
+    /// Watchy remembers deleted paths so queries can report deletions after their
+    /// [`Query::since`] clock. A query with a clock from before a forgotten deletion gets
+    /// a fresh result ([`Changes::Fresh`](crate::Changes::Fresh)).
     ///
     /// Unless `min_age` is zero, a deletion can stay longer than `min_age`:
     ///
@@ -286,8 +320,8 @@ impl LocalRoot {
     // <llm-prose>
     /// Stops watching the root.
     ///
-    /// Syncs and waits on this watch (including waits already in progress) then fail with
-    /// [`Error::WatchEnded`](crate::Error::WatchEnded) and
+    /// Queries, syncs, and waits on this watch (including waits already in progress) then
+    /// fail with [`Error::WatchEnded`](crate::Error::WatchEnded) and
     /// [`EndReason::Unwatched`](crate::EndReason::Unwatched). This returns once any
     /// running sync finishes and the watch has closed everything it had open, though on
     /// macOS the system can close the event stream's files a moment later. Dropping the

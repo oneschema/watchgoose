@@ -25,6 +25,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::{
+    runtime::Handle,
     select,
     sync::{oneshot, watch},
     task::{JoinError, JoinHandle, spawn_blocking},
@@ -193,6 +194,7 @@ where
 {
     pub(crate) fn new(
         parts: RootParts<P>,
+        runtime: Handle,
         start_job: S,
     ) -> (Self, RootHandle, oneshot::Sender<Unwatched>) {
         let RootParts { root, rules, view, engine, sources } = parts;
@@ -200,7 +202,8 @@ where
         let (publisher, published) = watch::channel(Published::Watching(view.clone()));
         let (stop, stopped) = oneshot::channel();
         let engine = OpenEngine { engine, _is_open: publisher.clone() };
-        let handle = RootHandle { root: root.clone(), rules, mailbox, published };
+        let handle =
+            RootHandle { root: root.clone(), rules, mailbox, published, runtime };
         let actor = Self {
             root,
             inbox,

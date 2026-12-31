@@ -17,6 +17,7 @@ use crate::{
 };
 use std::{cell::Cell, mem, rc::Rc, sync::Arc, time::Duration};
 use tokio::{
+    runtime::Handle,
     sync::{Notify, oneshot},
     task::spawn_local,
     time::{Instant as PausedInstant, advance, sleep},
@@ -156,7 +157,7 @@ impl WindowsRoot {
                 result
             })
         };
-        let (actor, root, stop) = RootActor::new(parts, start_job);
+        let (actor, root, stop) = RootActor::new(parts, Handle::current(), start_job);
         // <llm-prose>
         // Dropping the engine here would close handles outside a job and trip
         // `OnlyInJobs`.

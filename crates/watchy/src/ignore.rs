@@ -11,7 +11,8 @@ use watchy_core::{
 /// Controls which paths a watch leaves out.
 ///
 /// The default is [`Ignore::Project`], so programs watching the same directory agree and
-/// can share one watch.
+/// can share one watch. To see fewer paths in your results, use
+/// [`Query::filter`](crate::Query::filter) instead of [`Ignore::Rules`].
 // </llm-prose>
 #[derive(Clone, Debug, Default)]
 pub enum Ignore {

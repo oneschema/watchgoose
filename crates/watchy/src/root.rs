@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+pub(crate) mod answer;
+
 use crate::{
     actor::{ForgetRequest, Message, Reply, SyncRequest, Waiter},
     error::{EndReason, Error},
@@ -15,7 +17,10 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::sync::{mpsc::UnboundedSender, watch};
+use tokio::{
+    runtime::Handle,
+    sync::{mpsc::UnboundedSender, watch},
+};
 use watchy_core::path::RelPath;
 
 #[derive(Clone, Debug)]
@@ -41,6 +46,7 @@ pub(crate) struct RootHandle {
     pub(crate) rules: Option<Arc<IgnoreRules>>,
     pub(crate) mailbox: UnboundedSender<Message>,
     pub(crate) published: watch::Receiver<Published>,
+    pub(crate) runtime: Handle,
 }
 
 impl RootHandle {

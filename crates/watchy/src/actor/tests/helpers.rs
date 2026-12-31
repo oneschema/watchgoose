@@ -18,7 +18,7 @@ use crate::{
 use hegel::{TestCase, generators as gs};
 use std::{env, future::pending, iter, pin::pin, sync::Arc, time::Duration};
 use tokio::{
-    runtime::Builder,
+    runtime::{Builder, Handle},
     select,
     sync::{mpsc, oneshot},
     task::{AbortHandle, JoinHandle, LocalSet, spawn_local, yield_now},
@@ -152,7 +152,7 @@ impl TestRoot {
             let _ = has_task.send(task.abort_handle());
             task
         };
-        let (actor, root, stop) = RootActor::new(parts, start_job);
+        let (actor, root, stop) = RootActor::new(parts, Handle::current(), start_job);
         spawn_local(async move { drop(actor.run().await) });
         Self { world, root, stop: Some(stop), started }
     }

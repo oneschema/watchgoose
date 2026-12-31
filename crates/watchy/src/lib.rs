@@ -5,25 +5,38 @@
 //! you last asked.
 //!
 //! Pass a directory to [`Watchy::watch`] to make it a _root_ and get a [`WatchedRoot`]
-//! handle. Every sync returns a [`Clock`] marking a point in the root's history. Pass
-//! that clock to [`WatchedRoot::wait`] to find out when something changes after it:
+//! handle you can query. Every result includes a [`Clock`] marking a point in the root's
+//! history. Pass that clock to a later query to find out what changed after it:
 //!
 //! ```no_run
-//! use std::time::Duration;
-//! use watchy::{Wait, Watchy};
+//! use watchy::{Changes, Query, Watchy};
 //!
 //! #[tokio::main]
 //! async fn main() -> Result<(), watchy::Error> {
 //!     let watchy = Watchy::new();
 //!     let root = watchy.watch("src").await?;
-//!     let after = root.clock().await?;
+//!     let first = root.query(Query::default()).await?;
 //!
-//!     let settle = Duration::from_millis(50);
-//!     root.wait(Wait { after, settle, timeout: None }).await?;
-//!     println!("something has changed");
+//!     let later = root.since(first.clock).await?;
+//!     match later.changes {
+//!         Changes::Fresh { files } => println!("{} paths in all", files.len()),
+//!         Changes::Delta { changed, removed } => {
+//!             println!("{} changed, {} removed", changed.len(), removed.len());
+//!         }
+//!         // Returned only when a query sets `OnFresh::OmitFiles`.
+//!         Changes::FreshWithoutFiles => {}
+//!     }
 //!     Ok(())
 //! }
 //! ```
+//!
+//! Most results fall into one of two cases:
+//!
+//! - [`Changes::Delta`] lists what changed after your clock, though it can repeat an
+//!   unchanged path when watchy can't rule out a change.
+//! - [`Changes::Fresh`] lists every path matching the query. You get a fresh result when
+//!   you query without a clock, as in the first query above, or when watchy can't
+//!   determine what changed after your clock (see [`Changes`] for when that happens).
 //!
 //! # What to do after an error
 //!
@@ -33,7 +46,10 @@
 //! | [`RootUnavailable`], [`TimedOut`] | Keep the handle and retry later. |
 //! | [`WatchyStopped`] | Create a new [`Watchy`] on a running runtime. |
 //! | [`CantWatch`] | Show the error to the user. It explains what is wrong, such as a bad path or project config. |
-//! | [`WatchedWithOtherRules`] | Fix your program. |
+//! | [`Ignored`] | This directory is left out by the watch, for example by the project's config. Watch it as its own root to see its contents. |
+//! | [`InvalidFilter`], [`WatchedWithOtherRules`] | Fix your program. |
+//!
+//! After `WatchEnded`, the new watch's first result is fresh, so you won't miss changes.
 //!
 //! # Tokio
 //!
@@ -46,9 +62,10 @@
 //!
 //! # Syncing
 //!
-//! Watchy keeps an in-memory picture of the tree, called the _view_. The operating system
-//! reports changes as _events_, and watchy brings the view up to date in a _sync_.
-//! [`SyncMode`] selects how:
+//! Watchy keeps an in-memory picture of the tree, called the _view_, and answers queries
+//! from it. The operating system reports changes as _events_, and before answering a
+//! query watchy normally brings the view up to date in a _sync_. [`Query::sync`] selects
+//! how:
 //!
 //! - [`SyncMode::Normal`], the default, looks where there are events and at most paths
 //!   where the operating system doesn't report every change. It is normally fast.
@@ -56,10 +73,10 @@
 //! - [`SyncMode::Crawl`] reads the whole tree again.
 //! - [`SyncMode::None`] normally doesn't sync, so the result can be out of date.
 //!
-//! # What a sync can miss
+//! # What a query can miss
 //!
-//! By default, a sync finds every change that finished before the sync started. The main
-//! exceptions are:
+//! By default, a query includes every change that finished before the query started. The
+//! main exceptions are:
 //!
 //! - On macOS, illumos, and Windows file systems other than NTFS, operating system
 //!   defects can hide some changes. Watchy normally finds them during the next
@@ -70,9 +87,9 @@
 //! - On macOS, changes made while the system is far behind with its events, until those
 //!   events arrive.
 //!
-//! See [`SyncMode::Normal`] for details, and [`View::uncovered`](view::View::uncovered)
-//! for the count of paths where events don't report every change. [`SyncMode::Crawl`]
-//! finds most of the changes above.
+//! See [`SyncMode::Normal`] for details, and [`QueryResult::uncovered`] for the count of
+//! paths where events don't report every change. [`SyncMode::Crawl`] finds most of the
+//! changes above.
 //!
 //! # What a watch leaves out
 //!
@@ -87,11 +104,24 @@
 //! [`WatchedRoot::ignore_rules`] reports which rules apply. To override them, pass
 //! [`WatchOptions::ignore`] to [`LocalWatchy::watch_with`] (see [`Ignore`]).
 //!
+//! # Opening reported files
+//!
+//! Because the tree can change between a query and opening a reported file, you might
+//! open something different. After opening a file, pass it to [`PathState::matches_file`]
+//! on the reported state, or pass its metadata to `PathState::matches` (Unix only). If
+//! that returns `false`, don't use what you opened. The docs for `matches_file` explain
+//! how to try again.
+//!
+//! If you can't read a file, record that yourself. The result's clock is already past it,
+//! so the next result can leave it out. See [`PathState::read_file`] for what to do.
+//!
 //! [`WatchEnded`]: Error::WatchEnded
 //! [`RootUnavailable`]: Error::RootUnavailable
 //! [`TimedOut`]: Error::TimedOut
 //! [`WatchyStopped`]: Error::WatchyStopped
 //! [`CantWatch`]: Error::CantWatch
+//! [`InvalidFilter`]: Error::InvalidFilter
+//! [`Ignored`]: Error::Ignored
 //! [`WatchedWithOtherRules`]: Error::WatchedWithOtherRules
 // </llm-prose>
 
@@ -102,6 +132,7 @@ mod client;
 mod clock;
 mod error;
 mod events;
+mod filter;
 mod ignore;
 mod local;
 #[doc(hidden)]
@@ -109,6 +140,7 @@ pub mod mailbox;
 mod options;
 mod path_state;
 mod project_config;
+mod query;
 mod reasons;
 mod root;
 mod roots;
@@ -122,12 +154,16 @@ pub mod view;
 pub use client::{WatchedRoot, Watchy};
 pub use clock::{Clock, InvalidClock};
 pub use error::{EndReason, Error};
+pub use filter::Filter;
 pub use ignore::{Ignore, IgnoreRule, IgnoreRules, IgnoreSource, IgnoredPart};
 pub use local::{LocalRoot, LocalWatchy};
 pub use options::{Options, WatchOptions};
 pub use path_state::PathState;
 pub use project_config::{
     IgnoreDirsMistake, PROJECT_CONFIG_FILE, ProjectConfig, ProjectConfigError,
+};
+pub use query::{
+    Changes, FileState, OnFresh, Query, QueryResult, RemovalReason, RemovedPath,
 };
 pub use reasons::{CrawlReason, LookedAtBy, LossReason, Uncovered};
 pub use schedule::CHECK_INTERVAL;

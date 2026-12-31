@@ -14,6 +14,7 @@ publish = false
 [workspace.dependencies]
 dhat = "0.3.3"
 dispatch2 = { version = "0.3.1", default-features = false, features = ["std"] }
+globset = "0.4.22"
 hegeltest = "0.54.8"
 iddqd = "0.5.4"
 kstat-rs = "0.2.5"

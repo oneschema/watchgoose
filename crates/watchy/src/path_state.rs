@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+mod on_disk;
+
 use watchy_core::{errno::Errno, stat::Stat, store::State};
 
 // <llm-prose>

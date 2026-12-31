@@ -44,8 +44,8 @@ use tokio::{
     time::sleep,
 };
 use watchy::{
-    EndReason, Error, HiddenPaths, Ignore, LocalRoot, LocalWatchy, SyncMode, Visibility,
-    Wait, WatchOptions,
+    EndReason, Error, HiddenPaths, Ignore, LocalRoot, LocalWatchy, Query, SyncMode,
+    Visibility, Wait, WatchOptions,
 };
 use watchy_sys::ResolvedRoot;
 
@@ -419,11 +419,18 @@ impl Model {
 
     fn start_on_root(&mut self, tc: &TestCase) {
         let Some(Root { handle, .. }) = draw_from(tc, &self.roots) else { return };
-        match tc.draw(gs::integers::<u8>().max_value(3)) {
-            0 => self.start("sync", false, async move {
+        match tc.draw(gs::integers::<u8>().max_value(5)) {
+            0 | 1 => {
+                self.start(
+                    "query",
+                    false,
+                    async move { handle.query(Query::default()).await },
+                )
+            }
+            2 => self.start("sync", false, async move {
                 handle.sync(SyncMode::Events, None).await
             }),
-            1 => {
+            3 => {
                 let Ok(view) = handle.view() else { return };
                 let after = view.clock();
                 self.start("wait", true, async move {
@@ -431,7 +438,7 @@ impl Model {
                     handle.wait(wait).await
                 });
             }
-            2 => self.start("forget_deleted", false, async move {
+            4 => self.start("forget_deleted", false, async move {
                 handle.forget_deleted(Duration::ZERO).await
             }),
             _ => self.unwatch(tc),
@@ -498,6 +505,8 @@ impl Model {
             Error::WatchedWithOtherRules { .. } => true,
             Error::CantWatch { .. }
             | Error::RootUnavailable { .. }
+            | Error::InvalidFilter { .. }
+            | Error::Ignored { .. }
             | Error::TimedOut { .. }
             | _ => false,
         }
