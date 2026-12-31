@@ -19,7 +19,7 @@ use windows_sys::Win32::{
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
         READ_CONTROL,
     },
-    UI::Shell::{FOLDERID_LocalAppData, FOLDERID_ProgramData},
+    UI::Shell::{FOLDERID_LocalAppData, FOLDERID_ProgramData, FOLDERID_RoamingAppData},
 };
 
 // <llm-prose>
@@ -95,6 +95,20 @@ fn default_state_dir() -> io::Result<PathBuf> {
 fn administrator_dir() -> io::Result<PathBuf> {
     let name = format!("watchy-{}", Sid::user()?.as_str());
     Ok(known_folder(&FOLDERID_ProgramData)?.join(name))
+}
+
+// <llm-prose>
+/// As administrator, we use the state directory because a config file names a program to
+/// run and the user's normal programs mustn't be able to modify it.
+// </llm-prose>
+pub fn config_home() -> Option<PathBuf> {
+    if is_administrator().ok()? {
+        let dir = administrator_dir().ok()?;
+        prepare_private_dir(&dir).ok()?;
+        Some(dir)
+    } else {
+        known_folder(&FOLDERID_RoamingAppData).ok()
+    }
 }
 
 // <llm-prose>
@@ -214,6 +228,17 @@ pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
         }
     }
     dunce::canonicalize(path)
+}
+
+// <llm-prose>
+/// The library's paths always start with `\\?\`.
+// </llm-prose>
+pub fn plain_path(path: &Path) -> &Path {
+    dunce::simplified(path)
+}
+
+pub fn is_known_to_be_canonical(_path: &Path) -> bool {
+    false
 }
 
 // <llm-prose>

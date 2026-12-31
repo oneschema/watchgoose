@@ -20,6 +20,7 @@ dunce = "1.0.5"
 expectorate = "1.3.0"
 globset = "0.4.22"
 hegeltest = "0.54.8"
+humantime = "2"
 iddqd = "0.5.4"
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 kstat-rs = "0.2.5"
@@ -48,11 +49,12 @@ thiserror = "2"
 # </llm-prose>
 tokio = "1.55"
 tokio-util = "0.7.20"
+toml = { version = "1.2.3", default-features = false, features = ["parse", "std"] }
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["registry", "std"] }
 unicode-normalization = "0.1"
 unicode-width = "0.2.3"
-watchy = { path = "crates/watchy" }
+watchy = { path = "crates/watchy", default-features = false }
 watchy-core = { path = "crates/core" }
 watchy-sim = { path = "crates/sim" }
 watchy-sys = { path = "crates/sys" }

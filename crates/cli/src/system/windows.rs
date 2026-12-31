@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 mod background;
+mod errors;
 mod files;
 mod names;
 mod own_file;
@@ -16,14 +17,16 @@ use crate::{
 };
 pub use background::{
     exit_after, give_up_inherited_files, leave_terminal, open_log, open_null,
-    priority_problem, raise_file_limit, redirect_output, spawn_in_background,
+    priority_problem, raise_file_limit, redirect_output, signal_of, spawn_in_background,
     stop_sharing_handles,
 };
+pub use errors::{describe_watch_limit, is_permanent};
 pub use files::{
-    StateDirError, canonicalize, check_state_file, dir_for_socket, lock_path,
-    open_and_lock, permanent_dir, prepare_private_dir, prepare_state_dir,
+    StateDirError, canonicalize, check_state_file, config_home, dir_for_socket,
+    is_known_to_be_canonical, lock_path, open_and_lock, permanent_dir, plain_path,
+    prepare_private_dir, prepare_state_dir,
 };
-pub use names::{bytes_of, shown_path};
+pub use names::{HAS_BACKSLASH_SEPARATORS, bytes_of, name_from, shown_path};
 pub use own_file::OwnFile;
 #[cfg(test)]
 pub use pipe::pair;

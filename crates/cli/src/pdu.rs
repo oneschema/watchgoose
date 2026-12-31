@@ -4,7 +4,7 @@ use crate::{
     bser::{self, DecodeError, MAGIC_V1, Sender},
     codec::ReadProgress,
     json::{self, Style},
-    utf8::fit_for_json,
+    utf8::{AcceptedStrings, fit_for_json},
     value::Value,
 };
 use std::io::{self, BufWriter, Read, Write};
@@ -21,6 +21,15 @@ const MAX_ANSWER_LEN: usize = i32::MAX as usize;
 pub enum Encoding {
     Json(Style),
     Bser(bser::Version),
+}
+
+impl Encoding {
+    pub fn accepted_strings(self) -> AcceptedStrings {
+        match self {
+            Self::Json(_) => AcceptedStrings::OnlyUtf8,
+            Self::Bser(_) => AcceptedStrings::Any,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -309,7 +318,9 @@ mod tests {
         for _ in 0..count {
             let value = Value::Array(vec![tc.draw(values())]);
             let encoding = tc.draw(encodings());
-            if encoding == Encoding::Json(Style::Compact) && !value.is_utf8() {
+            if encoding.accepted_strings() == AcceptedStrings::OnlyUtf8
+                && !value.is_utf8()
+            {
                 let before = stream.clone();
                 write_message(&mut stream, &value, encoding)
                     .expect_err("JSON can't hold this");

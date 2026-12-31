@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use crate::heap;
 use std::{
     future::pending,
     io, mem,
+    ops::Deref,
     sync::mpsc,
     thread::{self, available_parallelism},
     time::{Duration, Instant},
@@ -37,7 +39,8 @@ const POOL_THREADS: usize = 4;
 const KEEP_ALIVE: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 
 // <llm-prose>
-/// Starts a multi-thread runtime even for `Workers::One`.
+/// Starts a multi-thread runtime even for `Workers::One`, because the roots' tasks must
+/// keep running between calls to `block_on`.
 // </llm-prose>
 pub fn start(workers: Workers) -> io::Result<Handle> {
     let worker_threads = match workers {
@@ -106,6 +109,41 @@ where
     let span = Span::current();
     let job = spawn_blocking(move || span.in_scope(run));
     job.await.expect("the runtime runs until the process exits")
+}
+
+// <llm-prose>
+/// Frees large values such as a view on the blocking pool inside a Tokio runtime, because
+/// dropping them can be slow.
+// </llm-prose>
+#[derive(Debug)]
+pub struct FreeOnPool<T: Send + 'static>(Option<T>);
+
+impl<T: Send + 'static> FreeOnPool<T> {
+    pub fn new(value: T) -> Self {
+        Self(Some(value))
+    }
+}
+
+impl<T: Send + 'static> Deref for FreeOnPool<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        self.0.as_ref().expect("only `drop` takes the value")
+    }
+}
+
+impl<T: Send + 'static> Drop for FreeOnPool<T> {
+    fn drop(&mut self) {
+        let value = self.0.take();
+        let free = move || {
+            drop(value);
+            heap::release();
+        };
+        match Handle::try_current() {
+            Ok(runtime) => drop(runtime.spawn_blocking(free)),
+            Err(_) => free(),
+        }
+    }
 }
 
 pub async fn sleep_until_time(time: Option<Instant>) {

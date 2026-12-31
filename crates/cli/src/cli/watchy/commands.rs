@@ -4,7 +4,7 @@ use super::output::{Failure, Format, Output, not_utf8};
 use crate::{
     cli::{
         daemon::DaemonOptions,
-        launch::{Connection, Launcher, Location},
+        launch::{Connection, Launcher, Location, SiteSpawner},
     },
     conversions,
     display::answers::{
@@ -20,7 +20,12 @@ pub struct Tool {
 
 impl Tool {
     pub fn new(location: Location, output: Output) -> Result<Self, Failure> {
-        let launcher = Launcher::new(location, DaemonOptions::default(), output.warn())?;
+        let launcher = Launcher::new(
+            location,
+            DaemonOptions::default(),
+            SiteSpawner::AsConfigured,
+            output.warn(),
+        )?;
         Ok(Self { launcher, output })
     }
 

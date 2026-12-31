@@ -4,7 +4,10 @@
 pub mod terminal;
 
 #[cfg(unix)]
-use rustix::process::{Pid, Signal, kill_process};
+use rustix::{
+    fs::{CWD, FileType, Mode, mknodat},
+    process::{Pid, Signal, kill_process},
+};
 use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 #[cfg(unix)]
@@ -51,6 +54,7 @@ impl Daemon {
     }
 
     pub fn start_with(dir: TempDir, command: Command) -> Self {
+        write_default_config(dir.path());
         Self::spawn(dir, command)
     }
 
@@ -151,6 +155,7 @@ pub struct ToolDir(pub TempDir);
 impl ToolDir {
     pub fn new() -> Self {
         let dir = TempDir::new().expect("directory created");
+        write_default_config(dir.path());
         Self(dir)
     }
 
@@ -226,14 +231,45 @@ pub fn use_directory(command: &mut Command, dir: &Path) {
         .arg(format!("--test-state-dir={}", dir.display()))
         .env("USER", "tester")
         .env("HOME", dir)
+        .env("WATCHMAN_CONFIG_FILE", dir.join("no such file"))
+        .env_remove("XDG_CONFIG_HOME")
         .env_remove("WATCHMAN_NO_SPAWN");
 }
 
+// <llm-prose>
+/// On Windows, no environment variable changes the config file's location, so without
+/// `--config-file` a test would read your own config.
+// </llm-prose>
 #[cfg(windows)]
 pub fn use_directory(command: &mut Command, dir: &Path) {
     command
         .arg(format!("--test-state-dir={}", state_dir(dir).display()))
+        .arg(format!("--config-file={}", config_file(dir).display()))
+        .env("WATCHMAN_CONFIG_FILE", dir.join("no such file"))
         .env_remove("WATCHMAN_NO_SPAWN");
+}
+
+pub fn config_file(dir: &Path) -> PathBuf {
+    dir.join(".config/watchy/config.toml")
+}
+
+// <llm-prose>
+/// Outside Linux, this sets `always-crawl = true` because events for earlier changes can
+/// be late or missing there.
+// </llm-prose>
+pub fn write_config(dir: &Path, config: &str) {
+    let file = config_file(dir);
+    fs::create_dir_all(file.parent().expect("it has a parent"))
+        .expect("directory created");
+    let always_crawl = !cfg!(target_os = "linux");
+    let config = format!("{config}\nalways-crawl = {always_crawl}\n");
+    fs::write(file, config).expect("file written");
+}
+
+fn write_default_config(dir: &Path) {
+    if !config_file(dir).exists() {
+        write_config(dir, "");
+    }
 }
 
 pub fn daemon_pid(dir: &Path) -> u64 {
@@ -400,6 +436,10 @@ impl Serialize for TempPath {
 
 pub fn temp_root() -> TempPath {
     let dir = TempDir::new().expect("directory created");
+    // <llm-prose>
+    // The daemon resolves symlinks in root paths, while `watch` expects the exact path it
+    // sent. On macOS, temporary directories live under a symlink.
+    // </llm-prose>
     let path = dir.path().canonicalize().expect("directory exists");
     TempPath { path: as_shown(&path), _dir: dir }
 }
@@ -413,7 +453,72 @@ pub fn as_shown(path: &Path) -> PathBuf {
     }
 }
 
+pub fn watch(client: &mut Client, root: &Path) {
+    let answer = client.send(&json!(["watch", root]));
+    assert_eq!(answer["watch"], json!(as_shown(root)), "{answer}");
+}
+
+pub fn start_watching() -> (Daemon, Client, TempPath) {
+    let daemon = Daemon::start();
+    let mut client = daemon.connect();
+    let root = watched_root(&mut client);
+    (daemon, client, root)
+}
+
+pub fn start_watching_files<P: AsRef<Path>>(names: &[P]) -> (Daemon, Client, TempPath) {
+    let daemon = Daemon::start();
+    let mut client = daemon.connect();
+    let root = temp_root();
+    for name in names {
+        let path = root.join(name);
+        let dir = path.parent().expect("the root is above it");
+        fs::create_dir_all(dir).expect("directory created");
+        fs::write(path, "").expect("file written");
+    }
+    watch(&mut client, &root);
+    (daemon, client, root)
+}
+
+pub fn watched_root(client: &mut Client) -> TempPath {
+    let root = temp_root();
+    watch(client, &root);
+    root
+}
+
+pub fn configured_root(client: &mut Client, config: &Value) -> TempPath {
+    let root = temp_root();
+    fs::write(root.join(".watchmanconfig"), config.to_string()).expect("file written");
+    watch(client, &root);
+    root
+}
+
 #[cfg(unix)]
 pub fn set_mode(path: &Path, mode: u32) {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("mode set");
+}
+
+// <llm-prose>
+/// Makes opening `root` block like a dead network file system (see `wait_while_stuck` in
+/// the daemon).
+// </llm-prose>
+#[cfg(target_os = "linux")]
+pub fn make_stuck(root: &Path) {
+    let mode = Mode::RUSR | Mode::WUSR;
+    mknodat(CWD, root.join(".watchy-test-stuck"), FileType::Fifo, mode, 0)
+        .expect("FIFO created");
+}
+
+// <llm-prose>
+/// On illumos, `sh` is ksh93, which doesn't pass a file descriptor opened with `exec 3>`
+/// to other programs, though a subshell in parentheses inherits it. When a test reads
+/// this pipe to EOF to wait for a program a script starts, that program must open the
+/// pipe itself.
+// </llm-prose>
+#[cfg(unix)]
+pub fn named_pipe() -> TempPath {
+    let dir = TempDir::new().expect("directory created");
+    let path = dir.path().join("pipe");
+    mknodat(CWD, &path, FileType::Fifo, Mode::RUSR | Mode::WUSR, 0)
+        .expect("pipe created");
+    TempPath { path, _dir: dir }
 }

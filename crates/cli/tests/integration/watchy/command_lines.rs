@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::parse;
+use super::{answer, parse};
 use crate::harness::*;
 use serde_json::{Value, json};
 use std::{
     fs::{self},
-    os::unix::fs::symlink,
+    os::unix::fs::{PermissionsExt, symlink},
     path::Path,
     process::Command,
 };
@@ -55,9 +55,31 @@ fn a_daemon_starts_whatever_the_program_is_called() {
 }
 
 #[test]
+fn a_program_that_starts_the_daemon_can_use_the_old_and_the_new_way() {
+    for start in ["--foreground \"$@\"", "\"$@\" --foreground", "daemon \"$@\""] {
+        let dir = ToolDir::new();
+        let program = dir.path().join("start");
+        let script = format!("#!/bin/sh\nexec '{BINARY}' {start} &\n");
+        fs::write(&program, script).expect("file written");
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700))
+            .expect("mode set");
+        write_config(dir.path(), &format!("start-daemon-with = {}", json!(program)));
+        let started = answer(dir.path(), &["start"]);
+        let expected = json!({"socket": socket(dir.path()), "is_new": null});
+        assert_eq!(started, expected, "{start}");
+        answer(dir.path(), &["stop"]);
+        let answer = Outcome::of_success(command(dir.path()).arg("get-sockname"));
+        let answer: Value = parse(&answer);
+        assert_eq!(answer["sockname"], json!(socket(dir.path())), "{start}");
+    }
+}
+
+#[test]
 fn a_mistake_says_what_to_type_instead() {
     let dir = ToolDir::new();
     let mistake = |args: &[&str]| Outcome::of_failure(watchy(dir.path()).args(args), 2);
+    let of_watchman = mistake(&["watch-project", "/tmp"]);
+    assert!(of_watchman.contains("  watchy watchman watch-project\n"), "{of_watchman}");
     let typo = mistake(&["strat"]);
     assert!(typo.contains("'start'"), "{typo}");
     for args in [&["--no-spawn", "get-sockname"][..], &["-j"], &["start", "--pretty"]] {

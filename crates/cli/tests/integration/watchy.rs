@@ -4,6 +4,7 @@ mod command_lines;
 mod daemon;
 mod output;
 mod stop;
+mod style;
 
 use crate::harness::*;
 use serde::de::DeserializeOwned;

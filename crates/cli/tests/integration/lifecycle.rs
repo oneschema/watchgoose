@@ -2,7 +2,7 @@
 
 use crate::harness::*;
 use rustix::{
-    fs::{OFlags, fcntl_getfl, fcntl_setfl},
+    fs::{Mode, OFlags, fcntl_getfl, fcntl_setfl, open},
     process::{Pid, Signal, getpgid, getpgrp, kill_process},
 };
 use serde_json::{Value, json};
@@ -17,6 +17,35 @@ use std::{
     time::{Duration, Instant},
 };
 use tempfile::TempDir;
+
+#[test]
+fn a_log_that_is_a_pipe_needs_a_reader() {
+    let dir = ToolDir::new();
+    let pipe = named_pipe();
+    let start = || {
+        let mut command = command(dir.path());
+        command.arg(format!("--logfile={}", pipe.display())).arg("version");
+        command.output().expect("command ran")
+    };
+    let failed = start();
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(!failed.status.success(), "{stderr}");
+    let expected = format!(
+        "can't open the log file {}: nobody reads this named pipe",
+        pipe.display()
+    );
+    assert!(stderr.contains(&expected), "{stderr}");
+
+    let reader = open(&*pipe, OFlags::RDONLY | OFlags::NONBLOCK, Mode::empty());
+    let reader = reader.expect("the pipe can be opened");
+    let started = start();
+    let stderr = String::from_utf8_lossy(&started.stderr);
+    assert!(started.status.success(), "{stderr}");
+    fcntl_setfl(&reader, OFlags::empty()).expect("flags set");
+    let mut line = String::new();
+    BufReader::new(File::from(reader)).read_line(&mut line).expect("the log is read");
+    assert!(line.contains(": [main] "), "{line}");
+}
 
 // <llm-prose>
 // When a test takes too long, nextest signals its process group without running `drop`.
@@ -84,6 +113,68 @@ fn a_daemon_that_was_killed_is_replaced() {
     let dir = ToolDir(Daemon::start().kill());
     assert!(socket(dir.path()).exists(), "a killed daemon leaves its socket behind");
     output(command(dir.path()).arg("version"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn durations_in_a_config_file_can_be_huge() {
+    for name in ["gc_interval_seconds", "idle_reap_age_seconds", "gc_age_seconds"] {
+        let daemon = Daemon::start();
+        let mut client = daemon.connect();
+        let root = configured_root(&mut client, &json!({name: i64::MAX}));
+        fs::write(root.join("file"), "").expect("file written");
+        // <llm-prose>
+        // The root's task adds `idle_reap_age_seconds` and `gc_interval_seconds` to
+        // timestamps, which would panic on plain `+`.
+        //
+        // `gc_age_seconds` isn't used for a day, so for it this checks only that the
+        // watch works.
+        // </llm-prose>
+        let answer = client.send(&json!(["clock", root, {"sync_timeout": 60_000}]));
+        assert!(answer["clock"].is_string(), "{answer}");
+    }
+}
+
+// <llm-prose>
+// On macOS, `max-open-directories` caps open directories across all roots. Each root here
+// has three directories, so the second root gets only one.
+// </llm-prose>
+#[test]
+fn roots_share_the_configured_limit_on_directories() {
+    let dir = TempDir::new().expect("directory created");
+    write_config(dir.path(), "max-open-directories = 4");
+    let daemon = Daemon::start_in(dir);
+    let mut client = daemon.connect();
+    let roots = [(); 2].map(|()| {
+        let root = temp_root();
+        fs::create_dir_all(root.join("a/b")).expect("directories created");
+        watch(&mut client, &root);
+        root
+    });
+    let counts = roots.each_ref().map(|root| {
+        let status = client.send(&json!(["debug-root-status", root]));
+        status["root_status"]["watchy_uncovered"]["unregistered"].clone()
+    });
+    let expected = if cfg!(target_os = "macos") {
+        [Value::Null, json!(2)]
+    } else {
+        [Value::Null, Value::Null]
+    };
+    assert_eq!(counts, expected);
+}
+
+#[test]
+fn a_setting_that_has_no_effect_any_more_is_in_the_log() {
+    let daemon = Daemon::start();
+    let mut client = daemon.connect();
+    let root = configured_root(&mut client, &json!({"watchy_trust_fsevents": false}));
+    let dir = daemon.stop();
+    let log = fs::read_to_string(state_dir(dir.path()).join("log")).expect("log read");
+    let expected = format!(
+        "{}: the setting watchy_trust_fsevents has no effect any more",
+        root.display()
+    );
+    assert_eq!(log.matches(&expected).count(), 1, "{log}");
 }
 
 #[test]
@@ -304,6 +395,64 @@ fn a_daemon_without_standard_streams_keeps_its_lock() {
     let error = lock.try_lock().expect_err("the daemon has the lock");
     assert_eq!(io::Error::from(error).kind(), io::ErrorKind::WouldBlock);
     daemon.stop();
+}
+
+#[test]
+fn an_idle_root_ends_by_itself() {
+    let daemon = Daemon::start();
+    let mut client = daemon.connect();
+    let _root = configured_root(&mut client, &json!({"idle_reap_age_seconds": 1}));
+    wait_until(RECEIVE_TIMEOUT, "the watch ends after a second", || {
+        client.send(&json!(["watch-list"]))["roots"] == json!([])
+    });
+}
+
+#[test]
+fn other_users_can_look_but_not_change_anything() {
+    let (daemon, mut owner, root) = start_watching();
+    let unwatched = temp_root();
+    let mut other = daemon.connect();
+    let answer = other.send(&json!(["debug-drop-privs"]));
+    assert_eq!(answer["owner"], json!(false), "{answer}");
+
+    let answer = other.send(&json!(["list-capabilities"]));
+    let capabilities = answer["capabilities"].as_array().expect("it is a list");
+    let capabilities = capabilities.iter().filter_map(Value::as_str);
+    let mut commands: Vec<_> =
+        capabilities.filter_map(|name| name.strip_prefix("cmd-")).collect();
+    commands.sort_unstable();
+    // <llm-prose>
+    // The daemon checks the caller before validating arguments, so bare command names
+    // work.
+    // </llm-prose>
+    commands.retain(|command| {
+        let answer = other.send(&json!([command]));
+        let refusal = format!("you must be the process owner to execute '{command}'");
+        !answer["error"].as_str().is_some_and(|error| error.ends_with(&refusal))
+    });
+    let for_everybody = [
+        "clock",
+        "debug-status",
+        "get-log",
+        "get-sockname",
+        "list-capabilities",
+        "log",
+        "version",
+        "watch",
+        "watch-list",
+        "watch-project",
+    ];
+    assert_eq!(commands, for_everybody);
+    for command in ["watch", "watch-project"] {
+        let answer = other.send(&json!([command, unwatched]));
+        let error = answer["error"].as_str().expect("the command is refused");
+        let expected =
+            "is not watched (this may be because you are not the process owner)";
+        assert!(error.ends_with(expected), "{error}");
+        let answer = other.send(&json!([command, root]));
+        assert_eq!(answer["watch"], json!(root), "{answer}");
+    }
+    assert_eq!(owner.send(&json!(["watch-list"]))["roots"], json!([root]));
 }
 
 // <llm-prose>

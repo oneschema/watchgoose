@@ -32,7 +32,6 @@ pub fn write<W: Write>(out: &mut W, value: &Value, style: Style) -> io::Result<(
 // <llm-prose>
 /// Parses a single value, failing if it exceeds `max_values` including nested values.
 // </llm-prose>
-#[cfg(test)]
 pub fn parse(text: &[u8], max_values: usize) -> Result<Value, Error> {
     parse_with(text, &ReadProgress::new(max_values))
 }

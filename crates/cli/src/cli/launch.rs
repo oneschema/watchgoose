@@ -1,27 +1,38 @@
 // SPDX-License-Identifier: MPL-2.0
 
+mod site_spawner;
 pub mod spawn;
 
 use super::daemon::DaemonOptions;
 use crate::{
+    commands::server::CONFIG_FIELD,
     conversation::{Conversation, JSON, request},
-    display::human::in_parentheses,
+    conversions,
+    display::{
+        command_line::{Arg, Shell},
+        human::in_parentheses,
+    },
     lock::{LockError, LockOwner},
+    old_config::OldFile,
     paths::{DefaultFiles, LogTarget, PathOptions, Paths},
     system::{
-        StoppingProcess, ToolStream, Warn, check_vantage, connect, is_not_running,
-        lock_path, open_and_lock, stop_sharing_handles,
+        StoppingProcess, ToolStream, Warn, canonicalize, check_vantage, connect,
+        is_not_running, lock_path, open_and_lock, stop_sharing_handles,
     },
+    user_config::{self, UserConfig},
     value::Value,
 };
+use site_spawner::run_site_spawner;
 use spawn::{Spawned, daemon_args, spawn_daemon};
 use std::{
     fs, io,
-    path::PathBuf,
+    path::{Path, PathBuf},
+    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
 use thiserror::Error;
+use watchy_sys::absolute;
 use watchy_types::units::ProcessId;
 
 const SPAWN_TIMEOUT: Duration = Duration::from_secs(20);
@@ -32,6 +43,7 @@ const LAST_RETRY: Duration = Duration::from_millis(500);
 #[derive(Clone, Debug, Default)]
 pub struct Location {
     pub socket: Option<PathBuf>,
+    pub config_file: Option<PathBuf>,
     pub test_state_dir: Option<PathBuf>,
     pub default_files: DefaultFiles,
 }
@@ -51,6 +63,20 @@ impl Location {
             default_files: self.default_files,
         }
     }
+
+    pub fn config_file(&self) -> Result<Option<PathBuf>, String> {
+        let Some(path) = &self.config_file else {
+            return Ok(user_config::default_path());
+        };
+        absolute(path).map(Some).map_err(|error| {
+            format!("--config-file={} can't be used: {error}", path.display())
+        })
+    }
+}
+
+pub fn load_config(path: Option<&Path>) -> Result<Arc<UserConfig>, String> {
+    let config = path.map_or_else(|| Ok(UserConfig::default()), UserConfig::read);
+    config.map(Arc::new).map_err(|error| error.to_string())
 }
 
 #[derive(Debug, Error)]
@@ -69,6 +95,12 @@ impl From<String> for LaunchError {
     fn from(message: String) -> Self {
         Self::Failed(message)
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SiteSpawner {
+    AsConfigured,
+    Ignored,
 }
 
 #[derive(Debug)]
@@ -101,23 +133,37 @@ impl Stopping {
 pub struct Launcher {
     location: Location,
     options: DaemonOptions,
+    site_spawner: SiteSpawner,
     warn: Warn,
     pub paths: Paths,
+    config_file: Option<PathBuf>,
+    pub config: Result<Arc<UserConfig>, String>,
 }
 
 impl Launcher {
     pub fn new(
         location: Location,
         options: DaemonOptions,
+        site_spawner: SiteSpawner,
         warn: Warn,
     ) -> Result<Self, String> {
+        let config_file = location.config_file()?;
+        let config = load_config(config_file.as_deref());
         let paths = location.paths(&options)?;
-        Ok(Self { location, options, warn, paths })
+        Ok(Self { location, options, site_spawner, warn, paths, config_file, config })
     }
 
     pub fn connect(&self) -> Result<Connection, LaunchError> {
         match connect(&self.paths.socket) {
-            Ok(stream) => Ok(Connection::Running(stream)),
+            Ok(stream) => {
+                if let Err(error) = &self.config {
+                    (self.warn)(&format!(
+                        "the daemon that is running keeps its settings, but the next one won't \
+                         start until this is fixed:\n{error}"
+                    ));
+                }
+                Ok(Connection::Running(stream))
+            }
             Err(error) if is_not_running(&error) => Ok(Connection::NotRunning(error)),
             Err(error) => Err(self.cannot_connect(error, None)),
         }
@@ -136,18 +182,44 @@ impl Launcher {
     /// another client is starting one or an old one is shutting down, so we retry.
     // </llm-prose>
     pub fn start(&self) -> Result<Started, LaunchError> {
+        let config = &**self.config.as_ref().map_err(Clone::clone)?;
         stop_sharing_handles().map_err(|error| {
             format!("can't keep the daemon from inheriting open files: {error}")
         })?;
+        // <llm-prose>
+        // The daemon logs all old settings, but we also warn the user here if a setting
+        // that restricted what watchy may watch no longer applies.
+        // </llm-prose>
+        for file in OldFile::find_all() {
+            if let Some(message) = file.lost_restriction(config) {
+                (self.warn)(&message);
+            }
+        }
         self.paths.create_dir().map_err(|error| error.to_string())?;
         let deadline = Instant::now() + SPAWN_TIMEOUT;
         let mut retry = FIRST_RETRY;
-        let daemon_args = &daemon_args(&self.location, &self.paths, &self.options);
+        let site_spawner = match self.site_spawner {
+            SiteSpawner::AsConfigured => config.start_daemon_with.as_deref(),
+            SiteSpawner::Ignored => None,
+        };
+        let daemon_args = &daemon_args(
+            &self.location,
+            &self.paths,
+            &self.options,
+            self.config_file.as_deref(),
+        );
+        if let Some(spawner) = site_spawner {
+            run_site_spawner(spawner, daemon_args, deadline)?;
+        }
         loop {
-            let spawned = spawn_daemon(daemon_args, &self.paths.log, deadline);
+            let spawned = match site_spawner {
+                Some(_) => Spawned::Started,
+                None => spawn_daemon(daemon_args, &self.paths.log, deadline),
+            };
             let error = match connect(&self.paths.socket) {
                 Ok(stream) => {
-                    let is_new = Some(spawned == Spawned::Started);
+                    let is_new =
+                        site_spawner.is_none().then(|| spawned == Spawned::Started);
                     return Ok(Started { stream, is_new });
                 }
                 Err(error) => error,
@@ -294,6 +366,35 @@ impl Launcher {
         }
         let answer =
             Conversation::new(stream).exchange(&request("get-sockname", &[]), JSON)?;
-        check_vantage(&answer, &self.paths.socket, self.warn)
+        check_vantage(&answer, &self.paths.socket, self.warn)?;
+        let used = answer.get(CONFIG_FIELD);
+        let used = used.and_then(Value::as_path);
+        if let (Some(used), Some(ours)) = (used, &self.config_file) {
+            warn_about_other_settings(&used, ours, self.warn);
+        }
+        Ok(())
     }
+}
+
+fn warn_about_other_settings(used: &Path, ours: &Path, warn: Warn) {
+    if used == ours || (!used.exists() && !ours.exists()) {
+        return;
+    }
+    if let (Ok(used), Ok(ours)) = (canonicalize(used), canonicalize(ours))
+        && used == ours
+    {
+        return;
+    }
+    let ours_as_word = conversions::path(ours);
+    let start = [Arg::Is("start"), Arg::Is("--config-file"), Arg::Path(&ours_as_word)];
+    let shell = Shell { socket: None, home: None };
+    warn(&format!(
+        "the daemon has its settings from {}, but for this command they are in {}. To use the \
+         second file, run `{}`, and then `{}`. If something else starts your daemon, such as \
+         systemd, add the option `--config-file` there",
+        used.display(),
+        ours.display(),
+        shell.watchy(&[Arg::Is("stop")]),
+        shell.watchy(&start),
+    ));
 }

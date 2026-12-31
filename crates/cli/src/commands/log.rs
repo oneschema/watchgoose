@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{Command, check_count, run};
+use super::{Command, PathArgument, check_count, run};
 use crate::{
     error::CommandError,
     logging::Threshold,
@@ -10,10 +10,10 @@ use crate::{
 use tracing::{debug, error};
 
 pub(super) const COMMANDS: &[Command] = &[
-    Command::anyone("get-log", run!(get_log)),
-    Command::anyone("log", run!(log)),
-    Command::owner("log-level", run!(log_level)),
-    Command::owner("global-log-level", run!(global_log_level)),
+    Command::anyone("get-log", PathArgument::None, run!(get_log)),
+    Command::anyone("log", PathArgument::None, run!(log)),
+    Command::owner("log-level", PathArgument::None, run!(log_level)),
+    Command::owner("global-log-level", PathArgument::None, run!(global_log_level)),
 ];
 
 async fn get_log(session: &mut Session, args: &[Value]) -> Result<Reply, CommandError> {

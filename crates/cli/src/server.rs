@@ -9,16 +9,20 @@ pub use stop_request::StopRequest;
 use crate::{
     connection::Connection,
     environment::{Environment, Limits},
+    heap,
     lock::{DaemonLock, LockError},
     logging::{Log, Threshold},
+    lost_requests::warn_about_lost_requests,
     own_files::OwnFiles,
     paths::Paths,
     peer::ClientId,
-    runtime::{self, Workers, sleep_until_time},
+    registry::Registry,
+    runtime::{self, Workers, blocking, sleep_until_time},
     session::{Host, Mode, WATCHMAN_VERSION},
     system::{
         ListenError, Listener, StopSignal, StopSignals, Stream, lock_path, peer_of,
     },
+    user_config::UserConfig,
     value::Value,
 };
 use client_list::StatusReply;
@@ -36,7 +40,7 @@ use tokio::{
     select,
     sync::mpsc,
     task::{self, JoinSet, spawn},
-    time::{Instant as TokioInstant, sleep, timeout},
+    time::{Instant as TokioInstant, MissedTickBehavior, interval_at, sleep, timeout},
 };
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, error, info, info_span, warn};
@@ -52,6 +56,7 @@ const HARMLESS_ACCEPT_ERRORS: [io::ErrorKind; 2] =
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(30);
 const LAST_LINE_TIMEOUT: Duration = Duration::from_secs(2);
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
+const RELEASE_PERIOD: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Error)]
 pub enum ServerError {
@@ -95,6 +100,7 @@ impl Server {
     // </llm-prose>
     pub fn start(
         paths: Paths,
+        config: Arc<UserConfig>,
         limits: Limits,
         log_level: Threshold,
     ) -> Result<Self, ServerError> {
@@ -115,14 +121,15 @@ impl Server {
         drop(entered);
 
         let socket = listener.address().to_owned();
-        let environment = Arc::new(Environment { socket, limits });
+        let environment = Arc::new(Environment::new(config, socket, limits));
+        let registry = Registry::start(environment.clone(), &runtime);
         let (stop, stop_requests) = StopRequest::new();
         let log = Log::start(&runtime, log_level);
         let (clients, status_requests) = ClientList::new();
         let mode = Mode::Daemon { stop, log: log.clone(), clients };
         let service = Service {
             listener,
-            host: Host { environment, log: paths.log, mode },
+            host: Host { environment, registry, log: paths.log, mode },
             clients: JoinSet::new(),
             statuses: Vec::new(),
             status_requests,
@@ -145,6 +152,10 @@ impl Server {
         &self.log
     }
 
+    pub fn directory_limit(&self) -> usize {
+        self.service.host.environment.directory_fds.limit()
+    }
+
     // <llm-prose>
     /// Calling this from a Tokio task panics in `block_on`.
     // </llm-prose>
@@ -153,12 +164,30 @@ impl Server {
         let pid = ProcessId::current();
         info!("Watchy {WATCHMAN_VERSION} starting up as process {pid}");
         self.runtime.clone().block_on(async {
+            let registry = self.service.host.registry.clone();
+            #[cfg(test)]
+            let rounds = self.service.rounds.clone();
+            // <llm-prose>
+            // Sharing one start time aligns both loops so an idle daemon wakes up once a
+            // minute for both by default.
+            // </llm-prose>
             let start = TokioInstant::now();
             let own_files = OwnFiles {
                 lock: self.lock.own_file().clone(),
                 socket: self.service.listener.own_file().clone(),
             };
             let limits = self.service.host.environment.limits;
+            let serve = async {
+                select! {
+                    never = self.service.accept_clients() => never,
+                    never = release_memory(
+                        &registry,
+                        start,
+                        #[cfg(test)]
+                        &rounds,
+                    ) => never,
+                }
+            };
             let signal = select! {
                 signal = self.signals.receive() => Some(signal),
                 _ = self.stop_requests.recv() => None,
@@ -169,7 +198,8 @@ impl Server {
                     );
                     None
                 }
-                never = self.service.accept_clients() => match never {},
+                never = serve => match never {},
+                never = warn_about_lost_requests() => match never {},
             };
             self.shut_down(signal).await;
         });
@@ -180,6 +210,7 @@ impl Server {
     ///
     /// - Close the socket before answering `shutdown-server`, so a client with that
     ///   answer can't reconnect here.
+    /// - Shut down the registry after client tasks end.
     /// - Drop `lock` and `_pid_lock` last.
     ///
     /// If another process deleted our lock file, another daemon may be running, so the
@@ -215,6 +246,7 @@ impl Server {
                 );
             }
         }
+        host.registry.shut_down().await;
         info!("Exiting from service");
         forced_exit.abort();
     }
@@ -342,13 +374,49 @@ impl Service {
     }
 }
 
+async fn release_memory(
+    registry: &Registry,
+    start: TokioInstant,
+    #[cfg(test)] rounds: &AtomicU64,
+) -> Infallible {
+    let mut released_at = None;
+    let mut ticks = interval_at(start + RELEASE_PERIOD, RELEASE_PERIOD);
+    ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    loop {
+        #[cfg(test)]
+        rounds.fetch_add(1, Ordering::SeqCst);
+        ticks.tick().await;
+        // <llm-prose>
+        // After a burst of changes, glibc keeps freed memory (about 25 MB for 57,000
+        // files) that an idle daemon would hold onto until its next large answer.
+        // Releasing it walks the whole heap, so we run it only if a root found a change
+        // since the last release.
+        //
+        // We capture `now` first so a change during the release triggers another release
+        // on the next round.
+        // </llm-prose>
+        let now = Instant::now();
+        if registry.last_news_at().await > released_at {
+            blocking(heap::release).await;
+            released_at = Some(now);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::registry::IfNotWatched;
     use crate::{
         paths::{DefaultFiles, PathOptions},
+        registry::testing::wait_until,
         system::{ToolStream, connect, default_address, prepare_state_dir},
     };
+    #[cfg(unix)]
+    use rustix::fs::{CWD, FileType, Mode as FileMode, mknodat};
+    #[cfg(unix)]
+    use std::{env, sync::mpsc};
     use std::{
         fs,
         io::{BufRead, BufReader, Write},
@@ -356,9 +424,11 @@ mod tests {
         thread::{self, JoinHandle},
     };
     use tempfile::TempDir;
+    #[cfg(unix)]
+    use tokio::task::block_in_place;
 
     struct TestServer {
-        _dir: TempDir,
+        dir: TempDir,
         socket: PathBuf,
         rounds: Arc<AtomicU64>,
         thread: JoinHandle<()>,
@@ -380,6 +450,7 @@ mod tests {
             } else {
                 fs::create_dir(&state_dir).expect("directory created");
             }
+            let config = Arc::new(UserConfig::default());
             let paths = PathOptions {
                 socket: Some(default_address(dir.path())),
                 state_file: Some(state_dir.join("file")),
@@ -391,16 +462,11 @@ mod tests {
             let paths = paths.resolve().expect("the paths are valid");
             let socket = paths.socket.clone();
             let log_level = Threshold::Errors;
-            let server = Server::start(paths, limits, log_level);
+            let server = Server::start(paths, config, limits, log_level);
             let mut server = server.expect("the daemon can start");
             prepare(&mut server);
             let rounds = server.service.rounds.clone();
-            Self {
-                _dir: dir,
-                socket,
-                rounds,
-                thread: thread::spawn(move || server.run()),
-            }
+            Self { dir, socket, rounds, thread: thread::spawn(move || server.run()) }
         }
 
         fn connect(&self) -> TestClient {
@@ -458,6 +524,100 @@ mod tests {
         assert!(rounds <= 2, "{rounds}");
         drop(client);
         server.stop();
+    }
+
+    // <llm-prose>
+    // The daemon keeps looking for a root after a client leaves only until `abandoned`
+    // expires, so 60 seconds accommodates busy machines.
+    // </llm-prose>
+    #[test]
+    fn a_command_goes_on_after_its_client_has_left() {
+        let limits = Limits { abandoned: Duration::from_secs(60), ..Limits::default() };
+        let server = TestServer::start(limits);
+        let [first, second] = ["first", "second"].map(|name| {
+            let root = server.dir.path().join(name);
+            fs::create_dir(&root).expect("directory created");
+            root.into_os_string().into_string().expect("the path is UTF-8")
+        });
+        let mut client = server.connect();
+        client.send(&["watch", &first]);
+        for (request, expected) in
+            [(["watch", &second], [true, true]), (["watch-del", &first], [false, true])]
+        {
+            let mut leaving = server.connect();
+            writeln!(leaving.0.get_mut(), "{request:?}").expect("request sent");
+            drop(leaving);
+            wait_until("the command is done", || {
+                let roots = client.send(&["watch-list"]);
+                [roots.contains("first"), roots.contains("second")] == expected
+            });
+        }
+        drop(client);
+        server.stop();
+    }
+
+    // <llm-prose>
+    // A FIFO with no writer makes opening `stuck` block, simulating a dead network file
+    // system (see `wait_while_stuck`).
+    // </llm-prose>
+    #[cfg(unix)]
+    #[test]
+    fn a_client_that_leaves_doesnt_wait_for_a_stuck_root() {
+        let limits = Limits { abandoned: Duration::ZERO, ..Limits::default() };
+        let server = TestServer::start(limits);
+        let stuck = server.dir.path().join("stuck");
+        fs::create_dir(&stuck).expect("directory created");
+        let mode = FileMode::RUSR | FileMode::WUSR;
+        mknodat(CWD, stuck.join(".watchy-test-stuck"), FileType::Fifo, mode, 0)
+            .expect("FIFO created");
+        let stuck = stuck.to_str().expect("the path is UTF-8");
+        let mut client = server.connect();
+        let mut clients = || {
+            let status = client.send(&["debug-status"]);
+            status.matches("\"since\"").count()
+        };
+        for command in ["watch", "watch-project"] {
+            let mut leaving = server.connect();
+            let request = [command, stuck];
+            writeln!(leaving.0.get_mut(), "{request:?}").expect("request sent");
+            while clients() < 2 {}
+            drop(leaving);
+            wait_until(&format!("{command} ends without its client"), || clients() <= 1);
+        }
+        drop(client);
+        server.stop();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_client_that_never_yields_doesnt_keep_the_daemon_alive() {
+        let limits = Limits { close: Duration::from_millis(50), ..Limits::default() };
+        let (go_on, held) = mpsc::channel::<()>();
+        let (sender, result) = mpsc::channel();
+        let server = TestServer::start_with(limits, |server| {
+            let registry = server.service.host.registry.clone();
+            let task = async move {
+                let watched = block_in_place(|| {
+                    held.recv().expect_err("nothing is sent");
+                    let dir = env::temp_dir();
+                    let watching = registry.resolve(&dir, IfNotWatched::Watch);
+                    Handle::current().block_on(watching).map(drop)
+                });
+                sender.send(watched).expect("the test waits for this");
+            };
+            server.service.clients.spawn_on(task, &server.runtime);
+        });
+        let root = server.dir.path().join("root");
+        fs::create_dir(&root).expect("directory created");
+        let mut client = server.connect();
+        client.send(&["watch", root.to_str().expect("the path is UTF-8")]);
+        client.send(&["shutdown-server"]);
+        let TestServer { thread, .. } = server;
+        wait_until("the daemon exits", || thread.is_finished());
+
+        drop(go_on);
+        let watched = result.recv().expect("the task goes on");
+        watched.expect_err("the registry is shut down");
     }
 
     #[test]

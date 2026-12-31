@@ -14,9 +14,9 @@ use std::{
     io,
     os::{
         fd::{AsFd, OwnedFd},
-        unix::fs::OpenOptionsExt,
+        unix::{fs::OpenOptionsExt, process::ExitStatusExt},
     },
-    process::{Child, Command},
+    process::{Child, Command, ExitStatus},
     time::Duration,
 };
 use watchy_sys::max_files_per_process;
@@ -136,4 +136,8 @@ pub fn redirect_output(
 // </llm-prose>
 pub fn exit_after(timeout: Duration) {
     alarm::set(u32::try_from(timeout.as_secs()).unwrap_or(u32::MAX));
+}
+
+pub fn signal_of(status: ExitStatus) -> Option<i32> {
+    status.signal()
 }

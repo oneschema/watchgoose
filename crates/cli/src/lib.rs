@@ -14,9 +14,12 @@
 
 mod bser;
 mod build;
+mod caller;
 mod cli;
+mod clock;
 mod codec;
 mod commands;
+mod config;
 mod connection;
 mod conversation;
 mod conversions;
@@ -24,19 +27,30 @@ mod display;
 mod environment;
 mod error;
 mod events;
+mod filename;
 mod heap;
+#[cfg(test)]
+mod inspect;
 mod json;
 mod lock;
 mod logging;
+mod lost_requests;
+mod old_config;
 mod own_files;
 mod paths;
 mod pdu;
 mod peer;
+mod query;
+mod registry;
+mod root;
 mod runtime;
 mod server;
 mod session;
+#[cfg(test)]
+mod sync_gate;
 mod system;
 mod terminal;
+mod user_config;
 mod utf8;
 mod value;
 

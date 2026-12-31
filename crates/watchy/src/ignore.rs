@@ -128,7 +128,8 @@ impl IgnoreRules {
             rules.filter(|(_, visibility)| *visibility != Visibility::Reported);
         // <llm-prose>
         // `max_by_key` picks the last element on a tie, so `.rev()` makes ties go to the
-        // first matching rule.
+        // first matching rule. The daemon relies on this to report the user's rule ahead
+        // of an equal project rule.
         // </llm-prose>
         applying.rev().max_by_key(|(rule, visibility)| {
             let hides_path = *visibility == Visibility::HiddenWithContents;
@@ -199,6 +200,10 @@ pub enum IgnoreSource {
     /// Added by the calling program. Use this variant for your own rules.
     // </llm-prose>
     Program,
+    // <llm-prose>
+    /// From `ignore-dirs` in the user's `config.toml`, read only by the daemon.
+    // </llm-prose>
+    UserIgnoreDirs,
     // <llm-prose>
     /// From `ignore_dirs` in the project's `.watchmanconfig`.
     // </llm-prose>

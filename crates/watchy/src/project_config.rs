@@ -38,6 +38,13 @@ pub struct ProjectConfig {
     /// Watchman.
     // </llm-prose>
     pub mistakes: Vec<IgnoreDirsMistake>,
+    // <llm-prose>
+    /// The raw bytes of `.watchmanconfig`, or `None` if no file was found. The daemon
+    /// reads its other settings from these bytes so all settings come from one version of
+    /// the file.
+    // </llm-prose>
+    #[doc(hidden)]
+    pub contents: Option<Vec<u8>>,
 }
 
 impl ProjectConfig {
@@ -76,7 +83,7 @@ impl ProjectConfig {
         };
         let (mut rules, mistakes) = ignore_dirs(settings.get("ignore_dirs"));
         rules.extend(ignore_vcs(settings.get("ignore_vcs"), &path)?);
-        Ok(Self { rules: IgnoreRules(rules), mistakes })
+        Ok(Self { rules: IgnoreRules(rules), mistakes, contents })
     }
 }
 
@@ -223,8 +230,11 @@ mod tests {
 
     #[test]
     fn a_project_without_a_file_has_the_default_rules() {
-        let expected =
-            ProjectConfig { rules: IgnoreRules(default_rules()), mistakes: Vec::new() };
+        let expected = ProjectConfig {
+            rules: IgnoreRules(default_rules()),
+            mistakes: Vec::new(),
+            contents: None,
+        };
         let dir = tempdir().expect("directory created");
         let config = ProjectConfig::read(dir.path()).expect("there is no file");
         assert_eq!(config, expected);
@@ -259,6 +269,7 @@ mod tests {
                 IgnoreDirsMistake::Empty,
                 IgnoreDirsMistake::NotStrings,
             ],
+            contents: Some(contents.to_vec()),
         };
         assert_eq!(read(contents).expect("the file is valid"), expected);
         let config = read(br#"{"ignore_dirs": "target"}"#).expect("this is no error");

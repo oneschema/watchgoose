@@ -3,7 +3,7 @@
 use super::{
     DAEMON_LABEL,
     launch::{
-        Location,
+        Location, load_config,
         spawn::{LOCKED, READY},
     },
 };
@@ -12,6 +12,7 @@ use crate::{
     heap,
     lock::LockError,
     logging::{FINISH_TIMEOUT, LogOutput, Threshold},
+    old_config::OldFile,
     server::{Server, ServerError},
     system::{
         exit_after, give_up_inherited_files, leave_terminal, open_log, open_null,
@@ -27,7 +28,9 @@ use std::{
     process, thread,
     time::Duration,
 };
-use tracing::{info_span, warn};
+use tracing::{info, info_span, warn};
+use watchy::OpenFileLimits;
+use watchy_sys::open_file_limits;
 
 const PANIC_LIMITS: PanicLimits =
     PanicLimits { all: Duration::from_secs(2), log: FINISH_TIMEOUT };
@@ -77,10 +80,15 @@ pub fn run_daemon(
     exit_on_panic(log_output.clone(), PANIC_LIMITS);
     let closed = give_up_inherited_files();
     let _span = info_span!("main", label = %DAEMON_LABEL).entered();
+    let config = load_config(location.config_file()?.as_deref())?;
+    let settings_from = config.describe_source();
     let paths = location.paths(options)?;
     paths.create_dir().map_err(|error| error.to_string())?;
     paths.check_separate().map_err(|error| error.to_string())?;
-    let mut problems = Vec::from_iter(priority_problem());
+    let old_files = OldFile::find_all();
+    let mut problems: Vec<String> =
+        old_files.iter().map(|file| file.describe(&config)).collect();
+    problems.extend(priority_problem());
     if let Err(error) = closed {
         problems.push(format!(
             "files that were open when the daemon started may stay open: {error}"
@@ -103,7 +111,7 @@ pub fn run_daemon(
     if let Some(period) = options.test_own_files_period {
         limits.own_files = Duration::from_millis(period.get());
     }
-    let server = match Server::start(paths, limits, options.log_level) {
+    let server = match Server::start(paths, config, limits, options.log_level) {
         Ok(server) => server,
         Err(error) => {
             if let (Some(mut ready), ServerError::Lock(LockError::Held { .. })) =
@@ -147,6 +155,15 @@ pub fn run_daemon(
     // </llm-prose>
     for problem in problems {
         warn!("{problem}");
+    }
+    info!("{settings_from}");
+    if cfg!(target_os = "macos") {
+        let OpenFileLimits { process: files, system: _ } = open_file_limits();
+        info!(
+            "The daemon can have {files} files open, and keeps at most {} directories open to \
+             hear about changes in them",
+            server.directory_limit()
+        );
     }
     server.run();
     log_output.finish(FINISH_TIMEOUT);

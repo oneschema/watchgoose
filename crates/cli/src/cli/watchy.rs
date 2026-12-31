@@ -92,6 +92,10 @@ struct Globals {
     )]
     socket: Option<PathBuf>,
 
+    /// Path to your settings (default: ~/.config/watchy/config.toml)
+    #[arg(long, global = true, value_name = "PATH")]
+    config_file: Option<PathBuf>,
+
     #[arg(long, global = true, value_name = "DIR", hide = true)]
     test_state_dir: Option<PathBuf>,
 }
@@ -104,7 +108,7 @@ impl Globals {
     }
 
     fn location(self) -> Result<Location, String> {
-        let Self { json: _, color: _, socket, test_state_dir } = self;
+        let Self { json: _, color: _, socket, config_file, test_state_dir } = self;
         let socket = socket.map(|socket| {
             absolute(&socket).map_err(|error| {
                 format!("--socket={} can't be used: {error}", socket.display())
@@ -112,6 +116,7 @@ impl Globals {
         });
         Ok(Location {
             socket: socket.transpose()?,
+            config_file,
             test_state_dir,
             default_files: DefaultFiles::OfSocket,
         })

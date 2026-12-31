@@ -60,7 +60,8 @@ pub fn configure() {
 pub fn configure() {}
 
 // <llm-prose>
-/// glibc walks the entire heap here, so call this only after freeing something large.
+/// glibc walks the entire heap here, so call this only after freeing something large or
+/// after a root changes.
 // </llm-prose>
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub fn release() {

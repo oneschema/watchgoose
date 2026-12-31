@@ -66,6 +66,10 @@ fn errors_have_colors_but_never_those_of_an_argument() {
         assert!(same, "only the style differs: {colored} {plain}");
         assert!(!args[0].contains('\u{1b}') || plain.contains(r"\u{1b}[31m"), "{plain}");
     }
+    let own = run(&["watch-list", "--color=always"]);
+    assert!(own.contains("watchy watchman watch-list") && !own.contains('`'), "{own}");
+    let own = run(&["--socket=/s", "watch-list"]);
+    assert!(own.contains("\n  watchy watchman --sockname /s watch-list\n"), "{own}");
 }
 
 #[test]

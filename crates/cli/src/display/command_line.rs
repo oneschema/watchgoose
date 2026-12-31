@@ -37,7 +37,6 @@ pub struct Shell<'a> {
 }
 
 impl Shell<'_> {
-    #[cfg(any(unix, test))]
     pub fn watchy(self, args: &[Arg<'_>]) -> CommandLine {
         self.command("watchy", "--socket", args)
     }

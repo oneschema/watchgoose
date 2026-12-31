@@ -27,6 +27,7 @@ pub fn daemon_args(
     location: &Location,
     paths: &Paths,
     options: &DaemonOptions,
+    config_file: Option<&Path>,
 ) -> Vec<OsString> {
     // <llm-prose>
     // `paths` already includes the file options, and tests that set
@@ -57,11 +58,18 @@ pub fn daemon_args(
     if let Some(pid_file) = pid_file {
         daemon_args.push(option("pidfile", pid_file));
     }
+    if let Some(config_file) = config_file {
+        daemon_args.push(option("config-file", config_file));
+    }
     daemon_args
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Spawned {
+    // <llm-prose>
+    /// With `start-daemon-with`, this means only that the program succeeded, so a daemon
+    /// may not be listening yet.
+    // </llm-prose>
     Started,
     Locked(String),
     Failed(String),

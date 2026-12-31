@@ -2,6 +2,7 @@
 
 mod background;
 mod container;
+mod errors;
 mod files;
 mod listener;
 mod names;
@@ -15,15 +16,17 @@ mod terminal;
 
 pub use background::{
     exit_after, give_up_inherited_files, leave_terminal, open_log, open_null,
-    priority_problem, raise_file_limit, redirect_output, spawn_in_background,
+    priority_problem, raise_file_limit, redirect_output, signal_of, spawn_in_background,
     stop_sharing_handles,
 };
 pub use container::{check_vantage, vantage_fields};
+pub use errors::{describe_watch_limit, is_permanent};
 pub use files::{
-    canonicalize, lock_path, open_and_lock, permanent_dir, prepare_private_dir,
+    canonicalize, config_home, is_known_to_be_canonical, lock_path, open_and_lock,
+    permanent_dir, plain_path, prepare_private_dir,
 };
 pub use listener::{AddressError, ListenError, Listener, check_address};
-pub use names::{bytes_of, shown_path};
+pub use names::{HAS_BACKSLASH_SEPARATORS, bytes_of, name_from, shown_path};
 pub use own_file::OwnFile;
 pub use peer::peer_of;
 pub use process::StoppingProcess;

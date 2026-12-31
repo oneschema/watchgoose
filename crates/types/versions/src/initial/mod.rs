@@ -6,4 +6,6 @@
 
 pub mod daemon_status;
 pub mod paths;
+pub mod query;
+pub mod request;
 pub mod units;

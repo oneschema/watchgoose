@@ -1,12 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::harness::*;
-use rustix::{io::Errno, process::geteuid};
+use rustix::{
+    io::Errno,
+    process::{Pid, Resource, Rlimit, Signal, geteuid, getrlimit, kill_process, prlimit},
+};
+use serde_json::json;
 use std::{
-    io::{self},
+    fs,
+    io::{self, Write},
     process::Command,
 };
 use tempfile::TempDir;
+
+const CLIENTS: usize = 20;
 
 fn limits_dont_apply() -> bool {
     let is_root = geteuid().is_root();
@@ -14,6 +21,81 @@ fn limits_dont_apply() -> bool {
         println!("skipped: Linux doesn't limit the number of root's threads");
     }
     is_root
+}
+
+fn set_thread_limit(daemon: &Daemon, limit: Rlimit) {
+    let pid = Pid::from_child(&daemon.child);
+    prlimit(Some(pid), Resource::Nproc, limit).expect("the daemon's limit can change");
+}
+
+fn start_with_small_pool() -> (Daemon, Client, TempPath) {
+    let started = start_watching();
+    let limits = getrlimit(Resource::Nproc);
+    set_thread_limit(&started.0, Rlimit { current: Some(1), ..limits });
+    started
+}
+
+fn hang_all_threads(daemon: &Daemon) -> Vec<(Client, TempPath)> {
+    let mut client = daemon.connect();
+    let root = watched_root(&mut client);
+    let watch_stuck_root = || {
+        let root = temp_root();
+        make_stuck(&root);
+        let mut client = daemon.connect();
+        let request = format!("{}\n", json!(["watch", *root]));
+        client.stream.get_mut().write_all(request.as_bytes()).expect("request sent");
+        (client, root)
+    };
+    let waiting = (0..CLIENTS).map(|_| watch_stuck_root()).collect();
+    let clock = json!(["clock", *root, {"sync_timeout": 100}]);
+    wait_until(RECEIVE_TIMEOUT, "all threads hang", || {
+        client.send(&clock).get("error").is_some()
+    });
+    waiting
+}
+
+#[test]
+fn a_daemon_whose_threads_all_hang_answers_and_ends() {
+    if limits_dont_apply() {
+        return;
+    }
+    let (mut daemon, mut client, root) = start_with_small_pool();
+    let _waiting = hang_all_threads(&daemon);
+    let clock = json!(["clock", *root, {"sync_timeout": 100}]);
+    let error = client.send(&clock)["error"].to_string();
+    assert!(error.contains("timed out"), "{error}");
+    client.send(&json!(["version"]));
+    let listed = client.send(&json!(["watch-list"]));
+    let listed =
+        listed["roots"].as_array().expect("roots is a list").contains(&json!(*root));
+    assert!(listed, "the root is still watched");
+
+    let pid = Pid::from_child(&daemon.child);
+    for signal in [Signal::TERM, Signal::HUP] {
+        kill_process(pid, signal).expect("signal sent");
+    }
+    let status = daemon.child.wait().expect("the daemon ends");
+    assert!(status.success(), "{status}");
+}
+
+#[test]
+fn a_second_signal_ends_a_daemon_that_is_slow_to_stop() {
+    if limits_dont_apply() {
+        return;
+    }
+    let (mut daemon, _client, _root) = start_with_small_pool();
+    let _waiting = hang_all_threads(&daemon);
+    let pid = Pid::from_child(&daemon.child);
+    kill_process(pid, Signal::TERM).expect("signal sent");
+    let socket = socket(daemon.dir.path());
+    wait_until(RECEIVE_TIMEOUT, "the daemon starts to stop", || !socket.exists());
+    kill_process(pid, Signal::TERM).expect("signal sent");
+    let status = daemon.child.wait().expect("the daemon ends");
+    assert_eq!(status.code(), Some(1), "{status}");
+    let log = fs::read_to_string(state_dir(daemon.dir.path()).join("log"));
+    let log = log.expect("the log is there");
+    assert!(log.contains("was told to stop again, so it exits immediately"), "{log}");
+    drop(daemon.kill());
 }
 
 #[test]

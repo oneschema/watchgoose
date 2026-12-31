@@ -1,7 +1,100 @@
 // SPDX-License-Identifier: MPL-2.0
 
+// <llm-prose>
+//! Reading and writing a Windows pipe at the same time requires overlapped I/O, so the
+//! tests that need that run only on Unix.
+// </llm-prose>
+
 use crate::harness::*;
-use std::{collections::BTreeSet, thread};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeSet,
+    fs::{self},
+    io::Write,
+    thread,
+};
+#[cfg(unix)]
+use std::{io::BufRead, path::Path, thread::JoinHandle};
+
+// <llm-prose>
+/// The daemon stops reading from a client that isn't reading its answers, so sending all
+/// requests before reading could deadlock.
+// </llm-prose>
+#[cfg(unix)]
+fn send_on_a_thread(client: &Client, root: &Path, rounds: usize) -> JoinHandle<()> {
+    let requests: String = (0..rounds)
+        .map(|number| json!(["log", "debug", number.to_string()]))
+        .flat_map(|log| [log, json!(["clock", root]), json!(["get-pid"])])
+        .map(|request| request.to_string() + "\n")
+        .collect();
+    let stream = client.stream.get_ref().try_clone();
+    let mut stream = stream.expect("the socket can be shared");
+    thread::spawn(move || {
+        stream.write_all(requests.as_bytes()).expect("requests sent");
+    })
+}
+
+#[cfg(unix)]
+fn receive_answers(client: &mut Client, rounds: usize) {
+    for _ in 0..rounds {
+        for field in ["logged", "clock", "pid"] {
+            let answer = client.receive();
+            assert!(answer.get(field).is_some(), "{answer}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn requests_that_are_sent_together_are_answered_in_order() {
+    let (daemon, _client, root) = start_watching();
+    let mut client = daemon.connect();
+    let sending = send_on_a_thread(&client, &root, 500);
+    receive_answers(&mut client, 500);
+    sending.join().expect("no panic");
+}
+
+// <llm-prose>
+// `ROUNDS` is large enough to fill the socket buffers, so the sending thread can't finish
+// until the test reads answers.
+// </llm-prose>
+#[cfg(unix)]
+#[test]
+fn a_client_that_reads_no_answers_only_holds_up_itself() {
+    const ROUNDS: usize = 10_000;
+    let (daemon, mut client, root) = start_watching();
+    let mut not_reading = daemon.connect();
+    let sending = send_on_a_thread(&not_reading, &root, ROUNDS);
+    let start = not_reading.stream.fill_buf().expect("the first answer arrives");
+    assert_ne!(start, b"");
+    for number in 0..100 {
+        let answer = client.send(&json!(["log", "debug", number.to_string()]));
+        assert_eq!(answer["logged"], json!(true), "{answer}");
+    }
+    assert!(!sending.is_finished(), "the daemon doesn't read all requests");
+    receive_answers(&mut not_reading, ROUNDS);
+    sending.join().expect("no panic");
+}
+
+// <llm-prose>
+// Writing files mid-request makes the daemon send subscription messages between request
+// bytes, and it mustn't lose the bytes already received.
+// </llm-prose>
+#[test]
+fn a_request_can_arrive_in_pieces() {
+    let (daemon, mut client, root) = start_watching();
+    let request = json!(["log", "debug", "text"]).to_string() + "\n";
+    for (index, byte) in request.bytes().enumerate() {
+        client.stream.get_mut().write_all(&[byte]).expect("piece sent");
+        if index % 8 == 0 {
+            let name = index.to_string();
+            fs::write(root.join(&name), "").expect("file written");
+        }
+    }
+    let answer = client.receive();
+    assert_eq!(answer["logged"], json!(true), "{answer}");
+    drop(daemon);
+}
 
 // <llm-prose>
 // Because `output` reads until every writer closes the pipe, this test also shows that
@@ -16,4 +109,22 @@ fn many_clients_that_start_at_once_share_one_daemon() {
         clients.into_iter().map(|c| c.join().expect("client finished")).collect()
     });
     assert_eq!(pids.len(), 1, "{pids:?}");
+    // <llm-prose>
+    // A daemon can answer `shutdown-server` before exiting. Operating systems reuse
+    // process IDs (quickly on Windows), so we tell daemons apart by their clock prefixes,
+    // which include the process ID and start time.
+    // </llm-prose>
+    let root = temp_root();
+    let clock = || {
+        output(command(dir.path()).arg("watch").arg(&*root));
+        let answer = output(command(dir.path()).arg("clock").arg(&*root)).stdout;
+        let answer: Value = serde_json::from_slice(&answer).expect("it is JSON");
+        let clock = answer["clock"].as_str().expect("the clock is a string");
+        clock.rsplit_once(':').expect("the tick is last").0.to_owned()
+    };
+    let mut seen = BTreeSet::from([clock()]);
+    for _ in 0..5 {
+        output(command(dir.path()).arg("shutdown-server"));
+        assert!(seen.insert(clock()), "it is a new daemon");
+    }
 }

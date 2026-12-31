@@ -179,6 +179,9 @@ mod subscription;
 mod sync;
 mod ticks;
 pub mod view;
+#[cfg(feature = "daemon")]
+#[doc(hidden)]
+pub mod wire;
 
 pub use client::{WatchedRoot, Watchy};
 pub use clock::{Clock, InvalidClock};

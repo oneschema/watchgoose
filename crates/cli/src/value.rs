@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use crate::system::shown_path;
-use std::{collections::BTreeMap, path::Path};
+use crate::system::{name_from, shown_path};
+use std::{
+    borrow::Cow,
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 pub type Object = BTreeMap<String, Value>;
 
@@ -34,6 +39,11 @@ impl Value {
         Self::Object(object(entries))
     }
 
+    pub fn as_bool(&self) -> Option<bool> {
+        let Self::Bool(value) = self else { return None };
+        Some(*value)
+    }
+
     pub fn as_int(&self) -> Option<i64> {
         let Self::Int(value) = self else { return None };
         Some(*value)
@@ -58,6 +68,13 @@ impl Value {
 
     pub fn as_str(&self) -> Option<&str> {
         self.as_string().and_then(|bytes| str::from_utf8(bytes).ok())
+    }
+
+    pub fn as_path(&self) -> Option<Cow<'_, Path>> {
+        self.as_string().and_then(name_from).map(|name| match name {
+            Cow::Borrowed(name) => Path::new(name).into(),
+            Cow::Owned(name) => PathBuf::from(name).into(),
+        })
     }
 
     pub fn as_array(&self) -> Option<&[Value]> {
@@ -108,6 +125,18 @@ impl Value {
     }
 }
 
+pub fn count(count: usize) -> Value {
+    Value::Int(i64::try_from(count).unwrap_or(i64::MAX))
+}
+
+pub fn ms(time: Duration) -> Value {
+    Value::Int(i64::try_from(time.as_millis()).unwrap_or(i64::MAX))
+}
+
+pub fn precise_ms(time: Duration) -> Value {
+    Value::Real((time.as_secs_f64() * 100_000.0).round() / 100.0)
+}
+
 pub fn object<const N: usize>(entries: [(&str, Value); N]) -> Object {
     entries.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()
 }
@@ -120,6 +149,10 @@ pub fn add_warning<W: AsRef<str>>(message: &mut Object, warning: Option<W>) {
         None => warning.to_owned(),
     };
     message.insert("warning".to_owned(), Value::Text(warning));
+}
+
+pub fn join_warnings(warnings: &[String]) -> Option<String> {
+    (!warnings.is_empty()).then(|| warnings.join("\n"))
 }
 
 #[cfg(test)]
@@ -187,5 +220,15 @@ pub(crate) mod testing {
                 entries.into_iter().map(|(key, value)| (key, convert(value))).collect(),
             ),
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_times_have_two_decimal_places() {
+        assert_eq!(precise_ms(Duration::from_nanos(1_234_567)), Value::Real(1.23));
     }
 }

@@ -2,4 +2,4 @@
 
 pub mod bser;
 
-pub use watchy_types_versions::latest::{daemon_status, paths, units};
+pub use watchy_types_versions::latest::{daemon_status, paths, query, request, units};

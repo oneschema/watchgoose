@@ -6,6 +6,8 @@
 // </llm-prose>
 
 #[cfg(target_os = "linux")]
+mod config;
+#[cfg(target_os = "linux")]
 mod connections;
 #[cfg(target_os = "linux")]
 mod containers;
@@ -15,6 +17,8 @@ mod harness;
 mod lifecycle;
 #[cfg(target_os = "linux")]
 mod protocol;
+#[cfg(unix)]
+mod roots;
 #[cfg(target_os = "linux")]
 mod threads;
 #[cfg(target_os = "linux")]

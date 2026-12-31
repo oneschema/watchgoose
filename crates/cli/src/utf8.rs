@@ -5,9 +5,56 @@
 //! because two file names could otherwise collide.
 // </llm-prose>
 
-use crate::value::{Object, Value, add_warning};
+use crate::value::{Object, Value, add_warning, join_warnings};
 use std::{borrow::Cow, io};
 use thiserror::Error;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcceptedStrings {
+    Any,
+    OnlyUtf8,
+}
+
+impl AcceptedStrings {
+    pub fn include(self, string: &[u8]) -> bool {
+        match self {
+            Self::Any => true,
+            Self::OnlyUtf8 => str::from_utf8(string).is_ok(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LeftOut {
+    pub files: usize,
+    pub symlink_targets: usize,
+    pub roots: usize,
+}
+
+impl LeftOut {
+    pub fn warning(self) -> Option<String> {
+        let Self { files, symlink_targets, roots } = self;
+        let mut warnings = Vec::new();
+        for (count, one, several) in [
+            (files, "file whose name isn't", "files whose names aren't"),
+            (symlink_targets, "symlink target that isn't", "symlink targets that aren't"),
+            (roots, "root whose path isn't", "roots whose paths aren't"),
+        ] {
+            match count {
+                0 => {}
+                1 => warnings.push(format!(
+                    "1 {one} UTF-8 was left out, because JSON can't hold it. Clients that \
+                     use BSER get it"
+                )),
+                _ => warnings.push(format!(
+                    "{count} {several} UTF-8 were left out, because JSON can't hold them. \
+                     Clients that use BSER get them"
+                )),
+            }
+        }
+        join_warnings(&warnings)
+    }
+}
 
 // <llm-prose>
 /// Omits any top-level field containing a non-UTF-8 string before JSON encoding,
@@ -61,6 +108,17 @@ mod tests {
     use super::*;
     use crate::value::{object, testing::values};
     use hegel::{TestCase, generators as gs};
+
+    #[test]
+    fn a_warning_says_how_many_things_are_missing() {
+        assert_eq!(LeftOut::default().warning(), None);
+        let warning = LeftOut { files: 1, symlink_targets: 2, roots: 0 }.warning();
+        let expected = "1 file whose name isn't UTF-8 was left out, because JSON can't hold it. \
+                        Clients that use BSER get it\n\
+                        2 symlink targets that aren't UTF-8 were left out, because JSON can't \
+                        hold them. Clients that use BSER get them";
+        assert_eq!(warning.as_deref(), Some(expected));
+    }
 
     #[test]
     fn a_field_that_json_cant_hold_is_named_in_the_warning() {

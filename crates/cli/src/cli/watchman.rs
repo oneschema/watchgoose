@@ -3,11 +3,13 @@
 use super::{
     DAEMON_LABEL,
     daemon::{DaemonOptions, StartedBy, run_daemon},
-    launch::{Connection, LaunchError, Launcher, Location},
+    launch::{Connection, LaunchError, Launcher, Location, SiteSpawner},
     print_help,
 };
 use crate::{
     bser,
+    caller::Caller,
+    commands::resolve_path_argument,
     conversation::{BSER, Conversation, JSON},
     environment::{Environment, Limits},
     error::CommandError,
@@ -17,9 +19,11 @@ use crate::{
     paths::{DefaultFiles, Paths},
     pdu::{Encoding, Message, read_command, write_message},
     peer::{Client, ClientId, Peer},
+    registry::Registry,
     runtime::{self, Workers},
     session::{Host, Mode, Session, WATCHMAN_VERSION, response},
     system::bytes_of,
+    user_config::UserConfig,
     value::Value,
 };
 use clap::{CommandFactory, FromArgMatches, Parser};
@@ -37,6 +41,10 @@ const TOOL_LABEL: &str = "cli";
 
 const COMMON_COMMANDS: &str = "\
 Common commands:
+  watch-project <DIR>        Watch the project that contains a directory
+  watch-list                 List the watched directories
+  watch-del <DIR>            Stop watching a directory
+  clock <DIR>                Print a token for this point in the watch's history
   shutdown-server            Stop the daemon
 
 `watchy watchman list-capabilities` prints all capabilities, including the commands.
@@ -75,6 +83,10 @@ struct Args {
 
     #[command(flatten)]
     daemon: DaemonOptions,
+
+    /// Path to your settings (default: ~/.config/watchy/config.toml)
+    #[arg(long, value_name = "PATH")]
+    config_file: Option<PathBuf>,
 
     #[arg(long, value_name = "DIR", hide = true)]
     test_state_dir: Option<PathBuf>,
@@ -116,6 +128,10 @@ struct Args {
     #[arg(long)]
     no_local: bool,
 
+    /// Start the daemon directly, even if the config file sets a command to start it
+    #[arg(short = 'S', long)]
+    no_site_spawner: bool,
+
     #[arg(long, hide = true)]
     spawned: bool,
 
@@ -135,6 +151,7 @@ impl Args {
     fn location(&self) -> Location {
         Location {
             socket: self.socket.clone(),
+            config_file: self.config_file.clone(),
             test_state_dir: self.test_state_dir.clone(),
             default_files: DefaultFiles::OfUser,
         }
@@ -252,7 +269,7 @@ fn warn(message: &str) {
 fn run_client(args: Args) -> Result<(), CliError> {
     LogOutput::install(Threshold::Errors);
     let _span = info_span!("cli", label = %TOOL_LABEL).entered();
-    let message = read_request(&args)?;
+    let mut message = read_request(&args)?;
     let sent_bser = message.as_ref().and_then(|message| match message.encoding {
         Encoding::Json(_) => None,
         Encoding::Bser(_) => Some(message.encoding),
@@ -276,9 +293,12 @@ fn run_client(args: Args) -> Result<(), CliError> {
             Encoding::Json(_) => JSON,
             Encoding::Bser(_) => Encoding::Bser(bser::Version::V1),
         });
-    let checked = match &message {
+    let checked = match &mut message {
         Some(Message { duplicate_key: Some(key), .. }) => {
             Err(CommandError::duplicate_key(key))
+        }
+        Some(Message { value: Value::Array(words), .. }) if !words.is_empty() => {
+            resolve_path_argument(words)
         }
         Some(_) | None => Ok(()),
     };
@@ -287,7 +307,13 @@ fn run_client(args: Args) -> Result<(), CliError> {
     }
     let request = message.map(|message| message.value);
 
-    let launcher = Launcher::new(args.location(), args.daemon.clone(), warn)?;
+    let site_spawner = if args.no_site_spawner {
+        SiteSpawner::Ignored
+    } else {
+        SiteSpawner::AsConfigured
+    };
+    let launcher =
+        Launcher::new(args.location(), args.daemon.clone(), site_spawner, warn)?;
     // <llm-prose>
     // Watchman honors `WATCHMAN_NO_SPAWN` like `--no-spawn`, and its tests set it so
     // commands can't start a daemon by mistake.
@@ -300,7 +326,12 @@ fn run_client(args: Args) -> Result<(), CliError> {
             return Err(launcher.cannot_connect(error, None).into());
         }
         Connection::NotRunning(_) => {
-            return run_without_daemon(launcher.paths, request, &output);
+            return run_without_daemon(
+                launcher.config?,
+                launcher.paths,
+                request,
+                &output,
+            );
         }
     };
     // <llm-prose>
@@ -405,6 +436,7 @@ fn write_version<W: Write>(out: &mut W, message: &Value) -> io::Result<()> {
 }
 
 fn run_without_daemon(
+    config: Arc<UserConfig>,
     paths: Paths,
     request: Option<Value>,
     output: &Output,
@@ -414,11 +446,14 @@ fn run_without_daemon(
     };
     let runtime = runtime::start(Workers::One)
         .map_err(|error| format!("can't start the Tokio runtime: {error}"))?;
-    let environment = Environment { socket: paths.socket, limits: Limits::default() };
+    let environment = Environment::new(config, paths.socket, Limits::default());
     let environment = Arc::new(environment);
-    let host = Host { environment, log: paths.log, mode: Mode::CommandLine };
+    let registry = Registry::start(environment.clone(), &runtime);
+    let host = Host { environment, registry, log: paths.log, mode: Mode::CommandLine };
     let peer = Peer { client: Client::Owner, pid: None };
-    let mut session = Session::new(ClientId(0), host, peer, EventSender::new().0);
+    let mut caller = Caller::internal();
+    caller.accepted = output.encoding.accepted_strings();
+    let mut session = Session::new(ClientId(0), host, peer, caller, EventSender::new().0);
     let mut has_failed = false;
     for message in runtime.block_on(session.answer(&request)).into_messages() {
         has_failed |= message.contains_key("error");
@@ -438,7 +473,7 @@ mod tests {
             .lines()
             .filter_map(|line| line.strip_prefix("  ")?.split_whitespace().next())
             .collect();
-        assert_eq!(named.len(), 1);
+        assert_eq!(named.len(), 5);
         for name in named {
             assert!(Command::find(name).is_some(), "{name}");
         }

@@ -9,7 +9,7 @@ use std::{
         io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle, RawHandle},
         process::CommandExt,
     },
-    process::{Child, Command},
+    process::{Child, Command, ExitStatus},
     ptr, slice,
     time::Duration,
 };
@@ -292,6 +292,10 @@ unsafe fn set_std_handle(which: STD_HANDLE, handle: RawHandle) -> io::Result<()>
 /// panic can still block the process forever.
 // </llm-prose>
 pub fn exit_after(_timeout: Duration) {}
+
+pub fn signal_of(_status: ExitStatus) -> Option<i32> {
+    None
+}
 
 #[cfg(test)]
 mod tests {

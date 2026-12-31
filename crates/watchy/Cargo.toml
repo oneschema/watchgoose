@@ -9,6 +9,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = ["daemon"]
+daemon = ["dep:watchy-types"]
+
 [dependencies]
 globset.workspace = true
 iddqd.workspace = true
@@ -17,6 +21,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
 watchy-core.workspace = true
 watchy-sys.workspace = true
+watchy-types = { workspace = true, optional = true }
 
 [dev-dependencies]
 hegeltest.workspace = true

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{Command, run};
+use super::{Command, PathArgument, run};
 use crate::{
     build::VERSION,
     error::CommandError,
@@ -12,14 +12,17 @@ use tracing::info;
 use watchy_types::units::ProcessId;
 
 pub(super) const COMMANDS: &[Command] = &[
-    Command::anyone("version", run!(version)).or_command_line(),
-    Command::anyone("list-capabilities", run!(list_capabilities)).or_command_line(),
-    Command::anyone("get-sockname", run!(get_sockname)).or_command_line(),
-    Command::owner("get-pid", run!(get_pid)),
-    Command::owner("shutdown-server", run!(shutdown_server)),
+    Command::anyone("version", PathArgument::None, run!(version)).or_command_line(),
+    Command::anyone("list-capabilities", PathArgument::None, run!(list_capabilities))
+        .or_command_line(),
+    Command::anyone("get-sockname", PathArgument::None, run!(get_sockname))
+        .or_command_line(),
+    Command::owner("get-pid", PathArgument::None, run!(get_pid)),
+    Command::owner("shutdown-server", PathArgument::None, run!(shutdown_server)),
 ];
 
-const OTHER_CAPABILITIES: &[&str] = &["bser-v2"];
+const OTHER_CAPABILITIES: &[&str] = &["bser-v2", "clock-sync-timeout"];
+pub const CONFIG_FIELD: &str = "watchy_config";
 
 async fn version(_: &mut Session, args: &[Value]) -> Result<Reply, CommandError> {
     let build = Value::Text(format!("watchy {VERSION}"));
@@ -80,6 +83,8 @@ async fn get_sockname(session: &mut Session, _: &[Value]) -> Result<Reply, Comma
     let socket = Value::path(&session.host.environment.socket);
     let mut answer = response([("sockname", socket.clone()), (ADDRESS_FIELD, socket)]);
     answer.extend(vantage_fields());
+    let config = session.host.environment.config.path.as_deref();
+    answer.insert(CONFIG_FIELD.to_owned(), config.map_or(Value::Null, Value::path));
     Ok(answer.into())
 }
 

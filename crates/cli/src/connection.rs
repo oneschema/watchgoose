@@ -2,6 +2,7 @@
 
 use crate::{
     bser::Sender,
+    caller::Caller,
     events::{EventReceiver, EventSender, SessionEvent},
     heap,
     json::Style,
@@ -57,7 +58,10 @@ impl Connection {
         let encoding = Encoding::Json(Style::Compact);
         let (sender, events) = EventSender::new();
         let disconnected = sender.disconnect_token();
-        let session = Session::new(id, host, peer, sender);
+        let mut caller =
+            Caller::client(disconnected.clone(), encoding.accepted_strings());
+        caller.pid = peer.pid;
+        let session = Session::new(id, host, peer, caller, sender);
         Self {
             stream,
             decoder: MessageDecoder::new(Sender::Client),
@@ -135,6 +139,7 @@ impl Connection {
     async fn answer(&mut self, request: Message) -> io::Result<()> {
         let Message { value, duplicate_key, encoding } = request;
         self.encoding = encoding;
+        self.session.caller.accepted = encoding.accepted_strings();
         self.session.duplicate_key = duplicate_key;
         let command = self.session.answer(&value);
         let reply = watch_client(&self.stream, &self.disconnected, command).await;

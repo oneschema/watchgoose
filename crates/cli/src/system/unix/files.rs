@@ -2,6 +2,8 @@
 
 use crate::{lock::LockError, paths::Paths};
 use nix::unistd::{Uid, User};
+#[cfg(target_os = "linux")]
+use rustix::fs::{CWD, Mode, ResolveFlags, openat2};
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 use std::{
     env,
@@ -14,6 +16,10 @@ use thiserror::Error;
 
 pub fn state_home() -> Option<PathBuf> {
     home_for("XDG_STATE_HOME", ".local/state")
+}
+
+pub fn config_home() -> Option<PathBuf> {
+    home_for("XDG_CONFIG_HOME", ".config")
 }
 
 fn home_for(variable: &str, below_home: &str) -> Option<PathBuf> {
@@ -124,6 +130,33 @@ pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
     fs::canonicalize(path)
 }
 
+pub fn plain_path(path: &Path) -> &Path {
+    path
+}
+
+// <llm-prose>
+/// Returns `true` if `path` exists with no symlinks and the kernel can verify it without
+/// waiting on a disk or network file system.
+///
+/// This is safe to call in a Tokio task. `false` is inconclusive, so call `canonicalize`
+/// to find out.
+// </llm-prose>
+#[cfg(target_os = "linux")]
+pub fn is_known_to_be_canonical(path: &Path) -> bool {
+    // <llm-prose>
+    // `CACHED` makes `openat2` fail unless the whole path is in the kernel's lookup
+    // cache. It also fails on kernels before 5.12, if no file descriptor is free, or at
+    // times while any process mounts or unmounts something.
+    // </llm-prose>
+    let resolve = ResolveFlags::NO_SYMLINKS | ResolveFlags::CACHED;
+    openat2(CWD, path, OFlags::PATH | OFlags::CLOEXEC, Mode::empty(), resolve).is_ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn is_known_to_be_canonical(_path: &Path) -> bool {
+    false
+}
+
 // <llm-prose>
 /// A process's current directory keeps its file system from being unmounted, and the
 /// daemon can run for weeks.
@@ -139,9 +172,14 @@ pub fn open_without_waiting(options: &OpenOptions, path: &Path) -> io::Result<Fi
     Ok(file)
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    use std::{
+        os::unix::fs::symlink,
+        time::{Duration, Instant},
+    };
 
     #[test]
     fn a_state_directory_that_others_control_is_refused() {
@@ -167,5 +205,28 @@ mod tests {
         let expected =
             PrivateDirError::WrongOwner { dir: PathBuf::from("/"), owner, euid };
         assert_eq!(error.to_string(), expected.to_string());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_path_with_a_symlink_anywhere_isnt_canonical() {
+        let dir = tempfile::tempdir().expect("directory created");
+        let dir = dir.path().canonicalize().expect("directory exists");
+        fs::create_dir_all(dir.join("a/b")).expect("directories created");
+        symlink("a", dir.join("link")).expect("symlink created");
+        symlink("b", dir.join("a/last")).expect("symlink created");
+        // <llm-prose>
+        // `is_known_to_be_canonical` can still return `false` for `a/b` if the path isn't
+        // in the kernel's lookup cache or while another process mounts something. Both
+        // are rare, and `metadata` adds the path to the cache, so we retry.
+        // </llm-prose>
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !is_known_to_be_canonical(&dir.join("a/b")) {
+            assert!(Instant::now() < deadline, "a path without symlinks is canonical");
+            fs::metadata(dir.join("a/b")).expect("the directory is there");
+        }
+        for path in ["link/b", "a/last", "a/gone"] {
+            assert!(!is_known_to_be_canonical(&dir.join(path)), "{path}");
+        }
     }
 }

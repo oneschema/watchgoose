@@ -14,6 +14,22 @@ fn error_in(answer: &Value) -> &str {
     answer["error"].as_str().unwrap_or_else(|| panic!("there is an error: {answer}"))
 }
 
+#[test]
+fn only_a_missing_required_capability_is_an_error() {
+    let daemon = Daemon::start();
+    let mut client = daemon.connect();
+    let checked =
+        json!({"optional": ["no-such"], "required": ["cmd-watch", "z", "a", "z"]});
+    let answer = client.send(&json!(["version", checked]));
+    let expected = json!({"a": false, "cmd-watch": true, "no-such": false, "z": false});
+    assert_eq!(answer["capabilities"], expected);
+    let expected = "client required capabilities [a, z] not supported by this server";
+    assert_eq!(error_in(&answer), expected);
+    let checked = json!({"optional": ["no-such"], "required": ["cmd-watch"]});
+    let answer = client.send(&json!(["version", checked]));
+    assert_eq!(answer.get("error"), None, "{answer}");
+}
+
 // --- Keys that are there twice ---
 
 const V1_START: &[u8] = b"\0\x01";
@@ -53,9 +69,17 @@ fn assert_refused_in_bser(answer: &[u8], start: &[u8], key: &str) {
 fn a_request_with_a_key_twice_is_refused() {
     let daemon = Daemon::start();
     let mut client = daemon.connect();
+    let root = temp_root();
+    let root = json!(&*root);
     for (request, key) in [
         (r#"["version", {"optional": ["a"], "optional": ["a"]}]"#.to_owned(), "optional"),
         (r#"["version", {"optional": [{"a": 1, "\u0061": 2}]}]"#.to_owned(), "a"),
+        (
+            format!(
+                r#"["watch", {root}, {{"unless_covered": true, "unless_covered": true}}]"#
+            ),
+            "unless_covered",
+        ),
     ] {
         let answer = client.exchange_text(&format!("{request}\n"));
         let answer: Value = serde_json::from_str(&answer).expect("the answer is JSON");
@@ -70,6 +94,8 @@ fn a_request_with_a_key_twice_is_refused() {
         stream.read_to_end(&mut answer).expect("the daemon answers");
         assert_refused_in_bser(&answer, start, "optional");
     }
+    let answer = client.send(&json!(["watch-list"]));
+    assert_eq!(answer["roots"], json!([]), "nothing is watched, and requests work again");
 }
 
 #[test]
