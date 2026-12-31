@@ -1,0 +1,225 @@
+# SPDX-License-Identifier: MPL-2.0
+
+# <llm-prose>
+# The tests from Watchman's test suite that we expect watchy to fail.
+# scripts/watchman-compat/run_tests.py reads this list. Each entry has these fields:
+#
+# - `when` is `always`, or `sometimes` for a timing-dependent test. If an `always` test passes, the
+#   whole run fails, so that we notice entries that are out of date. A test that is `not run` could
+#   only fail with a timeout, which would also hide a daemon that hangs.
+# - `tests` is a regex for the whole name of the test, as the script prints it, for example
+#   `async.test_dead_socket.TestDeadSocket.test_subscription_dead_socket`.
+# - `message` is a regex for a part of the failed assertion's message. A test that fails in another
+#   way fails the whole run.
+# - `reason` says why the test fails.
+# </llm-prose>
+
+# <llm-prose>
+# The tests in this group fail because watchy differs from Watchman on purpose, or lacks one of
+# its features. See docs/watchman-compatibility.md.
+#
+# The reasons refer to two promises from docs/design.md:
+#
+# - P1: results are up to date.
+# - P3: no write is missed.
+#
+# To keep P3, watchy sometimes reports a file that hasn't changed. A file that is written twice in
+# quick succession can have the same metadata after both writes. So when watchy reads part of a
+# tree again, it also reports each file there that had been written less than about two seconds
+# before watchy last read its metadata.
+# </llm-prose>
+[[test]]
+when = "always"
+tests = '.*\.test_capabilities\..*\.test_full_capability_set'
+message = '''^Items in the first set but not the second:\n('(cmd-debug-(poison|set-parallel-crawl|symlink-target-cache|watcher-info-clear)|saved-state-local|scm-hg|scope_fresh_instance_threshold)'\n){7}Items in the second set but not the first:\n('(cmd-(daemon-status|path-status|root-status|watchy-(hello|look-again|query|sync|wait|watch))|scm-jj|watchy_directory_changes)'\n?){11}$'''
+reason = '''
+It expects exactly Watchman's capabilities. We don't support Mercurial, saved states, some debug
+commands or EdenFS's `scope_fresh_instance_threshold`, so we don't list those. We also list some
+that Watchman doesn't have, such as `scm-jj` and our own commands.'''
+
+[[test]]
+when = "always"
+tests = '.*\.test_cookie\..*\.test_other_cookies'
+message = '''^Element counts were not equal:\nFirst has 1, Second has 0:  '\.git/\.watchman-cookie-[^'\n]*'$'''
+reason = '''
+It creates a file in `.git` that is named like one of the daemon's own _cookies_, and expects it
+to be hidden. Watchman creates cookie files, and hides them, to find out when it is up to date.
+We don't create files in the root, so to us it's an ordinary file, which we promise to report
+(P1).'''
+
+[[test]]
+when = "always"
+tests = '.*\.test_remove\..*\.test_remove'
+message = ' should be cancelled$'
+reason = '''
+It deletes the root, creates it again immediately, and expects the watch to end. The new
+directory already exists when watchy checks the root's path, so we keep watching, and report the
+differences.'''
+
+[[test]]
+when = "always"
+tests = '.*\.test_root_replace\..*\.test_query_after_root_is_replaced'
+message = '^WatchmanError not raised$'
+reason = '''
+It replaces the root, and expects the next query to time out, because Watchman only watches the
+new directory after a timeout. Whenever we update our view of the tree, we check which directory
+is at the root's path, so our query succeeds.'''
+
+[[test]]
+when = "always"
+tests = '.*\.test_saved_state\..*\.test_unsupportedStorageType'
+message = '''^"invalid storage type 'foo'" not found in ".*: saved states aren't supported, '''
+reason = '''
+It asks for a saved state with an unknown storage type, and expects an error about the type. We
+don't support any saved states, so our error says that instead.'''
+
+[[test]]
+when = "always"
+tests = '.*\.test_since\..*\.test_recrawlFreshInstanceWarningSuppressed'
+message = '''^Element counts were not equal:\nFirst has 1, Second has 0:  '\.watchmanconfig'$'''
+reason = '''
+It runs `debug-recrawl`, which reads the whole tree again, and expects only `111` and `222` to be
+reported. We also report `.watchmanconfig`, because the test had only just written it (P3).'''
+
+[[test]]
+when = "always"
+tests = '.*\.test_since\..*\.test_sinceRelativeRoot'
+message = '''^Element counts were not equal:\nFirst has 1, Second has 0:  'foo'$'''
+reason = '''
+It touches the directory `subdir`, and expects a query relative to `subdir` to report nothing.
+The touch makes us read all of `subdir` again, so we report `foo`, which the test had only just
+written (P3).'''
+
+[[test]]
+when = "sometimes"
+tests = '.*\.test_trigger\..*\.test_legacyTrigger'
+message = '/trigger\.json should contain \["foo\.c"\]$'
+reason = '''
+It writes `b ar.c`, runs `debug-recrawl`, writes `foo.c`, and expects the trigger to get only
+`foo.c`. We also pass the trigger `b ar.c` if that file was written less than two seconds before
+we last read its metadata (P3).'''
+
+[[test]]
+when = "always"
+tests = '.*\.test_sock_perms\..*\.test_sock_access_via_acl.*'
+message = '''^unexpectedly None : Group '[^']*' does not have expected permissions '''
+reason = '''
+These tests use the `secondary_sock_group` setting, which lets a second group connect to the
+daemon. We don't support it.'''
+
+[[test]]
+when = "always"
+tests = '.*\.test_fstype\..*\.test_Illegal'
+message = '^WatchmanError not raised$'
+reason = '''
+It uses the global setting `illegal_fstypes`. We don't read Watchman's global config files, and
+have no such setting.'''
+
+[[test]]
+when = "always"
+tests = '.*\.test_nice\..*\.test_failing_to_start_when_nice'
+message = '''^b'' != b'{"buildinfo":"watchy '''
+reason = '''
+It expects that the daemon refuses to start with a low priority. Ours starts, and logs a warning.'''
+
+[[test]]
+when = "not run"
+tests = '.*\.test_nice\..*\.test_failing_to_start_when_nice_foreground'
+reason = '''
+It starts the daemon in the foreground with a low priority, and expects it to refuse. Ours keeps
+running, so the test would wait for its timeout. Our own test `a_low_priority_is_only_a_warning`
+checks what the daemon does.'''
+
+[[test]]
+when = "always"
+tests = '.*\.test_restrictions\..*\.test_rootRestrict'
+message = '^WatchmanError not raised$'
+reason = '''
+It uses the global setting `root_restrict_files`. Ours is `only-watch-directories-with`, in a
+file of our own.'''
+
+[[test]]
+when = "always"
+tests = '.*\.test_site_spawn\..*\.test_failingSpawner'
+message = '''^b'' != b'{"buildinfo":"watchy '''
+reason = '''
+It uses the global setting `spawn_watchman_service`. Ours is `start-daemon-with`, in a file of
+our own.'''
+
+[[test]]
+when = "always"
+tests = '.*\.test_sock_perms\..*\.test_(custom_sock_access_group|sock_access_downgrade|sock_symlink)'
+message = '^448 != 1512$'
+reason = '''
+These tests use the global settings `sock_access` and `sock_group`. We don't let other users
+connect. The numbers are the modes 0700 and 02750.'''
+
+[[test]]
+when = "always"
+tests = '.*\.test_sock_perms\..*\.test_(custom_sock_access_others|sock_access_upgrade)'
+message = '^448 != 1517$'
+reason = '''
+These tests use the global settings `sock_access` and `sock_group`. We don't let other users
+connect. The numbers are the modes 0700 and 02755.'''
+
+[[test]]
+when = "always"
+tests = '.*\.test_sock_perms\..*\.test_(invalid_sock_access|invalid_sock_group|user_not_in_sock_group)'
+message = '^SocketConnectError not raised$'
+reason = '''
+These tests use the global settings `sock_access` and `sock_group`. We don't let other users
+connect.'''
+
+[[test]]
+when = "always"
+tests = '.*\.test_sock_perms\..*\.test_default_sock_access'
+message = '^448 != 1472$'
+reason = '''
+It expects the set-group-ID bit on the state directory. That only matters with `sock_group`,
+which we don't have.'''
+
+[[test]]
+when = "sometimes"
+tests = '.*\.test_sock_perms\..*\.test_(custom_sock_group|sock_access_group_change)'
+message = '^\d+ != \d+$'
+reason = '''
+These tests use `sock_group` too, and compare group IDs. They are skipped if the user has only
+one group.'''
+
+[[test]]
+when = "sometimes"
+tests = '.*\.test_sock_perms\..*\.test_user_previously_in_sock_group'
+message = '^SocketConnectError not raised$'
+reason = '''
+This test uses `sock_group` too. It is skipped if the user has only one group.'''
+
+[[test]]
+when = "always"
+tests = '.*\.test_watch_project\..*\.test_watchProject(Enforcing)?'
+message = '''^'[^'\n]*/a' != '[^'\n]*/a/b/c'\n'''
+reason = '''
+These tests use the global settings `root_files` and `enforce_root_files`. Ours is
+`only-watch-directories-with`, in a file of our own.'''
+
+# <llm-prose>
+# We think that Watchman fails the tests below too. We only read its source, and haven't run these
+# tests against it.
+# </llm-prose>
+[[test]]
+when = "always"
+tests = '.*\.test_nodejs\.capabilities_js\.runTest'
+message = '''AssertionError \[ERR_ASSERTION\]: 'client required capability `will-never-exist` is not supported by this server' == 'client required capabilities \[will-never-exist\] not supported by this server'\n'''
+reason = '''
+It expects the error "client required capability `will-never-exist` is not supported by this
+server". Watchman and watchy send "client required capabilities [will-never-exist] not supported
+by this server", which is what test_capabilities.py expects.'''
+
+[[test]]
+when = "always"
+tests = 'async\.test_dead_socket\..*\.test_subscription_dead_socket'
+message = '^ConnectionResetError not raised$'
+reason = '''
+It subscribes, kills the daemon, and expects the next read of the subscription to fail. But the
+daemon sends the first result right after its response to `subscribe`, so that result has already
+arrived, and the read returns it. Watchman's own `runtests.py` can't load this test, because the
+test imports a module that has moved.'''

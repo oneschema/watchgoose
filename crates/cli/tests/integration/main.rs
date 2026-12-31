@@ -10,6 +10,8 @@ mod answers;
 #[cfg(target_os = "linux")]
 mod backend;
 #[cfg(target_os = "linux")]
+mod compat_script;
+#[cfg(target_os = "linux")]
 mod config;
 #[cfg(target_os = "linux")]
 mod connect;
@@ -43,6 +45,8 @@ mod promises;
 mod protocol;
 #[cfg(target_os = "linux")]
 mod queries;
+#[cfg(target_os = "linux")]
+mod release_script;
 #[cfg(target_os = "linux")]
 mod restore;
 #[cfg(unix)]

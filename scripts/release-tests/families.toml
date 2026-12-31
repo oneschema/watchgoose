@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: MPL-2.0
+
+# <llm-prose>
+# Families of tests of which at least one has to run for a release (see run.py). `tests` has regexes
+# for a part of the test's name, with the name of its binary in front of it, for example
+# `watchy-scm::integration jj::both_kinds_of_repositories_work`.
+#
+# Only name tests that can be skipped, if there are any. Others always run, so with them, nobody
+# would notice that the rest was skipped.
+# </llm-prose>
+
+[[family]]
+name = "every order of changes in the simulator"
+tests = ['^watchy-sim::integration exhaustive::.*_exhaustive$']
+systems = ["linux", "macos", "illumos", "windows"]
+
+[[family]]
+name = "random changes in the simulator"
+tests = ['^watchy-sim::integration scenarios::']
+systems = ["linux", "macos", "illumos", "windows"]
+
+[[family]]
+name = "the simulator against the real kernel"
+tests = ['^watchy::integration conformance::']
+systems = ["linux", "macos", "illumos"]
+
+[[family]]
+name = "changes by several threads on real files"
+tests = ['^watchy::integration deltas::.*_concurrent_changes$']
+systems = ["linux", "macos", "illumos", "windows"]
+
+[[family]]
+name = "events alone, once every path is covered"
+tests = ['^watchy::integration unix_queries::events_are_enough_once_everything_is_covered$']
+systems = ["linux", "macos", "illumos"]
+
+[[family]]
+name = "directories that can't be read"
+tests = [
+    '^watchy::integration .*(unreadable|cant_be_read)',
+    '^watchy-cli::integration (lifecycle|promises|roots)::.*(unreadable|cant_be_read|cant_be_listed|cant_reach)',
+]
+systems = ["linux", "macos", "illumos"]
+
+[[family]]
+name = "mounts"
+tests = ['^watchy::integration mount']
+systems = ["linux"]
+
+[[family]]
+name = "mounts that the daemon or its client can't see, and a full disk"
+tests = [
+    '^watchy-cli::integration connect::a_mount_that_only_the_(program|daemon)_sees_is_an_error$',
+    '^watchy-cli::integration connect_files::a_file_that_only_the_program_sees_is_an_error$',
+    '^watchy-cli::integration restore::a_daemon_starts_and_warns_if_the_disk_is_full$',
+]
+systems = ["linux"]
+
+[[family]]
+name = "Git"
+tests = ['^watchy-scm::integration (git|random)::']
+systems = ["linux", "macos", "illumos"]
+
+[[family]]
+name = "jj"
+tests = ['^watchy-scm::integration jj::']
+systems = ["linux", "macos", "illumos"]
+
+[[family]]
+name = "the daemon's answers"
+tests = ['^watchy-cli::integration (promises|queries|scm|subscriptions|triggers)::']
+systems = ["linux"]
+
+[[family]]
+name = "the daemon's own life"
+tests = ['^watchy-cli::integration (lifecycle|processes|roots)::']
+systems = ["linux", "macos", "illumos"]
+
+[[family]]
+name = "clients in other namespaces"
+tests = ['^watchy-cli::integration lifecycle::a_client_outside_the_daemons_pid_namespace_is_served$']
+systems = ["linux"]
+
+[[family]]
+name = "the daemon on Windows"
+tests = ['^watchy-cli::integration windows']
+systems = ["windows"]
+
+[[family]]
+name = "the real Windows kernel"
+tests = ['^watchy-sys windows::watch::']
+systems = ["windows"]
+
+[[family]]
+name = "changes that race on a Windows volume"
+tests = ['^watchy-sys windows::watch::tests::(journal|renames)::']
+systems = ["windows"]
