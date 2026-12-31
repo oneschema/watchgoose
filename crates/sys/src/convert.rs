@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use rustix::{
+    fs::{Dir, FileType, RawMode, Stat as RawStat, fstat},
+    io::Errno as RawErrno,
+    time::{ClockId, clock_gettime},
+};
+use std::{
+    fs::{File, Metadata},
+    io,
+    os::unix::fs::MetadataExt,
+    time::Duration,
+};
+use watchy_core::{
+    dirs::Entry,
+    errno::Errno,
+    path::Name,
+    stat::{DeviceId, FileId, FileKind, Gid, Ino, Permissions, Stat, Timestamp, Uid},
+};
+
+pub(crate) fn errno(error: RawErrno) -> Errno {
+    Errno::from_unix(error.raw_os_error())
+}
+
+pub(crate) fn io_errno(error: io::Error) -> Errno {
+    os_errno(error.raw_os_error().unwrap_or(RawErrno::IO.raw_os_error()))
+}
+
+pub fn os_errno(number: i32) -> Errno {
+    Errno::from_unix(number)
+}
+
+// <llm-prose>
+/// Returns an open file's metadata as a [`Stat`], matching what watchy records in a view.
+// </llm-prose>
+pub fn stat_file(file: &File) -> io::Result<Stat> {
+    Ok(stat(&fstat(file)?))
+}
+
+// <llm-prose>
+// Some calls fail with `ELOOP` when a symlink replaces a directory, and `ENOTDIR` makes
+// watchy treat the directory as removed instead of unreadable.
+// </llm-prose>
+pub(crate) fn lookup_errno(error: RawErrno) -> Errno {
+    match error {
+        RawErrno::LOOP => errno(RawErrno::NOTDIR),
+        other => errno(other),
+    }
+}
+
+pub(crate) fn now() -> Timestamp {
+    let now = clock_gettime(ClockId::Realtime);
+    Timestamp::from_raw(now.tv_sec, now.tv_nsec)
+}
+
+// <llm-prose>
+// Uptime must include time spent asleep, which Linux's `CLOCK_MONOTONIC` and macOS's
+// `CLOCK_UPTIME_RAW` exclude.
+// </llm-prose>
+pub(crate) fn uptime() -> Duration {
+    #[cfg(target_os = "linux")]
+    const CLOCK: ClockId = ClockId::Boottime;
+    Duration::try_from(clock_gettime(CLOCK)).expect("an uptime isn't negative")
+}
+
+#[allow(clippy::unnecessary_cast)]
+pub(crate) fn stat(raw: &RawStat) -> Stat {
+    Stat {
+        kind: kind(raw.st_mode as u32),
+        id: FileId::from_unix(DeviceId(raw.st_dev as u64), Ino(raw.st_ino as u64)),
+        size: raw.st_size as u64,
+        permissions: Permissions::new(raw.st_mode as u32),
+        uid: Uid(raw.st_uid),
+        gid: Gid(raw.st_gid),
+        nlink: raw.st_nlink as u64,
+        mtime: Timestamp::from_raw(raw.st_mtime as i64, raw.st_mtime_nsec as i64),
+        ctime: Timestamp::from_raw(raw.st_ctime as i64, raw.st_ctime_nsec as i64),
+        birth: None,
+    }
+}
+
+pub fn stat_of_metadata(metadata: &Metadata) -> Stat {
+    Stat {
+        kind: kind(metadata.mode()),
+        id: FileId::from_unix(DeviceId(metadata.dev()), Ino(metadata.ino())),
+        size: metadata.size(),
+        permissions: Permissions::new(metadata.mode()),
+        uid: Uid(metadata.uid()),
+        gid: Gid(metadata.gid()),
+        nlink: metadata.nlink(),
+        mtime: Timestamp::from_raw(metadata.mtime(), metadata.mtime_nsec()),
+        ctime: Timestamp::from_raw(metadata.ctime(), metadata.ctime_nsec()),
+        birth: None,
+    }
+}
+
+#[allow(clippy::unnecessary_cast)]
+pub(crate) fn kind(mode: u32) -> FileKind {
+    match FileType::from_raw_mode(mode as RawMode) {
+        FileType::RegularFile => FileKind::File,
+        FileType::Directory => FileKind::Dir,
+        FileType::Symlink => FileKind::Symlink,
+        FileType::Fifo => FileKind::Fifo,
+        FileType::Socket => FileKind::Socket,
+        FileType::CharacterDevice => FileKind::CharDevice,
+        FileType::BlockDevice => FileKind::BlockDevice,
+        FileType::Unknown => FileKind::Unknown,
+    }
+}
+
+pub(crate) fn next_names(entries: &mut Dir) -> Result<Option<Vec<Entry>>, Errno> {
+    const BATCH: usize = 1024;
+    let mut names = Vec::new();
+    while names.len() < BATCH {
+        let Some(entry) = entries.read() else { break };
+        let entry = entry.map_err(errno)?;
+        match entry.file_name().to_bytes() {
+            b"." | b".." => {}
+            bytes => {
+                let name = Name::new(bytes).map_err(|_| errno(RawErrno::IO))?;
+                names.push(Entry { name, found: None });
+            }
+        }
+    }
+    Ok(if names.is_empty() { None } else { Some(names) })
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    // <llm-prose>
+    // A wrong clock fails this test only if the machine has slept since boot, which
+    // `unshare -Tr --boottime 1000` simulates.
+    // </llm-prose>
+    #[test]
+    fn the_uptime_includes_sleep() {
+        let with_sleep = || {
+            let now = clock_gettime(ClockId::Boottime);
+            Duration::try_from(now).expect("an uptime isn't negative")
+        };
+        let before = with_sleep();
+        let uptime = uptime();
+        assert!(before <= uptime && uptime <= with_sleep(), "{before:?}, {uptime:?}");
+    }
+}

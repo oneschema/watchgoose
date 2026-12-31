@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: MPL-2.0
+
+#[cfg(unix)]
+use crate::convert::errno;
+#[cfg(unix)]
+use rustix::io::Errno as RawErrno;
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+use thiserror::Error;
+use watchy_core::errno::Errno;
+
+// <llm-prose>
+/// The canonical path of a root.
+///
+/// Symlinks are resolved because watchy looks up existing watches by this path and
+/// compares it literally with paths from FSEvents and the mount table.
+// </llm-prose>
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ResolvedRoot(PathBuf);
+
+impl ResolvedRoot {
+    pub fn new(path: &Path) -> Result<Self, OpenError> {
+        let resolve = |source| OpenError::Resolve { path: path.to_owned(), source };
+        let root = fs::canonicalize(path).map_err(resolve)?;
+        if fs::metadata(&root).map_err(resolve)?.is_dir() {
+            Ok(Self(root))
+        } else {
+            Err(OpenError::NotADirectory { path: root })
+        }
+    }
+
+    pub fn as_path(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum OpenError {
+    #[error("can't resolve the root directory `{}`", path.display())]
+    Resolve {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("can't watch `{}`, because it isn't a directory", path.display())]
+    NotADirectory { path: PathBuf },
+    #[error("can't start receiving file system events{}", how_to_fix(*source))]
+    Events {
+        #[source]
+        source: Errno,
+    },
+    // <llm-prose>
+    /// Returned only on Linux.
+    // </llm-prose>
+    #[error(
+        "can't open `/proc/self/mountinfo`, which watchy needs to notice mounts; \
+         make sure that `/proc` is mounted"
+    )]
+    MountTable {
+        #[source]
+        source: Errno,
+    },
+}
+
+#[cfg(unix)]
+fn how_to_fix(error: Errno) -> &'static str {
+    if error != errno(RawErrno::MFILE) {
+        ""
+    } else {
+        "; raise the fs.inotify.max_user_instances sysctl, or the limit on open files"
+    }
+}
