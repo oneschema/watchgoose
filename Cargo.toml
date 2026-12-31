@@ -58,6 +58,7 @@ unicode-normalization = "0.1"
 unicode-width = "0.2.3"
 watchy = { path = "crates/watchy", default-features = false }
 watchy-core = { path = "crates/core" }
+watchy-scm = { path = "crates/scm" }
 watchy-sim = { path = "crates/sim" }
 watchy-sys = { path = "crates/sys" }
 watchy-types = { path = "crates/types" }

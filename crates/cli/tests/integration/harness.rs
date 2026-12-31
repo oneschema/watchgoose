@@ -285,6 +285,37 @@ fn write_default_config(dir: &Path) {
     }
 }
 
+// <llm-prose>
+/// Git sets `GIT_DIR` in hooks and `git rebase --exec`. Removing these variables keeps
+/// tests run from there from touching that repository.
+// </llm-prose>
+fn remove_git_variables(command: &mut Command) {
+    for (name, _) in env::vars_os() {
+        // <llm-prose>
+        // Windows environment variables are case-insensitive, so `git_dir` is `GIT_DIR`.
+        // </llm-prose>
+        let start = name.as_encoded_bytes().get(..4);
+        if start.is_some_and(|start| start.eq_ignore_ascii_case(b"GIT_")) {
+            command.env_remove(name);
+        }
+    }
+}
+
+pub fn git(dir: &Path, args: &[&str]) -> String {
+    let mut command = Command::new("git");
+    remove_git_variables(&mut command);
+    command
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    let output = command.output().expect("git is installed");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "git {args:?} works: {errors}");
+    String::from_utf8(output.stdout).expect("it is UTF-8").trim_end().to_owned()
+}
+
 pub fn daemon_pid(dir: &Path) -> u64 {
     let answer = output(command(dir).arg("get-pid")).stdout;
     let answer: Value = serde_json::from_slice(&answer).expect("the answer is JSON");

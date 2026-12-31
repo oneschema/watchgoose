@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{QueryOutput, Root, Snapshot, time_limit::TimeLimit};
+use super::{
+    QueryOutput, Root, Snapshot, comparisons::BaseCommit, time_limit::TimeLimit,
+};
 use crate::{
     caller::Caller,
-    clock::{Clock, ClockSpec},
+    clock::{Clock, ClockSpec, ScmClock},
     error::CommandError,
     expr::Horizon,
     held::HeldChanges,
@@ -14,10 +16,12 @@ use crate::{
     value::join_warnings,
 };
 use std::{iter, sync::Arc, time::Duration};
+use tracing::warn;
 use watchy::{
     RelPath,
     view::{Doubts, Tick, View},
 };
+use watchy_scm::Comparison;
 
 // <llm-prose>
 /// A busy file such as a log may never stop changing, so we cap how many times a query
@@ -39,22 +43,33 @@ impl Evaluation {
     /// Syncs run here instead of in the job, because a sync also needs a blocking pool
     /// thread. If jobs waited on syncs, enough could fill the pool and deadlock.
     ///
-    /// `limit` applies to retry syncs, not searching or reading files.
+    /// `limit` applies to merge-base comparisons and retry syncs, not searching or
+    /// reading files.
     // </llm-prose>
     pub(super) async fn answer(
         self,
         snapshot: Snapshot,
+        new_base: Option<BaseCommit>,
         limit: Option<TimeLimit>,
     ) -> Result<QueryOutput, CommandError> {
         // <llm-prose>
         // Polling clients usually see no changes, so we answer directly here instead of
         // paying two thread switches for a job.
         // </llm-prose>
-        if let Some(output) = self.answer_without_changes(&snapshot)? {
+        if new_base.is_none()
+            && let Some(output) = self.answer_without_changes(&snapshot)?
+        {
             return Ok(output);
         }
         let this = Arc::new(self);
-        let mut evaluated = this.search(snapshot).await?;
+        let first = this.search(snapshot, new_base.as_ref(), limit).await?;
+        let mut evaluated = first.ok_or_else(|| {
+            CommandError::source_control(format!(
+                "the working copy wasn't compared with the merge base within {}. This \
+                 comparison or an earlier one may still be running, so try again later",
+                TimeLimit::or_default(limit)
+            ))
+        })?;
         let can_wait = match (&this.scope, this.query.freshness) {
             (Scope::Requested { .. }, Freshness::AllowStale) => false,
             (Scope::Requested { .. }, Freshness::Within(_)) | (Scope::Unsent(_), _) => {
@@ -71,7 +86,15 @@ impl Evaluation {
             let Some(snapshot) = this.root.sync_again(limit, &this.caller).await? else {
                 break;
             };
-            evaluated = this.search(snapshot).await?;
+            let Some(again) = this.search(snapshot, new_base.as_ref(), limit).await?
+            else {
+                warn!(
+                    "a file changed while a query read it, and there was no time to compare \
+                     again"
+                );
+                break;
+            };
+            evaluated = again;
         }
         Ok(evaluated.output)
     }
@@ -79,7 +102,33 @@ impl Evaluation {
     async fn search(
         self: &Arc<Self>,
         snapshot: Snapshot,
-    ) -> Result<Evaluated, CommandError> {
+        new_base: Option<&BaseCommit>,
+        limit: Option<TimeLimit>,
+    ) -> Result<Option<Evaluated>, CommandError> {
+        let horizon = self.horizon(&snapshot);
+        let is_fresh =
+            self.scope.baseline(&self.query, &snapshot, &horizon)? == Baseline::Fresh;
+        // <llm-prose>
+        // Only the clock decides whether an answer is fresh, even when it lists files
+        // differing from a commit. When the client wants no files in a fresh answer, we
+        // can skip the comparison.
+        // </llm-prose>
+        let wants_files = !(is_fresh && self.query.empty_on_fresh_instance);
+        let (differences, warnings) = match new_base.filter(|_| wants_files) {
+            None => (None, Vec::new()),
+            Some(base) => {
+                let compare = self.root.compare(
+                    snapshot.clone(),
+                    base.clone(),
+                    limit,
+                    &self.caller,
+                );
+                let Some(compared) = compare.await? else { return Ok(None) };
+                let Comparison { view: _, differences, warnings, changed_files: _ } =
+                    compared;
+                (Some(differences), warnings)
+            }
+        };
         // <llm-prose>
         // Reading a file can stall, for example on a network file system. If the caller
         // leaves, we stop waiting for the job, and it exits at its next cancellation
@@ -89,10 +138,11 @@ impl Evaluation {
         let evaluate = move || {
             #[cfg(test)]
             this.root.run_hook(|hooks| &mut hooks.before_search);
-            let horizon = this.horizon(&snapshot);
-            let baseline = this.scope.baseline(&this.query, &snapshot, &horizon)?;
-            let is_fresh = baseline == Baseline::Fresh;
-            this.run_on(snapshot, horizon, baseline, is_fresh)
+            let baseline = match &differences {
+                None => this.scope.baseline(&this.query, &snapshot, &horizon)?,
+                Some(differences) => Baseline::Commit(differences),
+            };
+            this.run_on(snapshot, horizon, baseline, is_fresh, warnings)
         };
         let evaluated = async {
             match &self.scope {
@@ -115,7 +165,7 @@ impl Evaluation {
         };
         let evaluated = self.caller.unless_gone(evaluated).await??;
         self.root.look_again(evaluated.changed_files.clone()).await;
-        Ok(evaluated)
+        Ok(Some(evaluated))
     }
 
     // <llm-prose>
@@ -129,13 +179,13 @@ impl Evaluation {
         let baseline = self.scope.baseline(&self.query, snapshot, &horizon)?;
         let has_changes = match baseline {
             Baseline::Since(tick) => snapshot.has_changes_since(tick),
-            Baseline::Fresh | Baseline::Unsent { .. } => true,
+            Baseline::Fresh | Baseline::Commit(_) | Baseline::Unsent { .. } => true,
         };
         if has_changes || self.query.has_generator() {
             return Ok(None);
         }
         let Evaluated { output, changed_files: _ } =
-            self.run_on(snapshot.clone(), horizon, baseline, false)?;
+            self.run_on(snapshot.clone(), horizon, baseline, false, Vec::new())?;
         Ok(Some(output))
     }
 
@@ -154,6 +204,7 @@ impl Evaluation {
         horizon: Horizon,
         baseline: Baseline<'_>,
         is_fresh_instance: bool,
+        mut warnings: Vec<String>,
     ) -> Result<Evaluated, CommandError> {
         let Self { root, query, scope: _, caller } = self;
         let view = snapshot.into_view();
@@ -162,7 +213,6 @@ impl Evaluation {
         let unreadable = view.unreadable();
         let has_lost_events = view.events_lost_since().is_some();
         let is_failing = view.failing().is_some();
-        let mut warnings = Vec::new();
         warnings.extend(root.warning(&view, &unreadable));
         let doubts = baseline.doubts();
         let has_directory_changed = baseline.oldest().is_some_and(|since| {
@@ -175,6 +225,7 @@ impl Evaluation {
         warnings.extend(left_out.warning());
         let output = QueryOutput {
             clock: Clock { era: root.era, tick: horizon.now },
+            merge_base: None,
             is_fresh_instance,
             files,
             forgotten: horizon.forgotten.through.tick,
@@ -247,9 +298,10 @@ impl Scope {
             Self::Requested { cursor } => {
                 let baseline = match &query.since {
                     None => Baseline::Fresh,
-                    Some(ClockSpec::Clock(clock)) => {
-                        horizon.resolve(*clock).map_or(Baseline::Fresh, Baseline::Since)
-                    }
+                    Some(
+                        ClockSpec::Clock(clock)
+                        | ClockSpec::SourceControl(ScmClock { clock, .. }),
+                    ) => horizon.resolve(*clock).map_or(Baseline::Fresh, Baseline::Since),
                     Some(ClockSpec::Timestamp(time)) => {
                         if horizon.covers(*time) {
                             // <llm-prose>

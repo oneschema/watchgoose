@@ -3,6 +3,7 @@
 mod changed_files;
 mod failed_syncs;
 mod losses;
+mod merge_bases;
 
 use super::{
     actor::{

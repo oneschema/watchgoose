@@ -20,8 +20,8 @@ use std::{
     sync::Arc,
 };
 use watchy::{
-    PathRef, RelPath,
-    view::{Doubts, Latest, Past, Tick, View, Which},
+    FileKind, PathRef, RelPath,
+    view::{Doubts, Latest, Past, Stamp, Tick, UnixTime, View, Which},
 };
 
 #[derive(Debug)]
@@ -59,6 +59,7 @@ impl<'a> Search<'a> {
         let known_through = match baseline {
             Baseline::Fresh => None,
             Baseline::Since(tick) => Some(tick),
+            Baseline::Commit(_) => Some(horizon.now),
             Baseline::Unsent { since, .. } => Some(since.unwrap_or(horizon.now)),
         };
         // <llm-prose>
@@ -111,6 +112,14 @@ impl<'a> Search<'a> {
             Baseline::Since(tick) => {
                 for (path, file) in view.changed_after_tick(tick, self.doubts) {
                     self.visit((&path).into(), file, Reason::Changed(tick))?;
+                }
+            }
+            Baseline::Commit(differences) => {
+                for (path, committed) in differences.iter() {
+                    let reason = Reason::Differs { committed };
+                    let file = view.file(path);
+                    let file = file.map_or(Found::Copied(&NEVER_SEEN), Found::InView);
+                    self.visit(path.into(), file, reason)?;
                 }
             }
             Baseline::Unsent { held, since, doubts: _ } => {
@@ -194,6 +203,7 @@ impl<'a> Search<'a> {
             let is_new = match reason {
                 Reason::Chosen => self.known_through.is_none_or(was_created_after),
                 Reason::Changed(since) => was_created_after(since),
+                Reason::Differs { committed } => committed.is_none(),
             };
             self.push(path, name, file, is_new);
             return Ok(());
@@ -219,6 +229,9 @@ impl<'a> Search<'a> {
                 }
                 past @ (Past::Absent | Past::Unknown { .. }) => past,
             }),
+            Reason::Differs { committed } => committed
+                .filter(|_| self.reports_lost)
+                .map(|kind| Past::Unknown { kind: Some(kind) }),
         };
         let could_match = match past {
             None | Some(Past::Absent) => false,
@@ -255,7 +268,17 @@ impl<'a> Search<'a> {
 enum Reason {
     Chosen,
     Changed(Tick),
+    Differs { committed: Option<FileKind> },
 }
+
+const NEVER_SEEN: Version = {
+    let before_any_sync = Stamp { tick: Tick(0), found_by: UnixTime(0) };
+    Version {
+        state: Latest::Deleted { last_known: None },
+        created: before_any_sync,
+        changed: before_any_sync,
+    }
+};
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
@@ -269,7 +292,6 @@ mod tests {
         value::{Object, Value, object},
     };
     use std::fs;
-    use watchy::view::UnixTime;
     use watchy_sys::CaseSensitivity;
 
     pub(super) fn find(

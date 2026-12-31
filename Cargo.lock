@@ -1513,6 +1513,7 @@ dependencies = [
  "watchy",
  "watchy-cli",
  "watchy-core",
+ "watchy-scm",
  "watchy-sys",
  "watchy-types",
  "windows-sys 0.61.2",

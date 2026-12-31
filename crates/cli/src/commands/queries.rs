@@ -79,7 +79,9 @@ async fn since(session: &mut Session, args: &[Value]) -> Result<Reply, CommandEr
         InvalidClock::Malformed => {
             CommandError::failed("expected argument 2 to be a valid clockspec")
         }
-        error @ InvalidClock::Name(_) => CommandError::failed(error.to_string()),
+        error @ (InvalidClock::Name(_)
+        | InvalidClock::Revision(_)
+        | InvalidClock::SavedState) => CommandError::failed(error.to_string()),
     })?;
     check_legacy_args(args, 3)?;
     let mut query = Query::from_patterns(&args[3..], root.case())?;
@@ -95,7 +97,7 @@ async fn query_response(
     let output = root.query(&Arc::new(query), caller).await?;
     let mut answer = response([
         ("is_fresh_instance", Value::Bool(output.is_fresh_instance)),
-        ("clock", Value::text(output.clock.to_string())),
+        ("clock", output.clock_value()),
         ("files", output.files.into()),
         ("debug", Value::object([("cookie_files", Value::Array(Vec::new()))])),
     ]);

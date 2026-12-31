@@ -144,6 +144,12 @@ impl TestSession {
         messages.remove(0)
     }
 
+    pub(super) fn file_messages(&mut self) -> Vec<Object> {
+        let mut messages = self.handle_events();
+        messages.retain(|message| message.contains_key("files"));
+        messages
+    }
+
     pub(super) fn flush_with_command(&mut self, sync_timeout: i64) -> Vec<Object> {
         let request = [
             Value::text("flush-subscriptions"),

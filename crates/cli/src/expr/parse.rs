@@ -266,6 +266,11 @@ impl Expr {
                     "named cursors are not allowed in \"since\" terms",
                 ));
             }
+            ClockSpec::SourceControl(_) => {
+                return Err(CommandError::query_parse(
+                    "source control clocks are not allowed in \"since\" terms",
+                ));
+            }
         };
         let file_time = |file_time_field| match since {
             Moment::Time(since) => Ok(Self::FileTime { field: file_time_field, since }),

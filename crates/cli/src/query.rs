@@ -20,6 +20,7 @@ use watchy::{
     PathRef, RelPath,
     view::{Doubts, Tick},
 };
+use watchy_scm::Differences;
 use watchy_sys::CaseSensitivity;
 
 pub const DEFAULT_SYNC_TIMEOUT: Duration = Duration::from_secs(60);
@@ -122,7 +123,10 @@ impl Query {
     pub fn starts_from_a_time(&self) -> bool {
         match &self.since {
             Some(ClockSpec::Timestamp(_)) => true,
-            Some(ClockSpec::Clock(_) | ClockSpec::Cursor(_)) | None => false,
+            Some(
+                ClockSpec::Clock(_) | ClockSpec::Cursor(_) | ClockSpec::SourceControl(_),
+            )
+            | None => false,
         }
     }
 
@@ -252,13 +256,14 @@ impl Freshness {
 pub enum Baseline<'a> {
     Fresh,
     Since(Tick),
+    Commit(&'a Differences),
     Unsent { held: &'a HeldChanges, since: Option<Tick>, doubts: Doubts },
 }
 
 impl Baseline<'_> {
     pub fn oldest(&self) -> Option<Tick> {
         match self {
-            Self::Fresh => None,
+            Self::Fresh | Self::Commit(_) => None,
             Self::Since(tick) => Some(*tick),
             Self::Unsent { held, since, .. } => {
                 held.oldest().into_iter().chain(*since).min()
@@ -269,7 +274,7 @@ impl Baseline<'_> {
     pub fn doubts(&self) -> Doubts {
         match self {
             Self::Unsent { doubts, .. } => *doubts,
-            Self::Fresh | Self::Since(_) => Doubts::Include,
+            Self::Fresh | Self::Since(_) | Self::Commit(_) => Doubts::Include,
         }
     }
 }
@@ -309,7 +314,9 @@ fn parse_since(spec: &Object) -> Result<Option<ClockSpec>, CommandError> {
     let since = spec.get("since").filter(|since| **since != Value::Null);
     since.map(ClockSpec::parse).transpose().map_err(|error| match error {
         InvalidClock::Malformed => CommandError::query_parse("invalid value for 'since'"),
-        InvalidClock::Name(_) => CommandError::query_parse(error.to_string()),
+        InvalidClock::Name(_) | InvalidClock::Revision(_) | InvalidClock::SavedState => {
+            CommandError::query_parse(error.to_string())
+        }
     })
 }
 

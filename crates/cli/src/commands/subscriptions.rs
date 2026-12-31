@@ -116,8 +116,8 @@ async fn flush_subscriptions(
         outcomes.push((name, outcome));
     }
     // <llm-prose>
-    // The watch can end in the meantime. If so, we replace earlier messages so the client
-    // hears only that the watch ended.
+    // The watch can end while a later subscription waits for Git. If so, we replace
+    // earlier messages so the client hears only that the watch ended.
     // </llm-prose>
     let ended = root.end_reason();
     let mut messages = Vec::new();

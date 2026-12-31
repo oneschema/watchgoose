@@ -12,6 +12,7 @@ mod states;
 use super::{
     Root, Snapshot, SyncError, TimeLimit, WatchEnd,
     barrier::{BarrierFailures, Losses, describe_loss},
+    comparisons::{ComparisonRequest, run_comparisons},
     cursors::Cursors,
     guards::{AssertedState, Registration},
     journal::{JournalLog, JournalNews, describe_unusable},
@@ -167,6 +168,10 @@ pub struct RootActor {
     // </llm-prose>
     owes_recovery: bool,
     jobs: JoinSet<Finished>,
+    // <llm-prose>
+    /// Uses a `JoinSet` so dropping the actor aborts the task.
+    // </llm-prose>
+    comparer: JoinSet<()>,
     pub(super) look: Look,
     // <llm-prose>
     /// Cancels the running wait. It is `None` if that wait is for listeners.
@@ -187,6 +192,7 @@ impl RootActor {
     pub(super) fn new(
         root: Arc<Root>,
         inbox: Inbox<Message>,
+        comparisons: Inbox<ComparisonRequest>,
         queries: Queries,
         status: watch::Sender<RootStatus>,
         view: &View,
@@ -196,6 +202,8 @@ impl RootActor {
         let settings = root.settings;
         let next_idle_check = settings.idle_reap_age.and_then(|age| now.checked_add(age));
         let warmer = settings.warm_hashes.then(HashWarmer::default);
+        let mut comparer = JoinSet::new();
+        comparer.spawn(run_comparisons(root.clone(), comparisons));
         Self {
             root,
             inbox,
@@ -213,6 +221,7 @@ impl RootActor {
             gave_up: None,
             owes_recovery: false,
             jobs: JoinSet::new(),
+            comparer,
             look: Look::SyncAt(now),
             quiet_wait: None,
             announced: view.clock(),
@@ -239,6 +248,9 @@ impl RootActor {
                 end = &mut end => break end.unwrap_or(End::Daemon),
                 Some(job) = self.jobs.join_next() => {
                     self.finish(job.expect("a job of a root ends normally"));
+                }
+                Some(ended) = self.comparer.join_next() => {
+                    ended.expect("the task for comparisons doesn't panic");
                 }
                 () = self.root.started_queries.half_full() => {
                     self.queries.read();

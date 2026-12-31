@@ -173,6 +173,7 @@ fn a_query_that_runs_again_doesnt_get_more_time() {
         let caller = Caller::internal();
         let output = root.answer_client(
             &query,
+            None,
             scope,
             root.snapshot_for_test(),
             Some(limit),
@@ -242,8 +243,14 @@ fn a_failed_second_search_isnt_replaced_by_the_first() {
     }));
     let query = files_since(Value::Null, "content.sha1hex");
     let scope = Scope::Requested { cursor: None };
-    let output =
-        root.answer_client(&query, scope, root.snapshot_for_test(), Some(limit), &caller);
+    let output = root.answer_client(
+        &query,
+        None,
+        scope,
+        root.snapshot_for_test(),
+        Some(limit),
+        &caller,
+    );
     let left = Err(CommandError::query_exec("the client has left"));
     assert_eq!(block(output).map(drop), left);
     assert!(limit.ended.is_cancelled(), "the query searches again");

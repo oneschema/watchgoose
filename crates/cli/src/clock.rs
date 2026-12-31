@@ -2,7 +2,7 @@
 
 use crate::{
     names::{CursorName, NameTooLong},
-    value::{Object, Value},
+    value::{Object, Value, object},
 };
 use std::{
     fmt,
@@ -11,6 +11,7 @@ use std::{
 };
 use thiserror::Error;
 use watchy::view::{Tick, UnixTime};
+use watchy_scm::{InvalidRevision, Revision};
 use watchy_types::{
     request::WatchId,
     units::{ProcessId, Unsigned},
@@ -94,6 +95,10 @@ pub enum InvalidClock {
     Malformed,
     #[error(transparent)]
     Name(#[from] NameTooLong),
+    #[error(transparent)]
+    Revision(#[from] InvalidRevision),
+    #[error("saved states aren't supported")]
+    SavedState,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -101,6 +106,7 @@ pub enum ClockSpec {
     Clock(Clock),
     Timestamp(UnixTime),
     Cursor(CursorName),
+    SourceControl(ScmClock),
 }
 
 impl ClockSpec {
@@ -126,10 +132,63 @@ impl ClockSpec {
             // </llm-prose>
             None => "c:0:0".parse()?,
         };
-        match entries.get("scm") {
-            Some(_) => Err(InvalidClock::Malformed),
-            None => Ok(Self::Clock(clock)),
+        Ok(match entries.get("scm") {
+            Some(scm) => {
+                let base = MergeBase::parse(scm)?;
+                Self::SourceControl(ScmClock { clock, base })
+            }
+            None => Self::Clock(clock),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScmClock {
+    pub clock: Clock,
+    pub base: MergeBase,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergeBase {
+    pub with: Revision,
+    // <llm-prose>
+    /// In `since`, this holds the client's merge base if it has one, and answers always
+    /// set it. We never pass it to Git, so any text is allowed.
+    // </llm-prose>
+    pub commit: Option<String>,
+}
+
+impl MergeBase {
+    fn parse(scm: &Value) -> Result<Self, InvalidClock> {
+        let scm = scm.as_object().ok_or(InvalidClock::Malformed)?;
+        if scm.contains_key("saved-state") {
+            return Err(InvalidClock::SavedState);
         }
+        let text = |name: &str| match scm.get(name) {
+            None => Ok(None),
+            Some(value) => value.as_str().map(Some).ok_or(InvalidClock::Malformed),
+        };
+        let with = text("mergebase-with")?.ok_or(InvalidClock::Malformed)?;
+        let commit = text("mergebase")?.filter(|commit| !commit.is_empty());
+        Ok(Self { with: Revision::new(with)?, commit: commit.map(str::to_owned) })
+    }
+}
+
+impl From<&MergeBase> for Value {
+    fn from(base: &MergeBase) -> Self {
+        let mut scm = object([("mergebase-with", Self::text(base.with.as_str()))]);
+        if let Some(commit) = &base.commit {
+            scm.insert("mergebase".to_owned(), Self::text(commit.as_str()));
+        }
+        Self::Object(scm)
+    }
+}
+
+pub fn clock_value(clock: Clock, base: Option<&MergeBase>) -> Value {
+    let clock = Value::text(clock.to_string());
+    match base {
+        Some(base) => Value::object([("clock", clock), ("scm", base.into())]),
+        None => clock,
     }
 }
 

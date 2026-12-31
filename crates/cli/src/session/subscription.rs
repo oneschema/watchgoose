@@ -3,22 +3,22 @@
 use super::{Session, response};
 use crate::{
     caller::Caller,
-    clock::{Clock, ClockSpec},
+    clock::{Clock, ClockSpec, MergeBase, ScmClock, clock_value},
     error::CommandError,
     events::{SessionEvent, SubscriptionEvent},
     held::HeldChanges,
     names::{StateName, SubscriptionName},
     query::{Position, Query},
     root::{
-        QueryOutput, Registration, RequestedSync, Root, RootEvent, Snapshot, TimeLimit,
-        Unsent, is_vcs_busy,
+        CheckedBase, QueryOutput, Registration, RequestedSync, Root, RootEvent, Snapshot,
+        TimeLimit, Unsent, is_vcs_busy,
     },
     states::{StateChange, Transition},
     value::{Object, Value, add_warning},
 };
 use iddqd::{IdOrdItem, id_upcast};
 use std::{collections::BTreeSet, iter, mem, sync::Arc};
-use tracing::warn;
+use tracing::{info, warn};
 use watchy::{
     UnreadablePath,
     view::{Doubts, Tick, View},
@@ -64,16 +64,19 @@ impl Session {
         if let Some(reason) = root.end_reason() {
             return Err(CommandError::query_exec(reason));
         }
-        answer.insert("clock".to_owned(), Value::text(output.clock.to_string()));
+        answer.insert("clock".to_owned(), output.clock_value());
         let states = asserted
             .iter()
             .filter(|state| policies.iter().any(|policy| policy.state == **state));
         let states = states.map(|state| Value::text(state.to_string())).collect();
         answer.insert("asserted-states".to_owned(), Value::Array(states));
         add_warning(&mut answer, output.warning.as_ref());
-        let since = match &query.since {
-            Some(ClockSpec::Clock(clock)) => Some(*clock),
-            Some(ClockSpec::Timestamp(_) | ClockSpec::Cursor(_)) | None => None,
+        let (since, client_base) = match &query.since {
+            Some(ClockSpec::Clock(clock)) => (Some(*clock), None),
+            Some(ClockSpec::SourceControl(ScmClock { clock, base })) => {
+                (Some(*clock), Some(base.clone()))
+            }
+            Some(ClockSpec::Timestamp(_) | ClockSpec::Cursor(_)) | None => (None, None),
         };
         let mut subscription = Subscription {
             name: name.clone(),
@@ -87,8 +90,14 @@ impl Session {
             is_failing: false,
             policies,
             asserted,
-            defer_vcs,
+            // <llm-prose>
+            // With `scm`, we wait for Git's lock file to disappear even if `defer_vcs` is
+            // false, so we don't compare during a checkout.
+            // </llm-prose>
+            defer_vcs: defer_vcs || client_base.is_some(),
             directory_changes,
+            merge_base: client_base,
+            scm_failure: None,
             is_paused: false,
         };
         // <llm-prose>
@@ -96,7 +105,7 @@ impl Session {
         // `note_failing` must run here.
         // </llm-prose>
         subscription.note_failing(output.is_failing);
-        let files = subscription.message_for(output, since);
+        let files = subscription.message_for(output, since, false);
         // <llm-prose>
         // Replacing an existing subscription only here lets the client keep it if the new
         // query fails.
@@ -142,9 +151,10 @@ impl Session {
     // <llm-prose>
     /// Returns a subscription's unsent changes for `flush-subscriptions`.
     ///
-    /// `sync` must be from a sync the caller just ran. This returns changes even if the
-    /// subscription is paused or waiting, except that during an asserted state that drops
-    /// changes it returns only changes from before that state began.
+    /// `sync` must be from a sync the caller just ran, and its time limit also applies to
+    /// Git and jj. This returns changes even if the subscription is paused or waiting,
+    /// except that during an asserted state that drops changes it returns only changes
+    /// from before that state began.
     // </llm-prose>
     pub async fn flush(
         &mut self,
@@ -271,6 +281,12 @@ pub(super) struct Subscription {
     /// as made during it.
     // </llm-prose>
     asserted: BTreeSet<StateName>,
+    // <llm-prose>
+    /// The merge base from the last message's clock, or from the client's `since` before
+    /// the first such message.
+    // </llm-prose>
+    merge_base: Option<MergeBase>,
+    scm_failure: Option<String>,
     defer_vcs: bool,
     directory_changes: bool,
     is_paused: bool,
@@ -281,7 +297,8 @@ impl Subscription {
     /// If this fails, `self.held` has already been taken and lost, so the caller must end
     /// the subscription.
     ///
-    /// `limit` is `None` for announcements and `Some` for flushes.
+    /// `limit` is `None` for announcements and `Some` for flushes. When `limit` is
+    /// `Some`, we report Git or jj failures even when there are no changes.
     // </llm-prose>
     async fn changes(
         &mut self,
@@ -294,6 +311,7 @@ impl Subscription {
         let held = mem::take(&mut self.held);
         let unsent = self.root.unsent_changes(
             &self.query,
+            self.merge_base.as_ref(),
             Unsent {
                 held,
                 since: Some(self.position.since),
@@ -307,7 +325,10 @@ impl Subscription {
         let output = unsent.await?;
         self.position = output.position();
         let since = Clock { tick: oldest, ..output.clock };
-        Ok(self.message_for(output, Some(since)))
+        let checked = output.merge_base.as_ref();
+        let has_failed = checked.is_some_and(|checked| checked.failure.is_some());
+        let must_send = limit.is_some() && has_failed;
+        Ok(self.message_for(output, Some(since), must_send))
     }
 
     async fn held_changes(
@@ -320,6 +341,7 @@ impl Subscription {
         let held = mem::take(&mut self.held);
         let unsent = self.root.unsent_changes(
             &self.query,
+            None,
             Unsent {
                 held,
                 since: None,
@@ -339,19 +361,31 @@ impl Subscription {
         // `clock` miss other changes after `position.since`.
         // </llm-prose>
         output.clock.tick = self.position.since;
-        Ok(self.message_for(output, Some(since)))
+        Ok(self.message_for(output, Some(since), false))
     }
 
     fn message_for(
         &mut self,
         output: QueryOutput,
         since: Option<Clock>,
+        must_send: bool,
     ) -> Option<Object> {
         let has_changes = !output.files.is_empty()
             || output.left_out.files > 0
             || output.is_fresh_instance;
-        let is_news = has_changes
+        // <llm-prose>
+        // When sending only held changes, we don't look up a new merge base, so we keep
+        // the previous one and any Git or jj failure.
+        // </llm-prose>
+        let (base, failure) = match output.merge_base {
+            Some(CheckedBase { base, failure }) => (Some(base), failure),
+            None => (self.merge_base.clone(), self.scm_failure.clone()),
+        };
+        let is_news = must_send
+            || has_changes
             || (self.directory_changes && output.has_directory_changed)
+            || base != self.merge_base
+            || failure.is_some() != self.scm_failure.is_some()
             || output.unreadable != self.unreadable
             || output.has_lost_events != self.has_lost_events
             || (self.is_failing && !output.is_failing);
@@ -363,17 +397,47 @@ impl Subscription {
         self.note_failing(output.is_failing);
         let mut message = response([
             ("is_fresh_instance", Value::Bool(output.is_fresh_instance)),
-            ("clock", Value::text(output.clock.to_string())),
+            ("clock", clock_value(output.clock, base.as_ref())),
             ("files", output.files.into()),
             ("root", Value::path(self.root.path())),
             ("subscription", Value::text(self.name.to_string())),
             ("unilateral", Value::Bool(true)),
         ]);
         if let Some(since) = since {
-            message.insert("since".to_owned(), Value::text(since.to_string()));
+            let since = clock_value(since, self.merge_base.as_ref());
+            message.insert("since".to_owned(), since);
         }
         add_warning(&mut message, output.warning);
+        add_warning(&mut message, self.note_merge_base(base, failure));
         Some(message)
+    }
+
+    fn note_merge_base(
+        &mut self,
+        base: Option<MergeBase>,
+        failure: Option<String>,
+    ) -> Option<String> {
+        let root = self.root.path().display();
+        let name = &self.name;
+        match (&self.scm_failure, &failure) {
+            (None, Some(cause)) => {
+                warn!("{root}: subscription {name} can't check its merge base: {cause}")
+            }
+            (Some(_), None) => {
+                info!("{root}: subscription {name} can check its merge base again");
+            }
+            (None, None) | (Some(_), Some(_)) => {}
+        }
+        self.merge_base = base;
+        self.scm_failure = failure;
+        let MergeBase { with, commit } = self.merge_base.as_ref()?;
+        let commit = commit.as_ref()?;
+        let cause = self.scm_failure.as_ref()?;
+        Some(format!(
+            "Couldn't check the merge base with `{with}`: {cause}. Using the last known merge \
+             base {commit}. watchy tries again after the next change in the root, and for each \
+             flush-subscriptions"
+        ))
     }
 
     fn note_failing(&mut self, is_failing: bool) {

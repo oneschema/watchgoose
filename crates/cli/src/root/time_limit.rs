@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::SYNC_TIMEOUT;
+use crate::{caller::Caller, error::CommandError};
 use std::{
     fmt,
     time::{Duration, Instant},
 };
+use tokio::time::timeout;
 #[cfg(test)]
 use tokio_util::sync::CancellationToken;
 
@@ -51,6 +53,31 @@ impl TimeLimit {
 
     pub(super) fn or_default(limit: Option<Self>) -> Self {
         limit.unwrap_or_else(|| Self::new(SYNC_TIMEOUT))
+    }
+
+    // <llm-prose>
+    /// Returns `None` if the timeout expires, even if `work` finishes right after.
+    // </llm-prose>
+    pub(super) async fn run<F: Future>(
+        self,
+        work: F,
+        caller: &Caller,
+    ) -> Result<Option<F::Output>, CommandError> {
+        // <llm-prose>
+        // `timeout` starts `work` even with no time left. It also returns the output if
+        // `work` finishes and the timeout expires before a poll, so we check `left` again
+        // at the end.
+        // </llm-prose>
+        caller.check()?;
+        let left = self.left();
+        if left.is_zero() {
+            return Ok(None);
+        }
+        let work = async { timeout(left, work).await.ok() };
+        #[cfg(test)]
+        let work = async { self.ended.run_until_cancelled(work).await.flatten() };
+        let output = caller.unless_gone(work).await?;
+        Ok(output.filter(|_| !self.left().is_zero()))
     }
 
     #[cfg(test)]

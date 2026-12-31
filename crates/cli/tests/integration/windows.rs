@@ -326,6 +326,38 @@ fn files_with_odd_names_can_be_read() {
     }
 }
 
+// <llm-prose>
+// The library's path for a root starts with `\\?\`, so the repository's top directory
+// (taken from that path) starts with `\\?\` too, and the daemon runs `git` with that
+// directory as its working directory. For the second root (`a/b`), the daemon also has to
+// work out where in the repository the root is.
+// </llm-prose>
+#[test]
+fn a_query_can_start_at_a_merge_base() {
+    let (_daemon, mut client, top) = start_watching();
+    let git = |args: &[&str]| git(&native(&top), args);
+    git(&["init", "-q", "-b", "main"]);
+    fs::create_dir_all(top.join("a/b")).expect("directory created");
+    for file in ["file", "a/file", "a/b/same", "a/b/changed"] {
+        fs::write(top.join(file), "contents").expect("file written");
+    }
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "one"]);
+    git(&["switch", "-q", "-c", "work"]);
+    fs::write(top.join("a/b/changed"), "other").expect("file written");
+    let below = as_shown(&top.join("a/b"));
+    watch(&mut client, &below);
+    let query = json!({
+        "since": {"scm": {"mergebase-with": "main"}},
+        "expression": ["allof", ["type", "f"], ["not", ["dirname", ".git"]]],
+        "fields": ["name"],
+    });
+    for (root, changed) in [(&*top, "a/b/changed"), (&below, "changed")] {
+        let answer = client.query(root, &query);
+        assert_eq!(names(&answer), set(&[changed]), "{answer}");
+    }
+}
+
 #[test]
 fn a_root_can_be_a_whole_name_that_needs_a_prefix() {
     let (_daemon, mut client, _root) = start_watching();

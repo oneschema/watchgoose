@@ -111,7 +111,8 @@ impl Registry {
                         CommandError::Failed(_)
                         | CommandError::Validation(_)
                         | CommandError::QueryParse(_)
-                        | CommandError::QueryExec(_) => error.to_string(),
+                        | CommandError::QueryExec(_)
+                        | CommandError::SourceControl(_) => error.to_string(),
                     }
                 ))
             },

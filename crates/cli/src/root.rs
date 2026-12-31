@@ -2,6 +2,7 @@
 
 mod actor;
 mod barrier;
+mod comparisons;
 mod cursors;
 mod error;
 mod evaluation;
@@ -24,7 +25,7 @@ pub use time_limit::TimeLimit;
 
 use crate::{
     caller::Caller,
-    clock::{Clock, ClockSpec, Era},
+    clock::{Clock, ClockSpec, Era, MergeBase, clock_value},
     config::{RootConfig, Settings, WrongType},
     content::{CacheStats, DiskRoot, HashCache},
     error::CommandError,
@@ -45,6 +46,7 @@ use crate::{
     sync_gate::{HeldSyncs, SyncGate},
 };
 use actor::{Message, Reply, RootStatus};
+use comparisons::ComparisonRequest;
 use evaluation::{Evaluation, Scope};
 use queries::{StartedQueries, Step};
 #[cfg(test)]
@@ -59,7 +61,7 @@ use std::{
 use subscriber::Subscriber;
 #[cfg(test)]
 use tokio::sync::Notify;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Semaphore, mpsc, oneshot, watch};
 use tracing::{debug, info, warn};
 use watchy::{
     LocalRoot, RelPath, SyncMode, UnreadablePath, Wait,
@@ -91,6 +93,12 @@ pub struct Root {
     started: Instant,
     watched: FreeOnPool<LocalRoot>,
     messages: mpsc::UnboundedSender<Message>,
+    comparisons: mpsc::UnboundedSender<ComparisonRequest>,
+    // <llm-prose>
+    /// Caps `comparisons` at one waiting request so callers that give up and retry can't
+    /// pile up requests while a comparison takes minutes.
+    // </llm-prose>
+    comparison_room: Arc<Semaphore>,
     started_queries: StartedQueries,
     status: watch::Receiver<RootStatus>,
     hashes: FreeOnPool<HashCache>,
@@ -129,6 +137,7 @@ impl Root {
             );
         }
         let (messages, received) = mailbox();
+        let (comparisons, requests) = mailbox();
         let (started_queries, queries) = StartedQueries::new();
         let (status_sender, status) = watch::channel(RootStatus::default());
         let root = Self {
@@ -139,6 +148,8 @@ impl Root {
             started: Instant::now(),
             watched: FreeOnPool::new(watched),
             messages,
+            comparisons,
+            comparison_room: Arc::new(Semaphore::new(1)),
             started_queries,
             status,
             hashes: FreeOnPool::new(HashCache::new(settings.max_hashes)),
@@ -152,6 +163,7 @@ impl Root {
         Ok(RootActor::new(
             root,
             received,
+            requests,
             queries,
             status_sender,
             &view,
@@ -383,19 +395,21 @@ impl Root {
         // <llm-prose>
         // We read the cursor before syncing so it can't be newer than the view.
         // </llm-prose>
-        let cursor = match &query.since {
+        let (cursor, base) = match &query.since {
             Some(ClockSpec::Cursor(name)) => {
                 let name = name.clone();
                 let found = self.ask(|reply| Message::FindCursor { name, reply }).await;
-                found.map_err(sync_failed)?
+                (found.map_err(sync_failed)?, None)
             }
-            Some(ClockSpec::Clock(_) | ClockSpec::Timestamp(_)) | None => None,
+            Some(ClockSpec::SourceControl(since)) => (None, Some(&since.base)),
+            Some(ClockSpec::Clock(_) | ClockSpec::Timestamp(_)) | None => (None, None),
         };
         let synced = caller.unless_gone(self.sync(query.freshness, asked)).await?;
         let RequestedSync { snapshot, limit } = synced.map_err(sync_failed)?;
         progress.generate();
         let scope = Scope::Requested { cursor };
-        let output = self.answer_client(query, scope, snapshot, Some(limit), caller);
+        let output =
+            self.answer_client(query, base, scope, snapshot, Some(limit), caller);
         let output = output.await?;
         if let Some(ClockSpec::Cursor(name)) = &query.since {
             #[cfg(test)]
@@ -414,9 +428,18 @@ impl Root {
         Ok(output)
     }
 
+    // <llm-prose>
+    /// `client_base` is the merge base the client already has for an `scm` query or
+    /// subscription. It is `None` without `scm`, when sending only a subscription's held
+    /// changes, or after Git or jj failed for a subscription.
+    ///
+    /// If `client_base` doesn't match the current merge base, the answer lists the files
+    /// that differ from that commit regardless of `scope`.
+    // </llm-prose>
     async fn answer_client(
         self: &Arc<Self>,
         query: &Arc<Query>,
+        client_base: Option<&MergeBase>,
         scope: Scope,
         snapshot: Snapshot,
         limit: Option<TimeLimit>,
@@ -428,23 +451,57 @@ impl Root {
             scope,
             caller: caller.clone(),
         };
-        evaluation.answer(snapshot, limit).await
+        let Some(client_base) = client_base else {
+            return evaluation.answer(snapshot, None, limit).await;
+        };
+        let with = client_base.with.clone();
+        let found = self.find_merge_base(&with, limit, caller).await?;
+        let merge_base = MergeBase { with, commit: Some(found.commit.to_string()) };
+        let new_base = (merge_base != *client_base).then_some(found);
+        let output = evaluation.answer(snapshot, new_base, limit).await?;
+        let merge_base = CheckedBase { base: merge_base, failure: None };
+        Ok(QueryOutput { merge_base: Some(merge_base), ..output })
     }
 
     // <llm-prose>
     /// Builds a subscription answer for the unsent changes in `snapshot`, including
     /// held-back ones (see `HeldChanges`).
+    ///
+    /// If Git or jj fails or takes too long, the answer stays relative to the client's
+    /// existing `base` and still includes every unsent change.
     // </llm-prose>
     pub async fn unsent_changes(
         self: &Arc<Self>,
         query: &Arc<Query>,
+        base: Option<&MergeBase>,
         unsent: Unsent,
         snapshot: Snapshot,
         limit: Option<TimeLimit>,
         caller: &Caller,
     ) -> Result<QueryOutput, CommandError> {
-        let scope = Scope::Unsent(Arc::new(unsent));
-        self.answer_client(query, scope, snapshot, limit, caller).await
+        let unsent = Arc::new(unsent);
+        let Some(base) = base else {
+            let scope = Scope::Unsent(unsent);
+            return self.answer_client(query, None, scope, snapshot, limit, caller).await;
+        };
+        let limit = Some(TimeLimit::or_default(limit));
+        let scope = Scope::Unsent(unsent.clone());
+        let checked =
+            self.answer_client(query, Some(base), scope, snapshot.clone(), limit, caller);
+        let output = match checked.await {
+            Err(CommandError::SourceControl(cause)) => {
+                let scope = Scope::Unsent(unsent);
+                let output =
+                    self.answer_client(query, None, scope, snapshot, limit, caller);
+                let merge_base = CheckedBase { base: base.clone(), failure: Some(cause) };
+                QueryOutput { merge_base: Some(merge_base), ..output.await? }
+            }
+            checked => checked?,
+        };
+        match self.end_reason() {
+            None => Ok(output),
+            Some(reason) => Err(CommandError::failed(reason)),
+        }
     }
 
     pub async fn hold_changes(
@@ -791,6 +848,7 @@ pub(crate) struct TestHooks {
     /// contents.
     // </llm-prose>
     pub(crate) after_search: Option<TestHook>,
+    pub(crate) before_comparison: Option<TestHook>,
     pub(crate) before_cursor_moves: Option<TestHook>,
 }
 
@@ -803,6 +861,7 @@ pub struct RequestedSync {
 #[derive(Clone, Debug)]
 pub struct QueryOutput {
     pub clock: Clock,
+    pub merge_base: Option<CheckedBase>,
     pub is_fresh_instance: bool,
     pub files: Files,
     pub left_out: LeftOut,
@@ -819,9 +878,23 @@ pub struct QueryOutput {
 }
 
 impl QueryOutput {
+    pub fn clock_value(&self) -> Value {
+        clock_value(self.clock, self.merge_base.as_ref().map(|checked| &checked.base))
+    }
+
     pub fn position(&self) -> Position {
         Position { since: self.clock.tick, forgotten: self.forgotten }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckedBase {
+    pub base: MergeBase,
+    // <llm-prose>
+    /// Why the last attempt to find a new merge base and compare files with it failed.
+    /// When set, `base` is the merge base the subscription's client already had.
+    // </llm-prose>
+    pub failure: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

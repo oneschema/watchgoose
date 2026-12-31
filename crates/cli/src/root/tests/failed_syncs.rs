@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::*;
+use super::{
+    merge_bases::{repository_root, since_main},
+    *,
+};
 use std::os::unix::fs::symlink;
 
 fn rename_before_search(root: &Arc<Root>, from: &'static str, to: &'static str) {
@@ -37,6 +40,18 @@ fn a_query_with_a_cursor_searches_the_view_of_its_own_sync() {
     rename_before_search(root, "file", "renamed");
     assert_eq!(listed(ask(root, &query)), ["file"]);
     assert_eq!(listed(ask(root, &query)), ["file", "one", "renamed", "two"]);
+}
+
+#[test]
+fn a_comparison_uses_the_view_of_its_querys_sync() {
+    let test = repository_root();
+    let root = &test.root;
+    fs::write(root.path().join("file"), "").expect("file written");
+    let renamed = root.clone();
+    root.hooks().before_comparison =
+        Some(Box::new(move || rename_during_failing_sync(&renamed, "file", "renamed")));
+    let first = ask(root, &files_since(since_main(), "name"));
+    assert_eq!(listed(first), ["file"]);
 }
 
 #[test]

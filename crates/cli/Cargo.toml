@@ -48,6 +48,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 unicode-width.workspace = true
 watchy = { workspace = true, features = ["daemon"] }
+watchy-scm.workspace = true
 watchy-sys.workspace = true
 watchy-types.workspace = true
 

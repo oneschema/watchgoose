@@ -3,6 +3,7 @@
 mod doubts;
 mod forgotten_clocks;
 mod lost_events;
+mod merge_bases;
 mod resuming;
 mod states;
 
@@ -27,6 +28,11 @@ use std::{
 // </llm-prose>
 fn slow_pattern() -> Value {
     Value::Array(vec![Value::text("pcre"), Value::text("(a+)+$")])
+}
+
+fn since_main() -> Value {
+    let scm = Value::object([("mergebase-with", Value::text("main"))]);
+    Value::object([("scm", scm)])
 }
 
 fn write_slow_name(test: &TestSession) {
@@ -105,12 +111,17 @@ fn a_flush_sends_the_changes_that_its_own_sync_found() {
 
 #[test]
 fn a_subscription_waits_for_the_lock_file() {
-    for defer_vcs in [false, true] {
+    for (since, defer_vcs, waits) in [
+        (Value::Null, false, false),
+        (Value::Null, true, true),
+        (since_main(), false, true),
+    ] {
         let mut test = TestSession::new();
         let dir = test.root.path().to_owned();
         git(&dir, &["init", "-q", "-b", "main"]);
         git(&dir, &["commit", "-q", "--allow-empty", "-m", "one"]);
         let spec = object([
+            ("since", since),
             ("expression", Value::Array(["suffix", "c"].map(Value::text).to_vec())),
             ("fields", Value::Array(vec![Value::text("name")])),
         ]);
@@ -126,7 +137,7 @@ fn a_subscription_waits_for_the_lock_file() {
         test.write(".git/index.lock");
         test.write_and_announce("new.c");
         let during = test.handle_events();
-        if defer_vcs {
+        if waits {
             assert_eq!(during, []);
             assert_eq!(position(&test), before, "`new.c` hasn't been passed on");
         } else {
@@ -136,7 +147,7 @@ fn a_subscription_waits_for_the_lock_file() {
         fs::remove_file(dir.join(".git/index.lock")).expect("file removed");
         block(test.root.sync_fully(None)).expect("the root can be read");
         block(test.root.tell_subscribers());
-        assert_files(&test.handle_events(), if defer_vcs { &["new.c"] } else { &[] });
+        assert_files(&test.handle_events(), if waits { &["new.c"] } else { &[] });
     }
 }
 

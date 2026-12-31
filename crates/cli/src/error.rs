@@ -3,6 +3,7 @@
 use std::fmt::Display;
 use thiserror::Error;
 use watchy::Errno;
+use watchy_scm::ScmError;
 
 // <llm-prose>
 /// A command failure whose `Display` text becomes the `error` field of the answer.
@@ -23,6 +24,12 @@ pub enum CommandError {
     QueryParse(String),
     #[error("watchman::QueryExecError: query failed: {0}")]
     QueryExec(String),
+    // <llm-prose>
+    /// Git or jj failed or timed out, so there is no merge base or comparison with it.
+    /// Intentionally formats like `QueryExec`.
+    // </llm-prose>
+    #[error("watchman::QueryExecError: query failed: {0}")]
+    SourceControl(String),
     #[error("watchman::RootResolveError: failed to resolve root: {0}")]
     RootResolve(String),
 }
@@ -46,6 +53,35 @@ impl CommandError {
 
     pub fn query_exec<M: Display>(message: M) -> Self {
         Self::QueryExec(message.to_string())
+    }
+
+    // <llm-prose>
+    /// Only Git, jj, or repository failures become `SourceControl`, which a subscription
+    /// survives. The remaining variants mean the watch or daemon has ended.
+    // </llm-prose>
+    pub fn from_scm(error: &ScmError) -> Self {
+        match error {
+            ScmError::Watch(_) | ScmError::OtherWatch { .. } | ScmError::Stopped => {
+                Self::query_exec(error)
+            }
+            ScmError::Spawn { .. }
+            | ScmError::Pipe { .. }
+            | ScmError::Failed { .. }
+            | ScmError::TimedOut { .. }
+            | ScmError::Output { .. }
+            | ScmError::UnknownRevision(_)
+            | ScmError::SeveralCommits(_)
+            | ScmError::NoMergeBase(_)
+            | ScmError::Conflicted(_)
+            | ScmError::UnknownToBoth { .. }
+            | ScmError::Lookup { .. }
+            | ScmError::InvalidGitFile { .. }
+            | _ => Self::source_control(error),
+        }
+    }
+
+    pub fn source_control<M: Display>(message: M) -> Self {
+        Self::SourceControl(message.to_string())
     }
 }
 
