@@ -190,6 +190,40 @@ pub enum Op {
     RollBack,
 }
 
+impl Op {
+    // <llm-prose>
+    /// Returns `true` if this `Op` normally succeeds with no effects. Tests treat any
+    /// other `Op` that has no effects as a no-op.
+    // </llm-prose>
+    pub fn is_silent(&self) -> bool {
+        match self {
+            Self::AdvanceClock(_)
+            | Self::TurnBackClock(_)
+            | Self::SetClockAhead(_)
+            | Self::FailInPorts(..)
+            | Self::TakeSnapshot
+            | Self::Open(_)
+            | Self::Close(_) => true,
+            Self::Create(_)
+            | Self::Mkdir(_)
+            | Self::Symlink(_)
+            | Self::Link(..)
+            | Self::Remove(_)
+            | Self::Rename(..)
+            | Self::Exchange(..)
+            | Self::Write(_)
+            | Self::WriteKeepingTimes(_)
+            | Self::WriteOpen(_)
+            | Self::Chmod(..)
+            | Self::SetMtimeAhead(..)
+            | Self::Mount(_)
+            | Self::Unmount(_)
+            | Self::FailToUnmount
+            | Self::RollBack => false,
+        }
+    }
+}
+
 // <llm-prose>
 /// Timestamp given to mounted file systems. Real file system images often have fixed
 /// timestamps, so two mounted in turn can look identical to `stat`.
@@ -495,6 +529,11 @@ impl SimFs {
         found
     }
 
+    pub(crate) fn live_paths_in_root(&self) -> BTreeMap<RelPath, Ino> {
+        let live = self.live_paths().into_iter();
+        live.filter_map(|(path, ino)| Some((path.relative_to_root()?, ino))).collect()
+    }
+
     pub(crate) fn paths_below(&self, top: Ino) -> Vec<RelPath> {
         let mut found = Vec::new();
         let mut pending = vec![(RelPath::root(), top)];
@@ -655,6 +694,10 @@ impl SimFs {
 
     pub(crate) fn paths_of_name(&self, dir: Ino, name: &Name) -> Vec<SimPath> {
         self.paths_of(dir).iter().map(|dir| dir.join(name)).collect()
+    }
+
+    pub fn open_count(&self) -> usize {
+        self.open.len()
     }
 
     fn open_files(&self) -> impl Iterator<Item = &OpenFile> {

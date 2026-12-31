@@ -32,7 +32,7 @@ use watchy_sim::{
     dirs::SimDirs,
     fs::{CaseRule, Descriptor, EIO, EMFILE, ENOENT, Op, ino_of},
     fsevents::{MissingEvents, SimStream, Spelling},
-    kqueue::SimKqueue,
+    kqueue::{KqueueKernel, QueueId, SimKqueue},
     path::SimPath,
     platform::SimPlatform,
     world::{Scheduled, SharedWorld, System, World},
@@ -868,10 +868,48 @@ impl Neighbor {
             && unreadable.iter().all(|(_, error)| *error != EMFILE)
     }
 
+    // <llm-prose>
+    // Kqueues are numbered in creation order, so the neighbor's is `QueueId(1)`. With
+    // `directory_fds: 0`, this does nothing, which is fine because the neighbor holds no
+    // descriptors to give up.
+    // </llm-prose>
+    pub fn sync_if_awake(&mut self) {
+        if is_awake(&self.world, QueueId(1)) {
+            let _ = self.engine.sync(SyncMode::EventsOnly, &mut self.store);
+            self.store.check_invariants();
+        }
+    }
+
+    // <llm-prose>
+    // Syncs the checker's watch until it succeeds without running out of file
+    // descriptors.
+    //
+    // Because nobody queries the neighbor here, watchy has to wake it through its kqueue
+    // to free any descriptors it holds. Call this with `SyncMode::Check` first, because a
+    // crawl would hide errors that a check can't fix.
+    // </llm-prose>
+    pub fn crowded_round_that_works<P: SimPlatform>(
+        &mut self,
+        checker: &mut Checker<P>,
+        mode: SyncMode,
+    ) -> Result<(), String> {
+        for _ in 0..8 {
+            if checker.crowded_round(Vec::new(), mode)? {
+                return Ok(());
+            }
+            self.sync_if_awake();
+        }
+        Err("the neighbor keeps its descriptors".to_owned())
+    }
+
     pub fn check_names(&self) -> Result<(), String> {
         check_names(&self.world.borrow(), &self.store)
             .map_err(|message| format!("neighbor: {message}"))
     }
+}
+
+pub fn is_awake(world: &SharedWorld, queue: QueueId) -> bool {
+    world.borrow().kqueues.get(queue.0).is_some_and(KqueueKernel::is_readable)
 }
 
 // --- Directories that watchy doesn't open ---

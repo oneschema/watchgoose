@@ -11,13 +11,28 @@ use crate::{
     fs::{EACCES, ENOENT, Object, SimFs},
     world::{OpenDescriptor, SharedWorld, System},
 };
-use std::{collections::BTreeSet, time::Duration};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    time::Duration,
+};
 use watchy_core::{
     dirs::{DirSys, Entry, EventSupport, Found, Mount},
     errno::Errno,
     path::{Name, RelPath},
     stat::{FileKind, Ino, Stat, Timestamp},
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListingRule {
+    // <llm-prose>
+    /// Returns a file again if it's renamed to a previously returned name.
+    // </llm-prose>
+    Live,
+    // <llm-prose>
+    /// Omits names added after `start_reading`, as on btrfs.
+    // </llm-prose>
+    FrozenAtOpen,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListedMetadata {
@@ -117,7 +132,7 @@ impl DirSys for SimDirs {
         // </llm-prose>
         let opens_again = world.system != System::MacOs || world.lists_names_only;
         let file = if opens_again { Some(world.take_descriptor()?) } else { None };
-        DirReader::open(&world.fs, dir, file)
+        DirReader::open(&world.fs, dir, world.listing, file)
     }
 
     fn read_dir(&mut self, reader: &mut DirReader) -> Result<Option<Vec<Entry>>, Errno> {
@@ -195,6 +210,7 @@ pub struct DirReader {
     _file: Option<OpenDescriptor>,
     dir: DirHandle,
     returned: BTreeSet<(Name, Ino)>,
+    frozen: Option<VecDeque<(Name, Ino)>>,
     pub(crate) last: Option<Ino>,
 }
 
@@ -202,15 +218,25 @@ impl DirReader {
     fn open(
         fs: &SimFs,
         dir: &DirHandle,
+        listing: ListingRule,
         file: Option<OpenDescriptor>,
     ) -> Result<Self, Errno> {
-        if let Some(ino) = dir.live_ino(fs) {
-            if !fs.is_readable(ino) {
-                return Err(EACCES);
-            }
-            fs.entries(ino)?;
-        }
-        Ok(Self { _file: file, dir: dir.clone(), returned: BTreeSet::new(), last: None })
+        let entries = match dir.live_ino(fs) {
+            Some(ino) if !fs.is_readable(ino) => return Err(EACCES),
+            Some(ino) => fs.entries(ino)?,
+            None => &[],
+        };
+        let frozen = match listing {
+            ListingRule::Live => None,
+            ListingRule::FrozenAtOpen => Some(entries.iter().cloned().collect()),
+        };
+        Ok(Self {
+            _file: file,
+            dir: dir.clone(),
+            returned: BTreeSet::new(),
+            frozen,
+            last: None,
+        })
     }
 
     fn find_file(&self, fs: &SimFs, name: &Name) -> Option<Found> {
@@ -226,6 +252,9 @@ impl DirReader {
     // shifts later entries, and watchy treats a skipped name as deleted.
     // </llm-prose>
     fn next_entry(&mut self, fs: &SimFs) -> Option<(Name, Ino)> {
+        if let Some(frozen) = &mut self.frozen {
+            return frozen.pop_front();
+        }
         let entries = fs.entries(self.dir.live_ino(fs)?).ok()?;
         let next = entries.iter().find(|entry| !self.returned.contains(entry))?.clone();
         self.returned.insert(next.clone());

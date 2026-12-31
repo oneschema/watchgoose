@@ -5,6 +5,7 @@
 // </llm-prose>
 
 pub mod check;
+pub mod client;
 pub mod dirs;
 pub mod fs;
 pub mod fsevents;

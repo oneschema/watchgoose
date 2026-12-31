@@ -55,6 +55,10 @@ impl KqueueKernel {
         kinds.map(|(_, kind)| *kind).max()
     }
 
+    pub fn is_readable(&self) -> bool {
+        !self.queue.is_empty() || self.wakeups.0.0.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn has_mount_note(&self) -> bool {
         self.queue.iter().any(|(source, _)| *source == Source::Mounts)
     }

@@ -11,7 +11,8 @@
 // </llm-prose>
 
 use crate::{
-    dirs::ListedMetadata,
+    client::Client,
+    dirs::{ListedMetadata, ListingRule},
     fs::{
         Body, CaseRule, Dirent, EBUSY, EMFILE, Effect, Object, Op, Place, PortFailure,
         SimFs, TOP, Version,
@@ -137,6 +138,7 @@ pub struct World {
     /// all.
     // </llm-prose>
     pub hides_mounts_from_parent: bool,
+    pub most_registrations: usize,
     // <llm-prose>
     /// Limits open file descriptors. This applies only on macOS, because watchy keeps
     /// many directories open only there.
@@ -155,6 +157,7 @@ pub struct World {
     pub failing_descriptor: Cell<u64>,
     pub(crate) refused_descriptors: Cell<usize>,
     pub(crate) overflows_read: usize,
+    pub listing: ListingRule,
     pub listed_metadata: ListedMetadata,
     // <llm-prose>
     /// Hides mounts, matching Linux before version 5.8.
@@ -163,6 +166,7 @@ pub struct World {
     pub(crate) changed_mounts: BTreeSet<Place>,
     pub(crate) ever_mounted: BTreeSet<Place>,
     pub(crate) ever_mounted_paths: BTreeSet<RelPath>,
+    pub(crate) new_mount_changes: BTreeSet<RelPath>,
     pub system: System,
     scheduled: VecDeque<Scheduled>,
     removal_announced: bool,
@@ -171,6 +175,11 @@ pub struct World {
     pub injected: Vec<Errno>,
     calls: u64,
     pub looks: Looks,
+    pub(crate) clients: Vec<Client>,
+    // <llm-prose>
+    /// Used by tests to verify that changes actually happened while clients were looking.
+    // </llm-prose>
+    pub missed_looks: usize,
     touched: Touched,
     // <llm-prose>
     /// Files whose writes watchy may miss, so tests accept stale results for them.
@@ -194,18 +203,24 @@ pub struct World {
     // </llm-prose>
     pub(crate) late_times: BTreeMap<Object, Timestamp>,
     // <llm-prose>
-    /// Paths changed by `Op::RollBack`: they can match what watchy last read.
+    /// Paths changed by `Op::RollBack`: they can match what watchy last read even if a
+    /// client saw something else there in between.
     // </llm-prose>
     pub(crate) rolled_back: BTreeSet<RelPath>,
     pub(crate) failed_removals: BTreeSet<RelPath>,
     pub changes: usize,
     pub(crate) setbacks: usize,
+    pub(crate) root_changes: usize,
     pub(crate) name_changes: Vec<NameChange>,
     pub(crate) reports: Vec<Report>,
     // <llm-prose>
     /// macOS changes whose events watchy hasn't read yet, or will never receive.
     // </llm-prose>
     pub(crate) unheard: Vec<Unheard>,
+    // <llm-prose>
+    /// Counts changes that failed or had no effect.
+    // </llm-prose>
+    pub failed_changes: usize,
     log: Vec<String>,
     // <llm-prose>
     /// Enables recording the run log.
@@ -231,17 +246,20 @@ impl World {
             windows: WindowsKernel::default(),
             kqueues: Vec::new(),
             hides_mounts_from_parent: false,
+            most_registrations: 0,
             descriptor_limit: usize::MAX,
             open_descriptors: OpenDescriptors::default(),
             lists_names_only: false,
             failing_descriptor: Cell::new(0),
             refused_descriptors: Cell::new(0),
             overflows_read: 0,
+            listing: ListingRule::Live,
             listed_metadata: ListedMetadata::None,
             hides_mounts: false,
             changed_mounts: BTreeSet::new(),
             ever_mounted: BTreeSet::new(),
             ever_mounted_paths: BTreeSet::new(),
+            new_mount_changes: BTreeSet::new(),
             system: System::Linux,
             scheduled: VecDeque::new(),
             removal_announced: false,
@@ -250,6 +268,8 @@ impl World {
             injected: Vec::new(),
             calls: 0,
             looks: Looks::default(),
+            clients: Vec::new(),
+            missed_looks: 0,
             touched: Touched::default(),
             linked: BTreeSet::new(),
             ever_linked: BTreeSet::new(),
@@ -259,9 +279,11 @@ impl World {
             failed_removals: BTreeSet::new(),
             changes: 0,
             setbacks: 0,
+            root_changes: 0,
             name_changes: Vec::new(),
             reports: Vec::new(),
             unheard: Vec::new(),
+            failed_changes: 0,
             log: Vec::new(),
             logging: true,
         }))
@@ -360,6 +382,8 @@ impl World {
 
     pub fn register(&mut self, queue: QueueId, id: RegistrationId, ino: Ino) {
         self.kqueue(queue).register(id, ino);
+        let count = self.kqueues.iter().map(KqueueKernel::registration_count).sum();
+        self.most_registrations = self.most_registrations.max(count);
     }
 
     // <llm-prose>
@@ -397,8 +421,35 @@ impl World {
         self.run_due();
     }
 
+    fn step_clients(&mut self) -> bool {
+        let mut clients = mem::take(&mut self.clients);
+        let mut has_run = false;
+        for client in &mut clients {
+            has_run |= client.step(self);
+        }
+        self.clients = clients;
+        has_run
+    }
+
+    pub fn is_seen_by_a_client(&mut self, path: &RelPath) -> bool {
+        self.clients
+            .iter_mut()
+            .flat_map(Client::states)
+            .any(|state| state.seen.contains_key(path))
+    }
+
+    pub(crate) fn run_clients(&mut self) {
+        while self.clients.iter().any(Client::is_busy) {
+            self.run_due();
+            if !self.step_clients() {
+                return;
+            }
+        }
+    }
+
     pub(crate) fn enter_call(&mut self, call: fmt::Arguments<'_>) -> Result<(), Errno> {
         self.run_due();
+        self.step_clients();
         self.calls += 1;
         self.note(|| format!("  {call}"));
         match self.faults.remove(&self.calls) {
@@ -512,8 +563,11 @@ impl World {
             }
         }
         let before_rollback = (*op == Op::RollBack).then(|| contents(&self.fs));
+        let root = |fs: &SimFs| fs.object(fs.resolve(&SimPath::root()).ok()?);
+        let root_before = root(&self.fs);
         let is_refused = self.windows.has_pending_delete(&self.fs) && puts_at_root(op);
         let effects = if is_refused { Err(EBUSY) } else { self.fs.apply(op) };
+        self.root_changes += usize::from(root(&self.fs) != root_before);
         if let Some(before) = before_rollback {
             self.note_rollback(&before);
         }
@@ -528,6 +582,13 @@ impl World {
             self.failed_removals.extend(path.relative_to_root());
         }
         self.note(|| format!("{op:?} -> {effects:?}"));
+        let has_done_nothing = match &effects {
+            Ok(effects) => effects.is_empty() && !op.is_silent(),
+            Err(_) => true,
+        };
+        if has_done_nothing {
+            self.failed_changes += 1;
+        }
         let effects = effects.unwrap_or_default();
         self.ever_mounted_paths.extend(self.mounts_in_root());
         for effect in &effects {
@@ -816,6 +877,7 @@ impl World {
         if let Effect::MountChanged(entry) = effect {
             self.changed_mounts.insert(entry.place());
             self.ever_mounted.insert(entry.place());
+            self.new_mount_changes.extend(self.fs.paths_in_root(&entry.place()));
         }
         self.touched.add(&self.fs, effect);
     }

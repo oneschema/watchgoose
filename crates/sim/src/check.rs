@@ -10,6 +10,7 @@
 
 mod associations;
 mod callers;
+mod clients;
 pub mod coverage;
 mod links;
 mod looks;
@@ -23,6 +24,7 @@ mod windows;
 use crate::{
     check::{
         callers::{Caller, Folded, WaitingCaller},
+        clients::{Clients, clients},
         coverage::looks_at,
         observed::Observed,
         seen::{Seen, diff, everything, visible, walk},
@@ -37,6 +39,7 @@ use crate::{
     world::{OpenedFile, Scheduled, SharedWorld, System, Touched},
 };
 use std::{
+    cell::Cell,
     collections::{BTreeMap, BTreeSet},
     iter, mem,
 };
@@ -57,6 +60,15 @@ pub struct Checker<P> {
     limits: Limits,
     pub store: Store,
     pub changes_left_after_sync: usize,
+    pub outdated_syncs: usize,
+    // <llm-prose>
+    /// Counts paths that didn't change during a sync but were wrong afterward and
+    /// excused.
+    ///
+    /// This excludes late events on macOS, as well as `SyncMode::Events` and
+    /// `SyncMode::EventsOnly`, which don't look at uncovered paths.
+    // </llm-prose>
+    pub excused_paths: Cell<usize>,
     // <llm-prose>
     // Files whose writes watchy may miss, such as a write through a hard link outside the
     // root, so the checker can excuse out-of-date state for them.
@@ -92,11 +104,13 @@ pub struct Checker<P> {
     owed: Owed,
     unheard: Touched,
     windows: WindowsExcuses,
+    pub clients: Clients,
 }
 
 impl<P: SimPlatform> Checker<P> {
     pub fn new<F: FnOnce(SharedWorld) -> P>(world: &SharedWorld, platform: F) -> Self {
         let platform = platform(world.clone());
+        world.borrow_mut().clients = clients(None);
         Self {
             engine: Engine::new(Observed::new(world.clone(), platform)),
             limits: Limits::default(),
@@ -104,6 +118,8 @@ impl<P: SimPlatform> Checker<P> {
             case: String::new(),
             store: Store::new(),
             changes_left_after_sync: 0,
+            outdated_syncs: 0,
+            excused_paths: Cell::new(0),
             hidden_links: BTreeSet::new(),
             held_writes: BTreeSet::new(),
             has_setback: false,
@@ -123,6 +139,7 @@ impl<P: SimPlatform> Checker<P> {
             owed: Owed::default(),
             unheard: Touched::default(),
             windows: WindowsExcuses::new(),
+            clients: Clients::default(),
         }
     }
 
@@ -144,6 +161,7 @@ impl<P: SimPlatform> Checker<P> {
     // </llm-prose>
     pub fn hide(&mut self, path: RelPath, visibility: Visibility) {
         let hidden = Hidden { path, visibility };
+        self.world.borrow_mut().clients = clients(Some(&hidden));
         self.hidden = Some(hidden.clone());
         self.store = Store::with_hidden(Some(HiddenPaths::new(move |path| {
             let is_included = path.is_at_or_below(&hidden.path);
@@ -164,7 +182,7 @@ impl<P: SimPlatform> Checker<P> {
     ) -> Result<(), String> {
         let (synced, touched) = self.sync_during(during, mode)?;
         self.check_promises(synced, &touched, mode)?;
-        self.finish_round();
+        self.finish_round(synced, mode);
         Ok(())
     }
 
@@ -219,7 +237,7 @@ impl<P: SimPlatform> Checker<P> {
             }
         };
         self.check_after_failures(synced, &touched, mode, had_descriptors)?;
-        self.finish_round();
+        self.finish_round(synced, mode);
         Ok(had_descriptors)
     }
 
@@ -287,7 +305,7 @@ impl<P: SimPlatform> Checker<P> {
             self.store.check_invariants();
             self.fold(mode)?;
         }
-        self.finish_round();
+        self.finish_round(synced, mode);
         Ok(())
     }
 
@@ -298,12 +316,20 @@ impl<P: SimPlatform> Checker<P> {
     ) -> Result<(), String> {
         let (synced, touched) = self.sync_during(during, mode)?;
         self.check_after_failures(synced, &touched, mode, true)?;
-        self.finish_round();
+        self.finish_round(synced, mode);
         Ok(())
     }
 
-    fn finish_round(&mut self) {
-        self.world.borrow_mut().run_scheduled();
+    fn finish_round(&mut self, synced: Result<(), RootUnavailable>, mode: SyncMode) {
+        let mut world = self.world.borrow_mut();
+        let root_changes = world.root_changes;
+        if synced.is_ok() && answers_a_query(mode) {
+            for client in &mut world.clients {
+                client.query(&self.store, self.clients.plan, root_changes);
+            }
+        }
+        world.run_clients();
+        world.run_scheduled();
     }
 
     fn sync_during(
@@ -373,6 +399,7 @@ impl<P: SimPlatform> Checker<P> {
     fn start_sync(&mut self, during: Vec<Scheduled>, mode: SyncMode) {
         self.find_hidden_links();
         self.owed.forget_undone(&self.world.borrow());
+        self.add_doubts();
         {
             let mut world = self.world.borrow_mut();
             world.failed_removals.clear();
@@ -384,6 +411,9 @@ impl<P: SimPlatform> Checker<P> {
             world.injected.clear();
             world.note(|| format!("=== sync {mode:?}"));
             world.schedule(during);
+            for client in &mut world.clients {
+                client.resume();
+            }
         }
         self.engine.platform_mut().forget_looks();
         self.engine.platform_mut().dirs_at_start = self.store.dirs().count();
@@ -787,6 +817,10 @@ impl<P: SimPlatform> Checker<P> {
     ) -> Result<(), String> {
         let wrong = self.wrong_paths(real, seen, touched, mode);
         if wrong.is_empty() {
+            let is_outdated = |path: &RelPath| {
+                real.get(path) != seen.get(path) && self.unheard.contains(path)
+            };
+            self.outdated_syncs += usize::from(real.keys().any(is_outdated));
             return Ok(());
         }
         let [expected, actual] = [real, seen].map(|tree| {
@@ -821,13 +855,22 @@ impl<P: SimPlatform> Checker<P> {
         for path in paths {
             let expected = real.get(path);
             let actual = seen.get(path);
-            let is_right = expected == actual
+            if expected == actual
                 || self.is_touched(path, touched)
                 || self.unheard.contains(path)
-                || self.is_known_limit(path, expected, actual)
+            {
+                continue;
+            }
+            if self.is_known_limit(path, expected, actual)
                 || self.is_unnoticed_mount(path, expected, actual)
-                || self.is_left_to_check(path, real, seen, mode);
-            if !is_right {
+                || self.is_left_to_check(path, real, seen, mode)
+            {
+                let counts = match mode {
+                    SyncMode::Normal | SyncMode::Check | SyncMode::Crawl => true,
+                    SyncMode::Events | SyncMode::EventsOnly => false,
+                };
+                self.excused_paths.set(self.excused_paths.get() + usize::from(counts));
+            } else {
                 wrong.insert(path.clone());
             }
         }

@@ -96,6 +96,12 @@ impl PortKernel {
         self.associations.len() + self.orphans.len()
     }
 
+    pub fn stop_failing(&mut self) {
+        self.failing_silently = 0;
+        self.failing_allocations = 0;
+        self.failing_comparisons = 0;
+    }
+
     // <llm-prose>
     /// Models `port_dissociate`, returning `true` if the kernel still had the
     /// association.

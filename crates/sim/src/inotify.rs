@@ -10,7 +10,7 @@
 
 use crate::{
     dirs::{DirHandle, SimDirs},
-    fs::{Dirent, EIO, ENOENT, ENOSPC, Effect, SimFs},
+    fs::{Dirent, EIO, ENOENT, ENOSPC, Effect, Place, SimFs},
     owed::{Report, Sign},
     platform::SimPlatform,
     world::SharedWorld,
@@ -41,17 +41,24 @@ pub struct InotifyKernel {
     pub queue_limit: usize,
     pub watch_limit: usize,
     pub failing_watches: usize,
+    pub deleted_dirs_are_open: bool,
     // <llm-prose>
     // The real kernel doesn't signal renames above a mount point, so renames don't set
     // this.
     // </llm-prose>
     mount_table_changed: bool,
+    unread_mounts: BTreeSet<Place>,
     pub(crate) listing: Option<RelPath>,
     // <llm-prose>
     /// Records the directory watchy last put an inotify watch on at each path. Watchy
     /// attributes its events to that path even if the directory moved since.
     // </llm-prose>
     pub(crate) watched_as: BTreeMap<RelPath, Ino>,
+    // <llm-prose>
+    /// Holds paths where something was mounted and unmounted before watchy read the mount
+    /// table, which generates no event (a known limit).
+    // </llm-prose>
+    pub(crate) unseen_mounts: BTreeSet<RelPath>,
 }
 
 impl InotifyKernel {
@@ -133,8 +140,18 @@ impl InotifyKernel {
             // inotify watches on the unmounted file system, whose inodes the simulation
             // has deleted.
             // </llm-prose>
-            Effect::MountChanged(_) => {
+            Effect::MountChanged(entry) => {
                 self.mount_table_changed = true;
+                let place = entry.place();
+                // <llm-prose>
+                // The signal for a mount can arrive late, after it's already unmounted.
+                // </llm-prose>
+                let is_late = fs.inode(entry.ino).is_none();
+                if fs.is_mounted(entry) {
+                    self.unread_mounts.insert(place);
+                } else if self.unread_mounts.remove(&place) || is_late {
+                    self.unseen_mounts.extend(fs.paths_in_root(&place));
+                }
                 let mut gone = Vec::new();
                 self.watches.retain(|wd, ino| {
                     let is_there = fs.inode(*ino).is_some();
@@ -228,7 +245,7 @@ impl InotifyKernel {
             // watchy itself keeps the directory open. If watchy removes the inotify watch
             // then, the real kernel never generates `SelfMoved`, unlike the model.
             // </llm-prose>
-            if !fs.is_above_open_file(ino) {
+            if !self.deleted_dirs_are_open && !fs.is_above_open_file(ino) {
                 self.push(InotifyEvent::SelfMoved { wd });
                 self.push(InotifyEvent::Ignored { wd });
             }
@@ -260,9 +277,12 @@ impl Default for InotifyKernel {
             queue_limit: usize::MAX,
             watch_limit: usize::MAX,
             failing_watches: 0,
+            deleted_dirs_are_open: false,
             mount_table_changed: true,
+            unread_mounts: BTreeSet::new(),
             listing: None,
             watched_as: BTreeMap::new(),
+            unseen_mounts: BTreeSet::new(),
         }
     }
 }
@@ -341,7 +361,18 @@ impl InotifySys<DirHandle> for SimInotify {
         let changed = mem::replace(&mut world.inotify.mount_table_changed, false);
         Ok(match read {
             MountRead::IfChanged if !changed => None,
-            MountRead::IfChanged | MountRead::Always => Some(world.mounts_in_root()),
+            MountRead::IfChanged | MountRead::Always => {
+                // <llm-prose>
+                // The signal for an unmount can arrive late too.
+                // </llm-prose>
+                for place in mem::take(&mut world.inotify.unread_mounts) {
+                    if !world.fs.has_mount_at(&place) {
+                        let paths = world.fs.paths_in_root(&place);
+                        world.inotify.unseen_mounts.extend(paths);
+                    }
+                }
+                Some(world.mounts_in_root())
+            }
         })
     }
 }

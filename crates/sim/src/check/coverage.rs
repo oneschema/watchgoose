@@ -149,6 +149,23 @@ impl<P: SimPlatform> Checker<P> {
     }
 
     // <llm-prose>
+    /// Checks on illumos that every association has settled.
+    ///
+    /// Call this only if nothing keeps one from settling, such as a full event port.
+    /// Without a root, no sync works and nothing settles.
+    // </llm-prose>
+    pub fn check_settled(&self) -> Result<(), String> {
+        if !self.world.borrow().has_readable_root() {
+            return Ok(());
+        }
+        let mut uncovered = self.engine.uncovered().iter();
+        match uncovered.find(|(_, reason)| *reason == Uncovered::Unsettled) {
+            Some((path, _)) => Err(format!("{path:?} never settles")),
+            None => Ok(()),
+        }
+    }
+
+    // <llm-prose>
     /// Verifies the uncovered reasons this sync looked at, because a spurious reason
     /// would make every query slower.
     // </llm-prose>
