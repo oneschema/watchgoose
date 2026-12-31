@@ -636,7 +636,7 @@ where
 // </llm-prose>
 #[test]
 fn on_windows_a_tick_only_counts_journal_records_about_the_views_directories() {
-    let Due { for_other_root, for_new_dir } = peek_after_new_dir();
+    let Due { for_other_root, for_new_dir } = peek_after_new_dir(|_| {});
     assert!(!for_other_root, "a removal outside of the root, after a new directory");
     assert!(for_new_dir, "a removal in a directory that is new in the view");
 }
@@ -646,7 +646,7 @@ pub struct Due {
     pub for_new_dir: bool,
 }
 
-pub fn peek_after_new_dir() -> Due {
+pub fn peek_after_new_dir(plant_mistake: fn(&mut Engine<Windows<SimWindows>>)) -> Due {
     let world = World::new(CaseRule::Insensitive, NANOSECOND);
     world.borrow_mut().windows.file_system = FileSystem::Refs;
     world.borrow_mut().windows.journal = Some(SimJournal::new(JournalLimits::default()));
@@ -658,6 +658,7 @@ pub fn peek_after_new_dir() -> Due {
     let made = ["root/d", "root/d/empty", "out/a", "out/b"];
     world.borrow_mut().apply_all(&made.map(|path| Op::Mkdir(path.into())));
     let mut engine = Engine::new(windows(world.clone()));
+    plant_mistake(&mut engine);
     let mut store = Store::new();
     engine.sync(SyncMode::Events, &mut store).expect("the root is there");
     assert!(!engine.peek(&store));
@@ -707,7 +708,7 @@ fn on_windows_the_journal_finds_a_change_that_a_rename_overtakes() {
     let broken = [Broken::Nothing, Broken::NoJournal, Broken::Gap, Broken::NoListedIds];
     for case in broken.into_iter().flat_map(OvertakenCase::all) {
         for change in overtaken_changes() {
-            let mut checker = overtake(case, &change, windows);
+            let mut checker = overtake(case, &change, windows, |_| {});
             let outcome = checker.round(Vec::new(), SyncMode::Events);
             // <llm-prose>
             // Without a journal, the checker excuses ReFS deletions and renames out until
@@ -776,7 +777,27 @@ pub enum Broken {
 pub struct OvertakenChange {
     pub name: &'static str,
     pub ops: Vec<Op>,
+    pub needs: Needs,
     pub name_goes: NameGoes,
+}
+
+// <llm-prose>
+// Watchy needs this besides the record's parent when a change's event is wrong.
+// </llm-prose>
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Needs {
+    // <llm-prose>
+    // Listing the parent is enough because a name appeared, disappeared, or changed file
+    // ID.
+    // </llm-prose>
+    Listing,
+    File,
+    Dir,
+    // <llm-prose>
+    // More files changed than the engine tracks IDs for (`changed_ids` is 8 in this
+    // test).
+    // </llm-prose>
+    OneOfMany,
 }
 
 // <llm-prose>
@@ -791,7 +812,12 @@ pub enum NameGoes {
 }
 
 pub fn overtaken_changes() -> [OvertakenChange; 10] {
-    let change = |name, ops: Vec<Op>, name_goes| OvertakenChange { name, ops, name_goes };
+    let change = |name, ops: Vec<Op>, needs, name_goes| OvertakenChange {
+        name,
+        ops,
+        needs,
+        name_goes,
+    };
     let siblings: Vec<String> =
         (0..8).map(|number| format!("root/f/s{number}")).collect();
     let write = |path: &str| Op::Write(path.into());
@@ -802,51 +828,69 @@ pub fn overtaken_changes() -> [OvertakenChange; 10] {
     let read_only = Permissions::new(0o444);
     let rename = |from: &str, to: &str| vec![Op::Rename(from.into(), to.into())];
     [
-        change("a write", vec![write("root/f/c")], NameGoes::No),
-        change("a removal", vec![Op::Remove("root/f/c".into())], NameGoes::Removed),
+        change("a write", vec![write("root/f/c")], Needs::File, NameGoes::No),
+        change(
+            "a removal",
+            vec![Op::Remove("root/f/c".into())],
+            Needs::Listing,
+            NameGoes::Removed,
+        ),
         change(
             "an attribute change",
             vec![Op::Chmod("root/f/c".into(), read_only)],
+            Needs::File,
             NameGoes::No,
         ),
         change(
             "an attribute change of a directory",
             vec![Op::Chmod("root/f/sub".into(), Permissions::new(0o555))],
+            Needs::Dir,
             NameGoes::No,
         ),
-        change("a new file", vec![Op::Create("root/f/new".into())], NameGoes::No),
+        change(
+            "a new file",
+            vec![Op::Create("root/f/new".into())],
+            Needs::Listing,
+            NameGoes::No,
+        ),
         change(
             "a rename into the directory",
             rename("root/spare", "root/f/in"),
+            Needs::Listing,
             NameGoes::No,
         ),
         change(
             "a rename out of the directory",
             rename("root/f/c", "root/gone"),
+            Needs::Listing,
             NameGoes::RenamedOut,
         ),
         change(
             "a hard link",
             vec![Op::Link("root/spare".into(), "root/f/link".into())],
+            Needs::Listing,
             NameGoes::No,
         ),
         change(
             "a rename over another spelling",
             rename("root/spare", "root/f/C"),
+            Needs::Listing,
             NameGoes::No,
         ),
-        change("a write beside eight more", many, NameGoes::No),
+        change("a write beside eight more", many, Needs::OneOfMany, NameGoes::No),
     ]
 }
 
-pub fn overtake<P, F>(
+pub fn overtake<P, F, M>(
     case: OvertakenCase,
     change: &OvertakenChange,
     platform: F,
+    plant_mistake: M,
 ) -> Checker<P>
 where
     P: SimPlatform,
     F: FnOnce(SharedWorld) -> P,
+    M: FnOnce(&mut Checker<P>),
 {
     let world = World::new(CaseRule::Insensitive, NANOSECOND);
     world.borrow_mut().windows.overtaking = case.overtaking;
@@ -879,6 +923,7 @@ where
     }
     let mut checker = Checker::new(&world, platform);
     checker.case = format!("{}, {case:?}", change.name);
+    plant_mistake(&mut checker);
     checker.set_limits(Limits { changed_ids: 8, ..Limits::default() });
     apply_and_settle(&world, &[]);
     checker.expect_round(Vec::new(), SyncMode::Events);
@@ -1084,7 +1129,7 @@ fn on_windows_a_look_at_every_file_reports_only_the_files_that_changed() {
 #[test]
 fn on_windows_a_listing_finds_a_file_that_was_replaced_unseen() {
     for right in Replacement::all() {
-        let (checker, outcome) = right.run();
+        let (checker, outcome) = right.run(|_| {});
         checker.expect(outcome);
         let log = checker.world().borrow().log();
         let (_, after_rename) =
@@ -1093,7 +1138,7 @@ fn on_windows_a_listing_finds_a_file_that_was_replaced_unseen() {
         assert!(!is_read_again, "{right:?}: another file isn't read again\n{log}");
 
         let without_ids = Replacement { listing_ids: ListingIds::Missing, ..right };
-        let (checker, outcome) = without_ids.run();
+        let (checker, outcome) = without_ids.run(|_| {});
         let log = checker.world().borrow().log();
         assert!(outcome.is_err(), "{right:?}: without IDs it is missed\n{log}");
     }
@@ -1121,7 +1166,10 @@ impl Replacement {
         all
     }
 
-    pub fn run(self) -> (Checker<Windows<SimWindows>>, Result<(), String>) {
+    pub fn run(
+        self,
+        plant_mistake: fn(&mut Checker<Windows<SimWindows>>),
+    ) -> (Checker<Windows<SimWindows>>, Result<(), String>) {
         let world = World::new(CaseRule::Insensitive, NANOSECOND);
         world.borrow_mut().windows.overtaking = self.overtaking;
         world.borrow_mut().windows.listing_ids = self.listing_ids;
@@ -1142,6 +1190,7 @@ impl Replacement {
         world.borrow_mut().apply_all(&made);
         let mut checker = Checker::new(&world, windows);
         checker.case = format!("{self:?}");
+        plant_mistake(&mut checker);
         apply_and_settle(&world, &[]);
         checker.expect_round(Vec::new(), SyncMode::Events);
         apply_and_settle(&world, &[Op::Rename("root/e".into(), "root/f".into())]);

@@ -394,18 +394,20 @@ fn a_late_cookie_doesnt_hide_a_loss() {
 
 #[test]
 fn a_failed_sync_keeps_its_loss() {
-    fail_sync_after_loss(inotify).expect("the next one reads the tree on Linux");
-    fail_sync_after_loss(ports).expect("the next one reads the tree on illumos");
-    fail_sync_after_loss(fsevents).expect("the next one reads the tree on macOS");
+    fail_sync_after_loss(inotify, |_| {}).expect("the next one reads the tree on Linux");
+    fail_sync_after_loss(ports, |_| {}).expect("the next one reads the tree on illumos");
+    fail_sync_after_loss(fsevents, |_| {}).expect("the next one reads the tree on macOS");
 }
 
 pub fn fail_sync_after_loss<P: SimPlatform>(
     platform: fn(SharedWorld) -> P,
+    plant_mistake: fn(&mut Checker<P>),
 ) -> Result<(), String> {
     for failing_call in 1..24 {
         let world = World::new(CaseRule::Sensitive, NANOSECOND);
         apply_and_settle(&world, &[Op::Mkdir("root/d".into())]);
         let mut checker = Checker::new(&world, platform);
+        plant_mistake(&mut checker);
         check_and_settle(&world, &mut checker, 2);
         lose_events(&world);
         // <llm-prose>
@@ -1573,5 +1575,5 @@ fn a_deletion_is_reported_with_the_new_name_of_the_directory() {
 #[test]
 fn a_late_event_only_excuses_its_own_change() {
     let writes = [Op::Write("root/a".into()), Op::Write("root/b".into())];
-    owed_after(fsevents, &writes, &[]).expect("only `b` is missing");
+    owed_after(fsevents, &writes, &[], |_| {}).expect("only `b` is missing");
 }

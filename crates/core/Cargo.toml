@@ -17,5 +17,11 @@ unicode-normalization.workspace = true
 dhat.workspace = true
 hegeltest.workspace = true
 
+# <llm-prose>
+# Lets the simulator's tests put bugs into the engine on purpose (see `EngineMistake`).
+# </llm-prose>
+[features]
+mistakes = []
+
 [lints]
 workspace = true

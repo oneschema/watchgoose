@@ -159,13 +159,14 @@ fn a_directory_can_be_away_between_two_associations() {
 
 #[test]
 fn a_failed_sync_keeps_its_hints() {
-    fail_sync_with_hints(inotify).expect("the clients are right on Linux");
-    fail_sync_with_hints(ports).expect("the clients are right on illumos");
-    fail_sync_with_hints(fsevents).expect("the clients are right on macOS");
+    fail_sync_with_hints(inotify, |_| {}).expect("the clients are right on Linux");
+    fail_sync_with_hints(ports, |_| {}).expect("the clients are right on illumos");
+    fail_sync_with_hints(fsevents, |_| {}).expect("the clients are right on macOS");
 }
 
 pub fn fail_sync_with_hints<P: SimPlatform>(
     platform: fn(SharedWorld) -> P,
+    plant_mistake: fn(&mut Checker<P>),
 ) -> Result<(), String> {
     let timings = (0..40).flat_map(|away| (1..12).map(move |failing| (away, failing)));
     for (away_after, failing_call) in timings {
@@ -173,6 +174,7 @@ pub fn fail_sync_with_hints<P: SimPlatform>(
         let written = Op::Create("root/d/written".into());
         apply_and_settle(&world, &[Op::Mkdir("root/d".into()), written]);
         let mut checker = Checker::new(&world, platform);
+        plant_mistake(&mut checker);
         for _ in 0..2 {
             checker.round(Vec::new(), SyncMode::Check)?;
             world.borrow_mut().apply(&Op::AdvanceClock(LONG_ENOUGH_TO_SETTLE));

@@ -10,7 +10,7 @@ use hegel::{TestCase, generators as gs};
 use std::{slice, time::Duration};
 use watchy_core::{
     directory_fds::DirectoryFds,
-    engine::{Limits, SyncMode},
+    engine::{EngineMistake, Limits, SyncMode},
     errno::Errno,
     path::RelPath,
     platform::FileSystem,
@@ -72,7 +72,7 @@ fn fsevents_keeps_its_promises_when_case_is_ignored(tc: TestCase) {
 // </llm-prose>
 fn expect_pass<F>(scenario: &Scenario, run: F)
 where
-    F: Fn(&Scenario) -> Result<(), String>,
+    F: Fn(&Scenario) -> Result<Activity, String>,
 {
     if run(scenario).is_err() {
         let scenario = Scenario { logging: true, ..scenario.clone() };
@@ -81,7 +81,7 @@ where
     }
 }
 
-fn check_macos(scenario: &Scenario, spelling: Spelling) -> Result<(), String> {
+fn check_macos(scenario: &Scenario, spelling: Spelling) -> Result<Activity, String> {
     let fds = DirectoryFds::at_most(scenario.directory_fds);
     let mut shared_world = None;
     let neighbor_fds = scenario.has_neighbor.then(|| fds.clone());
@@ -102,7 +102,7 @@ pub fn check<P: SimPlatform, F: FnOnce(SharedWorld) -> P>(
     scenario: &Scenario,
     neighbor_fds: Option<DirectoryFds>,
     platform: F,
-) -> Result<(), String> {
+) -> Result<Activity, String> {
     let world = World::new(scenario.case, scenario.granularity);
     scenario.set_up(&mut world.borrow_mut());
     let mut checker = Checker::new(&world, platform);
@@ -110,9 +110,14 @@ pub fn check<P: SimPlatform, F: FnOnce(SharedWorld) -> P>(
         checker.hide(path.clone(), *visibility);
     }
     checker.set_limits(scenario.limits);
+    checker.engine.set_mistake(scenario.engine_mistake);
     let neighbor = neighbor_fds.map(|fds| Neighbor::new(world.clone(), fds));
-    let mut run = Run { scenario, world: world.clone(), checker, neighbor };
-    run.run().map_err(|message| format!("{message}\n{}", world.borrow().log()))
+    let activity = Activity::default();
+    let mut run = Run { scenario, world: world.clone(), checker, neighbor, activity };
+    match run.run() {
+        Ok(()) => Ok(run.activity()),
+        Err(message) => Err(format!("{message}\n{}", world.borrow().log())),
+    }
 }
 
 struct Run<'a, P> {
@@ -120,6 +125,7 @@ struct Run<'a, P> {
     world: SharedWorld,
     checker: Checker<P>,
     neighbor: Option<Neighbor>,
+    activity: Activity,
 }
 
 impl<P: SimPlatform> Run<'_, P> {
@@ -166,6 +172,8 @@ impl<P: SimPlatform> Run<'_, P> {
             self.checker.faulted_round(during, round.mode)?;
         }
         self.world.borrow_mut().clear_faults();
+        self.activity.scheduled += round.during.len();
+        self.activity.too_late += self.checker.changes_left_after_sync;
         Ok(())
     }
 
@@ -214,6 +222,7 @@ impl<P: SimPlatform> Run<'_, P> {
                     checker.round(Vec::new(), SyncMode::Check)?;
                     checker.check_clients()?;
                 }
+                self.activity.excused += checker.clients.excused;
                 Ok(())
             }
             (MissingEvents::EveryOther | MissingEvents::Everything, None) => {
@@ -242,6 +251,18 @@ impl<P: SimPlatform> Run<'_, P> {
         }
         neighbor.check_names()
     }
+
+    fn activity(&self) -> Activity {
+        let world = self.world.borrow();
+        Activity {
+            outdated_syncs: self.checker.outdated_syncs,
+            excused_paths: self.checker.excused_paths.get(),
+            missed_looks: world.missed_looks,
+            changes: world.changes,
+            failed: world.failed_changes,
+            ..self.activity
+        }
+    }
 }
 
 fn settle<P: SimPlatform>(checker: &mut Checker<P>) -> Result<(), String> {
@@ -259,6 +280,18 @@ fn settle<P: SimPlatform>(checker: &mut Checker<P>) -> Result<(), String> {
         checker.round(Vec::new(), SyncMode::Check)?;
     }
     checker.check_settled()
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Activity {
+    pub changes: usize,
+    pub failed: usize,
+    pub scheduled: usize,
+    pub too_late: usize,
+    pub outdated_syncs: usize,
+    pub missed_looks: usize,
+    pub excused: usize,
+    pub excused_paths: usize,
 }
 
 // --- What a scenario is ---
@@ -313,6 +346,7 @@ pub struct Scenario {
     pub closes_move_times: bool,
     pub short_names: bool,
     pub reuse_mount_ids: bool,
+    pub engine_mistake: Option<EngineMistake>,
     pub logging: bool,
 }
 
@@ -595,6 +629,7 @@ pub fn scenarios(tc: &TestCase, abilities: Abilities) -> Scenario {
         closes_move_times: tc.draw(gs::booleans()),
         short_names: tc.draw(gs::booleans()),
         reuse_mount_ids: tc.draw(gs::booleans()),
+        engine_mistake: None,
         logging: false,
     }
 }

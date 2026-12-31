@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{Engine, Pass};
+use super::{Engine, EngineMistake, Pass};
 use crate::{
     path::{Name, RelPath},
     platform::{ChangedDirs, ChangedFiles, Listed, Platform, Scope},
@@ -15,7 +15,9 @@ impl<P: Platform> Engine<P> {
         // Building `dir_ids` scans the whole view, so we leave that to the sync. The
         // platform holds onto its changes until then.
         // </llm-prose>
-        if !self.changed_dirs.has_current_ids(store) {
+        let keeps_old_ids =
+            self.changed_dirs.dir_ids.is_some() && self.makes(EngineMistake::KeepsDirIds);
+        if !self.changed_dirs.has_current_ids(store) && !keeps_old_ids {
             return true;
         }
         self.changed_dirs.take_parts(&mut self.platform, self.limits.changed_ids)
@@ -30,7 +32,9 @@ impl<P: Platform> Engine<P> {
             self.changed_dirs.refresh(store);
             self.changed_dirs.take_parts(&mut self.platform, self.limits.changed_ids);
         }
-        for path in self.changed_dirs.paths(store) {
+        let most =
+            if self.makes(EngineMistake::HintsOneChangedDir) { 1 } else { usize::MAX };
+        for path in self.changed_dirs.paths(store).into_iter().take(most) {
             self.pending.add(path, Scope::Listing, Evidence::Look);
         }
         self.limit_hints(store);
@@ -58,12 +62,17 @@ impl<P: Platform> Engine<P> {
                 .and_then(|child| store.state(child))
                 .and_then(|state| state.stat().map(|stat| stat.kind == FileKind::Dir));
             let (scope, evidence) = match is_dir {
+                Some(true) if self.makes(EngineMistake::RecordsSkipDirs) => continue,
                 Some(true) => (Scope::Stat, Evidence::Look),
                 Some(false) | None => (Scope::Listing, Evidence::Names),
             };
             pass.work.add(path.join(name), scope, evidence);
         }
-        if pass.changes.has_lost_track { scope.max(Scope::Shallow) } else { scope }
+        if pass.changes.has_lost_track && !self.makes(EngineMistake::ListsAfterLoss) {
+            scope.max(Scope::Shallow)
+        } else {
+            scope
+        }
     }
 
     // <llm-prose>
@@ -78,11 +87,19 @@ impl<P: Platform> Engine<P> {
         let every_name = || listed.names.iter().collect();
         match changes.dirs.get(&listed.stat.id) {
             None => Vec::new(),
+            Some(ChangedFiles::Many) if self.makes(EngineMistake::ListsManyFiles) => {
+                Vec::new()
+            }
             Some(ChangedFiles::Many) => every_name(),
             Some(ChangedFiles::Ids(named))
-                if !named.is_empty() && listed.ids.is_empty() =>
+                if !named.is_empty()
+                    && listed.ids.is_empty()
+                    && !self.makes(EngineMistake::NeedsListedIds) =>
             {
                 every_name()
+            }
+            Some(ChangedFiles::Ids(_)) if self.makes(EngineMistake::RecordsOnlyList) => {
+                Vec::new()
             }
             Some(ChangedFiles::Ids(named)) => {
                 let named = listed.ids.iter().filter(|(_, id)| named.contains(id));

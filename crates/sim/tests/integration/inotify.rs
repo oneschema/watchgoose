@@ -11,6 +11,7 @@ use hegel::{TestCase, generators as gs};
 use std::{collections::BTreeSet, iter, slice, time::Duration};
 use watchy_core::{
     engine::{CrawlReason, Engine, Limits, LostEvents, SyncMode},
+    inotify::Inotify,
     path::RelPath,
     platform::LossReason,
     stat::Permissions,
@@ -19,9 +20,11 @@ use watchy_core::{
 };
 use watchy_sim::{
     check::Checker,
+    dirs::SimDirs,
     fs::{
         CaseRule, Descriptor, EACCES, EIO, EMFILE, ENOENT, ENOSPC, Op, PartsPerMillion,
     },
+    inotify::SimInotify,
     path::SimPath,
     platform::SimPlatform,
     world::{Scheduled, SharedWorld, World},
@@ -814,21 +817,27 @@ fn every_long_step_reads_events() {
 // </llm-prose>
 #[test]
 fn a_clock_from_before_any_gap_is_useless() {
-    assert_eq!(read_tree_for_the_first_time(), Ok(()));
-    assert_eq!(drop_hints(), Ok(()));
+    assert_eq!(read_tree_for_the_first_time(|_| {}), Ok(()));
+    assert_eq!(drop_hints(|_| {}), Ok(()));
 }
 
-pub fn read_tree_for_the_first_time() -> Result<(), String> {
+pub fn read_tree_for_the_first_time(
+    plant_mistake: fn(&mut Checker<Inotify<SimDirs, SimInotify>>),
+) -> Result<(), String> {
     let world = World::new(CaseRule::Sensitive, NANOSECOND);
     let mut checker = Checker::new(&world, inotify);
+    plant_mistake(&mut checker);
     checker.round(Vec::new(), SyncMode::Crawl)
 }
 
-pub fn drop_hints() -> Result<(), String> {
+pub fn drop_hints(
+    plant_mistake: fn(&mut Checker<Inotify<SimDirs, SimInotify>>),
+) -> Result<(), String> {
     let world = World::new(CaseRule::Sensitive, NANOSECOND);
     apply_and_settle(&world, &[Op::Create("root/a".into())]);
     let mut checker = Checker::new(&world, inotify);
     checker.round(Vec::new(), SyncMode::Check)?;
+    plant_mistake(&mut checker);
     let limits = Limits { pending_paths: Some(0), ..Limits::default() };
     checker.set_limits(limits);
     apply_and_settle(&world, &[Op::Write("root/a".into())]);
@@ -1275,7 +1284,7 @@ fn a_directory_that_is_back_can_have_events_with_its_other_name() {
 #[test]
 fn a_later_change_or_loss_doesnt_excuse_an_earlier_one() {
     for (before, during) in changes_with_later_ones() {
-        let outcome = owed_after(inotify, &before, &during);
+        let outcome = owed_after(inotify, &before, &during, |_| {});
         outcome.expect("the change is reported");
     }
 }

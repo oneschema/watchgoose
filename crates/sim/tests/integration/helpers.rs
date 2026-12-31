@@ -97,10 +97,16 @@ pub fn away_and_back(path: &str, after: u32, back_after: u32) -> Vec<Scheduled> 
     ]
 }
 
-pub fn owed_after<P, F>(platform: F, before: &[Op], during: &[Op]) -> Result<(), String>
+pub fn owed_after<P, F, M>(
+    platform: F,
+    before: &[Op],
+    during: &[Op],
+    plant_mistake: M,
+) -> Result<(), String>
 where
     P: SimPlatform,
     F: FnOnce(SharedWorld) -> P,
+    M: FnOnce(&mut Checker<P>),
 {
     let world = World::new(CaseRule::Sensitive, NANOSECOND);
     let files = ["root/a", "root/b"].map(|path| Op::Create(path.into()));
@@ -118,6 +124,7 @@ where
     // The sync finishes well before call 1,000.
     // </llm-prose>
     world.borrow_mut().fail_call(1_000, EIO);
+    plant_mistake(&mut checker);
     // <llm-prose>
     // On Linux and macOS, the barrier takes fewer than 7 calls.
     // </llm-prose>

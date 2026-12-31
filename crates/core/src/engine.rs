@@ -14,11 +14,14 @@
 // </llm-prose>
 
 mod changed_dirs;
+mod mistake;
 mod spellings;
 #[cfg(test)]
 mod tests;
 mod unlisted;
 mod work;
+
+pub use mistake::EngineMistake;
 
 use crate::{
     clock::{ClockWatch, Moment},
@@ -180,6 +183,7 @@ pub struct Engine<P> {
     changed_dirs: ChangedDirsInView,
     work_since_events: usize,
     limits: Limits,
+    mistake: Option<EngineMistake>,
 }
 
 impl<P: Platform> Engine<P> {
@@ -198,7 +202,17 @@ impl<P: Platform> Engine<P> {
             suspects: Vec::new(),
             work_since_events: 0,
             limits: Limits::default(),
+            mistake: None,
         }
+    }
+
+    #[cfg(feature = "mistakes")]
+    pub fn set_mistake(&mut self, mistake: Option<EngineMistake>) {
+        self.mistake = mistake;
+    }
+
+    fn makes(&self, mistake: EngineMistake) -> bool {
+        cfg!(feature = "mistakes") && self.mistake == Some(mistake)
     }
 
     // <llm-prose>
@@ -404,6 +418,9 @@ impl<P: Platform> Engine<P> {
 
     fn looks_at(&self, mode: SyncMode, reason: Uncovered) -> bool {
         match mode {
+            SyncMode::Normal if self.makes(EngineMistake::SkipsUncovered(reason)) => {
+                false
+            }
             SyncMode::Normal => match reason.looked_at_by() {
                 LookedAtBy::QueriesAndChecks => true,
                 LookedAtBy::OnlyChecks => false,
@@ -454,6 +471,7 @@ impl<P: Platform> Engine<P> {
 
     fn crawl_reason(&self, mode: SyncMode) -> Option<CrawlReason> {
         match mode {
+            SyncMode::Crawl if self.makes(EngineMistake::SkipsRequestedCrawl) => None,
             SyncMode::Crawl => Some(CrawlReason::Requested),
             SyncMode::Normal
             | SyncMode::Events
@@ -515,9 +533,11 @@ impl<P: Platform> Engine<P> {
         // </llm-prose>
         let recovers_from = if crawl.is_some() { self.lost_events.take() } else { None };
         if let Err(error) = self.examine(&mut pass, store, root, root_work) {
-            self.lost_events = self.lost_events.max(recovers_from);
-            self.pending.append(hinted);
-            self.changed_dirs.kept.append(pass.changes, self.limits.changed_ids);
+            if !self.makes(EngineMistake::ForgetsFailedSync) {
+                self.lost_events = self.lost_events.max(recovers_from);
+                self.pending.append(hinted);
+                self.changed_dirs.kept.append(pass.changes, self.limits.changed_ids);
+            }
             return Err(error);
         }
         pass.work.append(hinted);
@@ -560,7 +580,7 @@ impl<P: Platform> Engine<P> {
         // </llm-prose>
         let has_gap = self.complete_until.is_none()
             || recovers_from.is_some_and(LossReason::loses_events);
-        if outcome.is_ok() && has_gap {
+        if outcome.is_ok() && has_gap && !self.makes(EngineMistake::KeepsHistory) {
             store.forget_history(time);
         } else {
             store.record_time(time);
@@ -569,7 +589,8 @@ impl<P: Platform> Engine<P> {
         // <llm-prose>
         // Refreshing this set now keeps it current for polls until the next sync.
         // </llm-prose>
-        if self.changed_dirs.dir_ids.is_some() {
+        if self.changed_dirs.dir_ids.is_some() && !self.makes(EngineMistake::KeepsDirIds)
+        {
             self.changed_dirs.refresh(store);
         }
         match outcome {
@@ -606,7 +627,7 @@ impl<P: Platform> Engine<P> {
         let may_look_the_same = self.lost_events.is_some_and(|reason| {
             reason == LossReason::TooManyPaths
                 || reason.loses_events() && self.platform.can_miss_new_root()
-        });
+        }) && !self.makes(EngineMistake::KeepsTicksAfterLoss);
         let (scope, evidence) = match crawl {
             None => (Scope::Stat, Evidence::Look),
             Some(_) if may_look_the_same => (Scope::Subtree, Evidence::Event),
@@ -627,6 +648,9 @@ impl<P: Platform> Engine<P> {
     /// `Store::has_doubts` is true.
     // </llm-prose>
     fn announce_doubts(&mut self, store: &mut Store) {
+        if self.makes(EngineMistake::KeepsDoubts) {
+            return;
+        }
         for node in store.doubted_nodes() {
             store.announce_doubt(node);
             self.note_work(store);
@@ -662,6 +686,9 @@ impl<P: Platform> Engine<P> {
                     store.note_transient(&gone);
                 }
             }
+        }
+        if self.makes(EngineMistake::KeepsOldTombstones) {
+            return;
         }
         // <llm-prose>
         // `tops` is sorted in path order, so each directory immediately precedes its
@@ -785,6 +812,8 @@ impl<P: Platform> Engine<P> {
         // </llm-prose>
         let as_many_as_live = || store.live_len().max(MIN_PENDING_PATHS);
         let limit = self.limits.pending_paths.unwrap_or_else(as_many_as_live);
+        let limit =
+            if self.makes(EngineMistake::DropsHintsEarly) { limit / 2 } else { limit };
         if self.pending.0.len() > limit {
             self.pending.0.clear();
             // <llm-prose>
@@ -882,6 +911,8 @@ impl<P: Platform> Engine<P> {
             // </llm-prose>
             if let Coverage::Uncovered(reason) = coverage {
                 self.uncovered.insert_if_wider(path, reason);
+            } else if self.makes(EngineMistake::CoversUnlistedDirs) {
+                self.uncovered.remove(&path);
             }
             return Ok(());
         }
@@ -906,8 +937,9 @@ impl<P: Platform> Engine<P> {
             pass.work.add(spelling, work.scope, work.evidence);
         }
         let parent = path.parent().expect("the root is always listed");
-        let has_aliases =
-            self.platform.has_unlisted_names() && store.unopened_above(&path).is_none();
+        let has_aliases = self.platform.has_unlisted_names()
+            && store.unopened_above(&path).is_none()
+            && !self.makes(EngineMistake::IgnoresUnlistedNames);
         if has_aliases {
             return self.examine_unlisted(pass, store, path, work);
         }
@@ -1004,6 +1036,9 @@ impl<P: Platform> Engine<P> {
                 // read its files.
                 // </llm-prose>
                 let evidence = match evidence {
+                    Evidence::Event if self.makes(EngineMistake::ReportsOnlyTheTop) => {
+                        Evidence::Look
+                    }
                     Evidence::Event => Evidence::Event,
                     Evidence::Names | Evidence::Look => Evidence::Look,
                 };
@@ -1040,6 +1075,16 @@ impl<P: Platform> Engine<P> {
         dir: NodeId,
         ids: &BTreeMap<Name, ListedId>,
     ) -> Vec<Name> {
+        if self.makes(EngineMistake::IgnoresListedIds) {
+            return Vec::new();
+        }
+        let is_same = |listed: ListedId, known: FileId| {
+            if self.makes(EngineMistake::ComparesHalfIds) {
+                listed.ino == known.ino
+            } else {
+                listed == ListedId::of(known)
+            }
+        };
         let known = |name: &Name| {
             let child = store.listed_in(dir, name)?;
             Some(store.state(child)?.stat()?.id)
@@ -1047,7 +1092,7 @@ impl<P: Platform> Engine<P> {
         ids.iter()
             .filter_map(|(name, listed)| {
                 let known = known(name)?;
-                (*listed != ListedId::of(known)).then(|| name.clone())
+                (!is_same(*listed, known)).then(|| name.clone())
             })
             .collect()
     }
@@ -1088,7 +1133,10 @@ impl<P: Platform> Engine<P> {
             }
             return;
         }
-        let is_inside = old.is_some_and(|old| old.differs_only_by_contents(&state));
+        let is_inside = old.is_some_and(|old| {
+            old.differs_only_by_contents(&state)
+                || (self.makes(EngineMistake::IgnoresUnopenedDirs) && old.is_dir())
+        });
         // <llm-prose>
         // A new size, link count, mtime, or ctime usually means only that something
         // inside changed, which we don't report for an unopened directory. However, it
@@ -1207,10 +1255,19 @@ impl<P: Platform> Engine<P> {
             }
             return Ok(());
         }
+        if self.makes(EngineMistake::BlamesDirectory)
+            && let Some(parent) = path.parent().filter(|parent| !parent.is_root())
+            && let Some(node) = pass.find(store, &parent)
+        {
+            return self.record_stat_failure(pass, store, parent, node, work, error);
+        }
         self.remove_children(store, node);
         self.platform.forget(&path);
         self.uncovered.insert(path, Uncovered::Unreadable);
         self.put(store, node, State::StatFailed(error), work.evidence);
+        if self.makes(EngineMistake::FailsForAnyPath) {
+            return Err(RootUnavailable(error));
+        }
         Ok(())
     }
 

@@ -884,14 +884,17 @@ fn a_directory_doesnt_settle_while_the_clock_is_ahead() {
 // </llm-prose>
 #[test]
 fn a_check_reports_a_directory_whose_event_was_thrown_away() {
-    throw_event_of_directory_away().expect("each check reports `d`");
+    throw_event_of_directory_away(|_| {}).expect("each check reports `d`");
 }
 
-pub fn throw_event_of_directory_away() -> Result<(), String> {
+pub fn throw_event_of_directory_away(
+    plant_mistake: fn(&mut Checker<Ports<SimDirs, SimPorts>>),
+) -> Result<(), String> {
     for after_calls in 0..40 {
         let world = World::new(CaseRule::Sensitive, NANOSECOND);
         world.borrow_mut().apply(&Op::Mkdir("root/d".into()));
         let mut checker = Checker::new(&world, ports);
+        plant_mistake(&mut checker);
         checker.case = format!("{after_calls}");
         checker.expect_round(Vec::new(), SyncMode::Events);
         world.borrow_mut().apply(&Op::Create("root/a".into()));
