@@ -39,7 +39,9 @@
 //!   determine what changed after your clock (see [`Changes`] for when that happens).
 //!
 //! To get a new result whenever something changes, use [`WatchedRoot::subscribe`] (see
-//! [Subscribing, or waiting](crate#subscribing-or-waiting)).
+//! [Subscribing, or waiting](crate#subscribing-or-waiting)). To watch a single file, such
+//! as a settings file, use [`Watchy::watch_file`]. To watch a directory without its
+//! subdirectories, use [`Watchy::watch_entries`].
 //!
 //! # Subscribing, or waiting
 //!
@@ -58,11 +60,14 @@
 //! follow-up queries use [`SyncMode::Events`], so changes to uncovered paths can arrive
 //! late.
 //!
+//! The crate includes a complete example: `examples/reload.rs` reloads a settings file
+//! with [`Watchy::watch_file`].
+//!
 //! # What to do after an error
 //!
 //! | Error | What to do |
 //! | --- | --- |
-//! | [`WatchEnded`] | Call [`Watchy::watch`] again. |
+//! | [`WatchEnded`] | Call [`Watchy::watch`] again. For a [`WatchedFile`], call [`Watchy::watch_file`]. |
 //! | [`RootUnavailable`], [`TimedOut`] | Keep the handle and retry later. |
 //! | [`WatchyStopped`] | Create a new [`Watchy`] on a running runtime. |
 //! | [`CantWatch`] | Show the error to the user. It explains what is wrong, such as a bad path or project config. |
@@ -152,6 +157,8 @@ mod client;
 mod clock;
 mod error;
 mod events;
+mod file;
+mod files;
 mod filter;
 mod ignore;
 mod local;
@@ -176,6 +183,7 @@ pub mod view;
 pub use client::{WatchedRoot, Watchy};
 pub use clock::{Clock, InvalidClock};
 pub use error::{EndReason, Error};
+pub use file::{FileObservation, FileSubscription, WatchedFile};
 pub use filter::Filter;
 pub use ignore::{Ignore, IgnoreRule, IgnoreRules, IgnoreSource, IgnoredPart};
 pub use local::{LocalRoot, LocalWatchy};
@@ -194,6 +202,7 @@ pub use sync::{SyncMode, Synced, UnreadablePath, Wait, WaitOutcome};
 pub use watchy_core::{
     directory_fds::{DirectoryFds, OpenFileLimits},
     errno::{Errno, ErrnoKind},
+    file_watch::{FileChange, FileClock, Notice, TargetState},
     path::{InvalidPath, Name, PathRef, RelPath, SpellingKey},
     stat::{
         BirthTime, DeviceId, FileId, FileKind, Gid, Ino, InoHigh, Permissions, Stat,

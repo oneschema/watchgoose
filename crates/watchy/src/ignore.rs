@@ -42,6 +42,14 @@ pub enum Ignore {
     Nothing,
 }
 
+pub(crate) fn only_entries(path: &RelPath) -> Visibility {
+    match path.components().count() {
+        0 => Visibility::Reported,
+        1 => Visibility::ContentsHidden,
+        _ => Visibility::HiddenWithContents,
+    }
+}
+
 // <llm-prose>
 /// Records the `Ignore` setting chosen for a root so the roots' task can check whether a
 /// later caller asks for the same one.

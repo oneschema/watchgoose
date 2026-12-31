@@ -12,13 +12,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 #[cfg(target_os = "macos")]
 use std::sync::Arc;
-#[cfg(windows)]
-use std::{collections::BTreeSet, sync::OnceLock, thread};
 use std::{
+    collections::BTreeSet,
     env, fs,
     path::PathBuf,
     time::{Duration, Instant},
 };
+#[cfg(windows)]
+use std::{sync::OnceLock, thread};
 use tempfile::TempDir;
 use tokio::runtime::{Builder, Runtime};
 use watchy::{
@@ -37,7 +38,6 @@ pub(crate) fn test_dir() -> TempDir {
     }
 }
 
-#[cfg(windows)]
 pub(crate) fn set_of(paths: &[&str]) -> BTreeSet<String> {
     paths.iter().map(|path| (*path).to_owned()).collect()
 }

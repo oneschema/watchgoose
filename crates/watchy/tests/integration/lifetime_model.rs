@@ -45,7 +45,7 @@ use tokio::{
 };
 use watchy::{
     EndReason, Error, HiddenPaths, Ignore, LocalRoot, LocalWatchy, Query, SyncMode,
-    Visibility, Wait, WatchOptions,
+    Visibility, Wait, WatchOptions, WatchedFile,
 };
 use watchy_sys::ResolvedRoot;
 
@@ -195,6 +195,7 @@ impl Wake for Woken {
 enum Outcome {
     Nothing,
     Root(Root),
+    File(WatchedFile),
     Unwatched(Arc<Callback>),
 }
 
@@ -226,6 +227,7 @@ enum Step {
     Watch,
     AskWatchy,
     AskRoot,
+    AskFile,
     AskOften,
     PollCall,
     DropCall,
@@ -241,21 +243,22 @@ enum Step {
 
 impl Step {
     fn draw(tc: &TestCase) -> Self {
-        match tc.draw(gs::integers::<u8>().max_value(25)) {
+        match tc.draw(gs::integers::<u8>().max_value(26)) {
             0 => Self::Watch,
             1 => Self::AskWatchy,
             2..=5 => Self::AskRoot,
-            6 => Self::AskOften,
-            7 | 8 => Self::PollCall,
-            9 => Self::DropCall,
-            10 | 11 => Self::RunBriefly,
-            12..=14 => Self::RunUntilIdle,
-            15 => Self::DropHandle,
-            16..=18 => Self::HoldCallback,
-            19 => Self::ReleaseCallback(Finish::Normally),
-            20 => Self::ReleaseCallback(Finish::WithPanic),
-            21 | 22 => Self::Unwatch,
-            23 | 24 => Self::DropNextDuringSync,
+            6 => Self::AskFile,
+            7 => Self::AskOften,
+            8 | 9 => Self::PollCall,
+            10 => Self::DropCall,
+            11 | 12 => Self::RunBriefly,
+            13..=15 => Self::RunUntilIdle,
+            16 => Self::DropHandle,
+            17..=19 => Self::HoldCallback,
+            20 => Self::ReleaseCallback(Finish::Normally),
+            21 => Self::ReleaseCallback(Finish::WithPanic),
+            22 | 23 => Self::Unwatch,
+            24 | 25 => Self::DropNextDuringSync,
             _ => Self::ShutDown,
         }
     }
@@ -276,6 +279,7 @@ struct Model {
     handle: Handle,
     watchy: Option<LocalWatchy>,
     roots: Vec<Root>,
+    files: Vec<WatchedFile>,
     calls: Vec<Call>,
     callbacks: Vec<Arc<Callback>>,
     can_have_crashed: bool,
@@ -310,6 +314,7 @@ impl Model {
             handle,
             watchy: Some(watchy),
             roots: Vec::new(),
+            files: Vec::new(),
             calls: Vec::new(),
             callbacks: Vec::new(),
             can_have_crashed: false,
@@ -325,8 +330,9 @@ impl Model {
         self.note(tc, format!("{step:?}, with these calls: {:?}", self.calls));
         match step {
             Step::Watch => self.watch(tc),
-            Step::AskWatchy => self.start_on_watchy(),
+            Step::AskWatchy => self.start_on_watchy(tc),
             Step::AskRoot => self.start_on_root(tc),
+            Step::AskFile => self.start_on_file(tc),
             Step::AskOften => self.start_burst(tc),
             Step::PollCall => self.poll_one(tc),
             Step::DropCall => self.drop_call(tc),
@@ -366,6 +372,8 @@ impl Model {
     fn drop_handle(&mut self, tc: &TestCase) {
         if !self.roots.is_empty() {
             drop(self.roots.swap_remove(draw_index(tc, self.roots.len())));
+        } else if !self.files.is_empty() {
+            drop(self.files.swap_remove(draw_index(tc, self.files.len())));
         }
         if tc.draw(gs::integers::<u8>().max_value(3)) == 0 {
             self.watchy = None;
@@ -415,9 +423,25 @@ impl Model {
         });
     }
 
-    fn start_on_watchy(&mut self) {
+    fn start_on_watchy(&mut self, tc: &TestCase) {
         let Some(watchy) = self.watchy.clone() else { return };
-        self.start("roots", false, async move { watchy.roots().await });
+        let dir: PathBuf = self.dirs[draw_index(tc, 2)].path().to_owned();
+        match tc.draw(gs::integers::<u8>().max_value(2)) {
+            0 => self.start("roots", false, async move { watchy.roots().await }),
+            1 => self.start_with("watch_entries", false, async move {
+                let handle = watchy.watch_entries(dir).await?;
+                Ok(Outcome::Root(Root { handle, callback: None }))
+            }),
+            _ => self.watch_file(tc),
+        }
+    }
+
+    fn watch_file(&mut self, tc: &TestCase) {
+        let Some(watchy) = self.watchy.clone() else { return };
+        let path = self.dirs[draw_index(tc, 2)].path().join("file");
+        self.start_with("watch_file", false, async move {
+            watchy.watch_file(path).await.map(Outcome::File)
+        });
     }
 
     fn start_on_root(&mut self, tc: &TestCase) {
@@ -469,6 +493,22 @@ impl Model {
             handle.unwatch().await?;
             Ok(callback.map_or(Outcome::Nothing, Outcome::Unwatched))
         });
+    }
+
+    fn start_on_file(&mut self, tc: &TestCase) {
+        let Some(file) = draw_from(tc, &self.files) else { return self.watch_file(tc) };
+        if tc.draw(gs::booleans()) {
+            self.start("query of a file", false, async move { file.query().await });
+        } else {
+            let settles = vec![Duration::ZERO, Duration::MAX];
+            let settle = tc.draw(gs::sampled_from(settles));
+            self.start("subscription of a file", true, async move {
+                let mut results = file.subscribe(settle);
+                drop(file);
+                results.next().await?;
+                results.next().await
+            });
+        }
     }
 
     fn drop_next_during_sync(&mut self, tc: &TestCase) {
@@ -544,6 +584,7 @@ impl Model {
         match result {
             Ok(Outcome::Nothing) => {}
             Ok(Outcome::Root(root)) => self.roots.push(root),
+            Ok(Outcome::File(file)) => self.files.push(file),
             Ok(Outcome::Unwatched(callback)) => {
                 let running = callback.running.load(Ordering::SeqCst);
                 assert_eq!(running, 0, "`unwatch` waits for the end of a running sync");

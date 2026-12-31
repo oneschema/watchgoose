@@ -5,6 +5,9 @@ mod case;
 #[cfg(unix)]
 mod conformance;
 mod deltas;
+mod entries;
+mod file_costs;
+mod files;
 mod helpers;
 mod ignore;
 mod ignore_choices;
@@ -13,6 +16,7 @@ mod lifetime_model;
 #[cfg(target_os = "linux")]
 mod lifetimes;
 mod local;
+mod local_files;
 mod local_subscriptions;
 mod lost_roots;
 mod mirror;

@@ -46,7 +46,7 @@ use tokio::{
 };
 use watchy::{
     Changes, EndReason, Error, HiddenPaths, Ignore, LocalRoot, LocalWatchy, Query,
-    SyncMode, Visibility, Wait, WatchOptions, WatchedRoot,
+    SyncMode, Visibility, Wait, WatchOptions, WatchedFile, WatchedRoot,
 };
 
 const WANTED_CRASH: &str = "this test wants a crash";
@@ -233,6 +233,7 @@ impl Theirs {
 struct Held {
     watchy: Option<LocalWatchy>,
     roots: Vec<LocalRoot>,
+    files: Vec<WatchedFile>,
 }
 
 struct Round {
@@ -264,6 +265,12 @@ impl Round {
         let held = self.held();
         let count = held.roots.len() as u64;
         (count > 0).then(|| held.roots[random.below(count) as usize].clone())
+    }
+
+    fn file(&self, random: &mut Random) -> Option<WatchedFile> {
+        let held = self.held();
+        let count = held.files.len() as u64;
+        (count > 0).then(|| held.files[random.below(count) as usize].clone())
     }
 
     fn file_path(&self, random: &mut Random) -> PathBuf {
@@ -310,16 +317,20 @@ impl Round {
 
 impl Round {
     async fn step(&self, random: &mut Random) {
-        match random.below(16) {
+        match random.below(22) {
             0..=2 => self.watch(random).await,
-            3 | 4 => self.query(random).await,
-            5 | 6 => self.query_for_new_file(random).await,
-            7 => self.ask_for_little(random).await,
-            8 | 9 => self.wait(random).await,
-            10 | 11 => self.subscribe(random).await,
-            12 => self.give_up_root(random).await,
-            13 => self.change_file(random),
-            14 => {
+            3 => self.watch_entries(random).await,
+            4 | 5 => self.watch_file(random).await,
+            6 | 7 => self.query(random).await,
+            8 | 9 => self.query_for_new_file(random).await,
+            10 => self.ask_for_little(random).await,
+            11 | 12 => self.wait(random).await,
+            13 | 14 => self.subscribe(random).await,
+            15 | 16 => self.ask_about_file(random).await,
+            17 => self.give_up_root(random).await,
+            18 => self.give_up_file(random),
+            19 => self.change_file(random),
+            20 => {
                 let Some(watchy) = self.watchy() else { return };
                 self.call("roots", random.patience(), watchy.roots()).await;
             }
@@ -341,6 +352,22 @@ impl Round {
         let watched = watchy.watch_with(self.dir(random), WatchOptions { ignore });
         if let Some(root) = self.call("watch", random.patience(), watched).await {
             self.held().roots.push(root);
+        }
+    }
+
+    async fn watch_entries(&self, random: &mut Random) {
+        let Some(watchy) = self.watchy() else { return };
+        let watched = watchy.watch_entries(self.dir(random));
+        if let Some(root) = self.call("watch_entries", random.patience(), watched).await {
+            self.held().roots.push(root);
+        }
+    }
+
+    async fn watch_file(&self, random: &mut Random) {
+        let Some(watchy) = self.watchy() else { return };
+        let watched = watchy.watch_file(self.file_path(random));
+        if let Some(file) = self.call("watch_file", random.patience(), watched).await {
+            self.held().files.push(file);
         }
     }
 
@@ -416,6 +443,19 @@ impl Round {
         }
     }
 
+    async fn ask_about_file(&self, random: &mut Random) {
+        let Some(file) = self.file(random) else { return };
+        if random.one_in(2) {
+            self.call("query of a file", random.patience(), file.query()).await;
+            return;
+        }
+        let mut subscription = file.subscribe(Duration::ZERO);
+        drop(file);
+        self.call("first of a file", random.patience(), subscription.next()).await;
+        let patience = Some(random.pause());
+        self.call("next of a file", patience, subscription.next()).await;
+    }
+
     async fn give_up_root(&self, random: &mut Random) {
         let Some(root) = random.take(&mut self.held().roots) else { return };
         if random.one_in(2) {
@@ -423,6 +463,11 @@ impl Round {
             self.unwatched.lock().expect("no panic").insert(path);
             self.call("unwatch", random.patience(), root.unwatch()).await;
         }
+    }
+
+    fn give_up_file(&self, random: &mut Random) {
+        let file = random.take(&mut self.held().files);
+        drop(file);
     }
 
     fn change_file(&self, random: &mut Random) {

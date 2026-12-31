@@ -78,7 +78,7 @@ pub enum Error {
     // </llm-prose>
     #[error(
         "the watch of `{}` leaves out paths at or below `{path}`; to see them, use \
-         `Watchy::watch` for that path",
+         `Watchy::watch` for that path, or `Watchy::watch_file` if it's a file",
         root.display()
     )]
     Ignored { root: PathBuf, path: RelPath },
@@ -134,6 +134,10 @@ pub enum EndReason {
     // <llm-prose>
     /// Something panicked while watching the root: either watchy has a bug, or your
     /// [`Ignore::Function`](crate::Ignore::Function) panicked.
+    ///
+    /// For a [`WatchedFile`](crate::WatchedFile), it's always a watchy bug and ends all
+    /// file watches on the same [`LocalWatchy`](crate::LocalWatchy), so watch each file
+    /// again.
     // </llm-prose>
     #[error("it crashed, which is a bug in watchy or in the function that ignores paths")]
     Crashed,

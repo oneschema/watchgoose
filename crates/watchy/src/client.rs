@@ -3,6 +3,7 @@
 use crate::{
     clock::Clock,
     error::Error,
+    file::WatchedFile,
     ignore::IgnoreRules,
     local::{LocalRoot, LocalWatchy},
     query::{Query, QueryResult},
@@ -26,7 +27,7 @@ macro_rules! on_backend {
 }
 
 // <llm-prose>
-/// The entry point to watchy for watching directories.
+/// The entry point to watchy for watching directories and files.
 ///
 /// Clones of a `Watchy` share the same watches.
 ///
@@ -89,9 +90,47 @@ impl Watchy {
     /// # }
     /// ```
     ///
+    /// To watch a directory without its subdirectories, such as a home directory with
+    /// settings files, use [`watch_entries`].
+    ///
+    /// To watch a directory that may not exist yet, wait for it with [`watch_file`]
+    /// first:
+    ///
+    /// ```no_run
+    /// use std::{path::Path, time::Duration};
+    /// use watchy::{ErrnoKind, Error, FileKind, Query, WatchedRoot, Watchy};
+    ///
+    /// async fn watch_once_there(watchy: &Watchy, path: &Path) -> Result<WatchedRoot, Error> {
+    ///     let directory = watchy.watch_file(path).await?;
+    ///     let mut changes = directory.subscribe(Duration::ZERO);
+    ///     loop {
+    ///         let seen = changes.next().await?;
+    ///         if seen.state.stat().is_none_or(|stat| stat.kind != FileKind::Dir) {
+    ///             continue;
+    ///         }
+    ///         match watchy.watch(path).await {
+    ///             // The directory has just been removed again.
+    ///             Err(Error::CantWatch { error: Some(error), .. })
+    ///                 if error.kind() == ErrnoKind::Gone => {}
+    ///             watched => return watched,
+    ///         }
+    ///     }
+    /// }
+    ///
+    /// #[tokio::main]
+    /// async fn main() -> Result<(), Error> {
+    ///     let watchy = Watchy::new();
+    ///     let snippets = watch_once_there(&watchy, Path::new("snippets")).await?;
+    ///     println!("{:?}", snippets.query(Query::default()).await?.changes);
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
     /// [`Error::WatchedWithOtherRules`]: crate::Error::WatchedWithOtherRules
     /// [`Ignore::Project`]: crate::Ignore::Project
     /// [`LocalWatchy::watch_with`]: crate::LocalWatchy::watch_with
+    /// [`watch_entries`]: Self::watch_entries
+    /// [`watch_file`]: Self::watch_file
     // </llm-prose>
     pub async fn watch<P: AsRef<Path>>(&self, path: P) -> Result<WatchedRoot, Error> {
         match &self.0 {
@@ -102,10 +141,123 @@ impl Watchy {
     }
 
     // <llm-prose>
+    /// Watches a directory without descending into its subdirectories, for example a home
+    /// directory with settings files.
+    ///
+    /// Because this returns a [`WatchedRoot`], queries, subscriptions, and filters work
+    /// as usual. Results include the directory itself and the names directly in it,
+    /// including `.git` and similar directories. No ignore rules apply, `.watchmanconfig`
+    /// isn't read, and [`WatchedRoot::ignore_rules`] returns `None`.
+    ///
+    /// Subdirectories are listed, but never opened:
+    ///
+    /// - A subdirectory is reported when it is created, deleted, or renamed, or when its
+    ///   owner or permissions change. On Windows, a change to its ACL may not be
+    ///   reported.
+    /// - It normally isn't reported when something inside it changes, even though that
+    ///   can update its size, link count, mtime, and ctime. As a result, a fresh result
+    ///   can show newer values for those fields than the last delta did.
+    /// - On illumos and macOS, a change inside a subdirectory can still be reported if
+    ///   the watched directory changed at the same time.
+    /// - If something is mounted on a subdirectory, or it is a btrfs subvolume, changes
+    ///   to its size, link count, mtime, or ctime can be reported on every operating
+    ///   system.
+    ///
+    /// Each call starts a separate watch that is never shared with `watch` or another
+    /// call. The watch ends when its handles and subscriptions are dropped, and
+    /// `Watchy::roots` doesn't list it. If the directory is deleted, calls fail with
+    /// [`Error::RootUnavailable`] and work again once it is back.
+    ///
+    /// ```no_run
+    /// # async fn example(watchy: watchy::Watchy) -> Result<(), watchy::Error> {
+    /// let home = watchy.watch_entries("/home/me").await?;
+    /// let result = home.query(watchy::Query::default()).await?;
+    /// println!("{:?}", result.changes);
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// [`WatchedRoot::ignore_rules`]: crate::WatchedRoot::ignore_rules
+    /// [`Error::RootUnavailable`]: crate::Error::RootUnavailable
+    // </llm-prose>
+    pub async fn watch_entries<P: AsRef<Path>>(
+        &self,
+        path: P,
+    ) -> Result<WatchedRoot, Error> {
+        self.0.in_this_process().watch_entries(path).await.map(WatchedRoot::from)
+    }
+
+    // <llm-prose>
+    /// Watches a single path, such as a settings file.
+    ///
+    /// Neither the path nor the directories above it have to exist yet. Each call starts
+    /// its own watch, even if the path is already watched. Relative paths are made
+    /// absolute using the current directory at the time of the call.
+    ///
+    /// Ignore rules don't apply, so this also works for a file inside an ignored
+    /// directory.
+    ///
+    /// The example below reloads a settings file. When reading or parsing fails, it keeps
+    /// the old settings and retries later, because the problem can go away without the
+    /// file changing. If the file changes while it is being read, another result normally
+    /// follows, though not if a symlink in the middle of the path is switched to another
+    /// target and back before the next check of the file. See `examples/reload.rs` in the
+    /// crate's source for a complete program.
+    ///
+    /// ```no_run
+    /// use std::{error::Error, path::Path, time::Duration};
+    /// use tokio::time::timeout;
+    /// use watchy::Watchy;
+    ///
+    /// # #[derive(Default)]
+    /// # struct Settings;
+    /// # fn apply(_: &Settings) {}
+    /// /// Returns `None` if there is no file.
+    /// fn load(path: &Path) -> Result<Option<Settings>, Box<dyn Error>> {
+    ///     // ...
+    /// #   let _ = path;
+    /// #   Ok(None)
+    /// }
+    ///
+    /// # async fn example(watchy: Watchy) -> Result<(), Box<dyn Error>> {
+    /// let file = watchy.watch_file("/home/me/.config/app/settings.json").await?;
+    /// let mut changes = file.subscribe(Duration::from_millis(50));
+    /// let mut settings = Settings::default();
+    /// let mut must_retry = false;
+    /// loop {
+    ///     // The first result comes immediately, even if there is no file yet.
+    ///     let limit = if must_retry { Duration::from_secs(5) } else { Duration::MAX };
+    ///     if let Ok(change) = timeout(limit, changes.next()).await {
+    ///         change?;
+    ///     }
+    ///     let loaded = load(file.path());
+    ///     must_retry = loaded.is_err();
+    ///     match loaded {
+    ///         Ok(Some(new)) => settings = new,
+    ///         Ok(None) => {}
+    ///         Err(error) => eprintln!("can't load the settings, trying again: {error}"),
+    ///     }
+    ///     apply(&settings);
+    /// }
+    /// # }
+    /// ```
+    // </llm-prose>
+    pub async fn watch_file<P: AsRef<Path>>(
+        &self,
+        path: P,
+    ) -> Result<WatchedFile, Error> {
+        self.0.in_this_process().watch_file(path).await
+    }
+
+    // <llm-prose>
     /// Returns the roots that this `Watchy` and its clones watch with [`watch`], with
     /// symlinks resolved.
     ///
+    /// Directories from [`watch_entries`] and paths from [`watch_file`] are omitted.
+    ///
     /// [`watch`]: Self::watch
+    /// [`watch_entries`]: Self::watch_entries
+    /// [`watch_file`]: Self::watch_file
     // </llm-prose>
     pub async fn roots(&self) -> Result<Vec<PathBuf>, Error> {
         on_backend!(WatchyBackend, self, watchy => watchy.roots().await)
@@ -144,6 +296,14 @@ enum WatchyBackend {
     Local(LocalWatchy),
 }
 
+impl WatchyBackend {
+    fn in_this_process(&self) -> &LocalWatchy {
+        match self {
+            Self::Local(watchy) => watchy,
+        }
+    }
+}
+
 // <llm-prose>
 /// A handle to a watched root.
 ///
@@ -169,9 +329,12 @@ enum WatchyBackend {
 /// - Wrap [`clock`] and [`since`] in `tokio::time::timeout`, because they don't take a
 ///   timeout.
 ///
+/// See [`Watchy::watch_entries`] for how its watches differ.
+///
 /// [`EndReason::Crashed`]: crate::EndReason::Crashed
 /// [`Ignore::Function`]: crate::Ignore::Function
 /// [`LocalRoot::unwatch`]: crate::LocalRoot::unwatch
+/// [`Watchy::watch_entries`]: crate::Watchy::watch_entries
 /// [`Error::TimedOut`]: crate::Error::TimedOut
 /// [`Query::timeout`]: crate::Query::timeout
 /// [`sync`]: Self::sync
@@ -190,9 +353,10 @@ impl WatchedRoot {
     }
 
     // <llm-prose>
-    /// Returns the ignore rules for this watch, or `None` if [`Ignore::Function`] is
-    /// used.
+    /// Returns the ignore rules for this watch, or `None` if [`Ignore::Function`] is used
+    /// or the root came from [`Watchy::watch_entries`].
     ///
+    /// [`Watchy::watch_entries`]: crate::Watchy::watch_entries
     /// [`Ignore::Function`]: crate::Ignore::Function
     // </llm-prose>
     pub fn ignore_rules(&self) -> Option<&IgnoreRules> {

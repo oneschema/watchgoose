@@ -154,17 +154,20 @@ fn a_panic_of_the_program_isnt_a_crash_of_watchy() {
     let program = thread::spawn(move || {
         let runtime = Builder::new_current_thread().enable_all().build();
         let runtime = runtime.expect("runtime created");
-        let root = runtime.block_on(async {
+        let handles = runtime.block_on(async {
             let watchy = LocalWatchy::new();
-            watchy.watch(&path).await.expect("root watched")
+            let root = watchy.watch(&path).await.expect("root watched");
+            let file = watchy.watch_file(path.join("file")).await.expect("file watched");
+            (root, file)
         });
-        sender.send(root).expect("the test waits for this");
+        sender.send(handles).expect("the test waits for this");
         panic!("this test wants the program to panic");
     });
     program.join().expect_err("it panics");
-    let root = handles.recv().expect("the program has sent it");
+    let (root, file) = handles.recv().expect("the program has sent them");
     runtime().block_on(async {
         assert_eq!(root.clock().await, Err(Error::WatchyStopped));
+        assert_eq!(file.query().await, Err(Error::WatchyStopped));
     });
 }
 

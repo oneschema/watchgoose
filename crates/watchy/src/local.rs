@@ -2,9 +2,11 @@
 
 use crate::{
     actor::Message,
-    clock::Clock,
+    clock::{Clock, WatchId},
     error::Error,
-    ignore::IgnoreRules,
+    file::WatchedFile,
+    files::FilesHandle,
+    ignore::{Ignore, IgnoreRules, only_entries},
     options::{Options, WatchOptions},
     query::{Query, QueryResult},
     root::RootHandle,
@@ -22,8 +24,13 @@ use std::{
     time::Duration,
 };
 use tokio::runtime::Handle;
-use watchy_core::{path::RelPath, store::Doubts};
-use watchy_sys::EventReach;
+use watchy_core::{
+    directory_fds::DirectoryFds,
+    file_watch::FileWatchId,
+    path::RelPath,
+    store::{Doubts, HiddenPaths},
+};
+use watchy_sys::{EventReach, absolute};
 
 // <llm-prose>
 /// A [`Watchy`](crate::Watchy) that runs its watches in this process.
@@ -34,7 +41,10 @@ use watchy_sys::EventReach;
 // </llm-prose>
 #[derive(Clone)]
 pub struct LocalWatchy {
+    runtime: Handle,
+    directory_fds: DirectoryFds,
     roots: RootsHandle,
+    files: FilesHandle,
 }
 
 impl LocalWatchy {
@@ -55,7 +65,16 @@ impl LocalWatchy {
     pub fn with_options(options: Options) -> Self {
         let Options { directory_fds } = options;
         let runtime = Handle::current();
-        Self { roots: RootsHandle::spawn(EventReach::Tree, directory_fds, runtime) }
+        Self {
+            roots: RootsHandle::spawn(
+                EventReach::Tree,
+                directory_fds.clone(),
+                runtime.clone(),
+            ),
+            files: FilesHandle::spawn(),
+            runtime,
+            directory_fds,
+        }
     }
 
     // <llm-prose>
@@ -109,6 +128,40 @@ impl LocalWatchy {
     ) -> Result<LocalRoot, Error> {
         let root = self.roots.watch(path.as_ref(), options).await?;
         Ok(LocalRoot { roots: self.roots.clone(), root })
+    }
+
+    // <llm-prose>
+    /// See [`Watchy::watch_entries`].
+    ///
+    /// [`Watchy::watch_entries`]: crate::Watchy::watch_entries
+    // </llm-prose>
+    pub async fn watch_entries<P: AsRef<Path>>(
+        &self,
+        path: P,
+    ) -> Result<LocalRoot, Error> {
+        let roots = RootsHandle::spawn(
+            EventReach::Directory,
+            self.directory_fds.clone(),
+            self.runtime.clone(),
+        );
+        let ignore = Ignore::Function(HiddenPaths::new(only_entries));
+        let root = roots.watch(path.as_ref(), WatchOptions { ignore }).await?;
+        Ok(LocalRoot { roots, root })
+    }
+
+    // <llm-prose>
+    /// See [`Watchy::watch_file`].
+    ///
+    /// [`Watchy::watch_file`]: crate::Watchy::watch_file
+    // </llm-prose>
+    pub async fn watch_file<P: AsRef<Path>>(
+        &self,
+        path: P,
+    ) -> Result<WatchedFile, Error> {
+        let path = path.as_ref();
+        let absolute = absolute(path).map_err(|error| Error::cant_watch(path, &error))?;
+        let id = FileWatchId(WatchId::random().0);
+        self.files.watch(absolute, id).await.map(WatchedFile)
     }
 
     // <llm-prose>
