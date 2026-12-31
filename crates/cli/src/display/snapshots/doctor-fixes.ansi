@@ -1,0 +1,22 @@
+
+[32;1m✓[0m [1mVersion of the daemon:[0m fixed, and checked again
+[32;1m✓[0m [1mLimit on inotify watches:[0m changed. New watches can use the higher limit
+  immediately. At its next background check, watchy will try again to watch the
+  directories it couldn't watch.
+[31;1m✗[0m [1mVersion of the daemon:[0m the change was made, but didn't help
+[31;1m✗[0m [1mLimit on inotify watches:[0m the change was made, but didn't help
+[31;1m✗[0m [1mVersion of the daemon:[0m the fix failed: the daemon is still running after 60
+  seconds
+[31;1m✗[0m [1mLimit on inotify watches:[0m the fix failed: the daemon is still running after 60
+  seconds
+[34;1m•[0m [1mVersion of the daemon:[0m not changed
+[34;1m•[0m [1mLimit on inotify watches:[0m not changed
+[33;1m▲[0m [1mLimit on inotify watches:[0m an administrator has to run:
+      [36mecho fs.inotify.max_user_watches=1048576 | sudo tee /etc/sysctl.d/99-watchy-max_user_watches.conf[0m
+      [36msudo sysctl -p /etc/sysctl.d/99-watchy-max_user_watches.conf[0m
+
+[32;1m✓[0m [32;1mThese checks found no problems[0m · [2m12 checks[0m
+
+
+
+[34;1m•[0m There is nothing that watchy can fix by itself.

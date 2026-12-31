@@ -5,7 +5,7 @@ pub mod spawn;
 
 use super::daemon::DaemonOptions;
 use crate::{
-    commands::server::CONFIG_FIELD,
+    commands::server::{CONFIG_FIELD, ONLY_IF_SAVED},
     conversation::{Conversation, JSON, request},
     conversions,
     display::{
@@ -34,7 +34,7 @@ use std::{
 };
 use thiserror::Error;
 use watchy_sys::absolute;
-use watchy_types::units::ProcessId;
+use watchy_types::{hello::InstanceId, units::ProcessId};
 
 const SPAWN_TIMEOUT: Duration = Duration::from_secs(20);
 const STOP_TIMEOUT: Duration = Duration::from_secs(60);
@@ -258,10 +258,23 @@ impl Launcher {
     }
 
     // <llm-prose>
+    /// Stops only `instance`, and only if it can save its watches for the next daemon.
+    /// The daemon checks that during shutdown because asking beforehand could fail or go
+    /// stale by the time it stops.
+    // </llm-prose>
+    pub fn restart(&self, instance: &InstanceId) -> Result<(), LaunchError> {
+        let config = self.config.as_ref().map_err(Clone::clone)?;
+        config.check_site_spawner()?;
+        NewerState::check(&self.paths.state_file).map_err(|error| error.to_string())?;
+        self.stop(Some(instance))?;
+        self.start().map(drop)
+    }
+
+    // <llm-prose>
     /// A daemon holding the lock without listening is starting or stopping, so we retry
     /// until we can tell it to stop or the lock is free.
     // </llm-prose>
-    pub fn stop(&self) -> Result<bool, LaunchError> {
+    pub fn stop(&self, restarted: Option<&InstanceId>) -> Result<bool, LaunchError> {
         let deadline = Instant::now() + STOP_TIMEOUT;
         let mut retry = FIRST_RETRY;
         let mut was_running = false;
@@ -271,7 +284,7 @@ impl Launcher {
                 match connect(&self.paths.socket) {
                     Ok(stream) => {
                         was_running = true;
-                        stopping = self.shut_down(&stream)?;
+                        stopping = self.shut_down(&stream, restarted)?;
                     }
                     Err(error) if is_not_running(&error) => {}
                     Err(error) => return Err(self.cannot_connect(error, None)),
@@ -309,7 +322,11 @@ impl Launcher {
     /// `Ok(None)` means the daemon didn't answer, most likely because it is already
     /// exiting.
     // </llm-prose>
-    fn shut_down(&self, stream: &ToolStream) -> Result<Option<Stopping>, String> {
+    fn shut_down(
+        &self,
+        stream: &ToolStream,
+        restarted: Option<&InstanceId>,
+    ) -> Result<Option<Stopping>, String> {
         let mut conversation = Conversation::new(stream);
         let Ok(answer) = conversation.exchange(&request("get-pid", &[]), JSON) else {
             return Ok(None);
@@ -321,6 +338,13 @@ impl Launcher {
             error.unwrap_or("the daemon didn't send its process ID").to_owned()
         })?;
         let process = ProcessId(process);
+        if let Some(wanted) = restarted
+            && conversation.instance_id(JSON)?.as_ref() != Some(wanted)
+        {
+            return Err(format!(
+                "another daemon is running now, as process {process}, so it wasn't stopped"
+            ));
+        }
         let stopping = Stopping {
             id: process,
             process: StoppingProcess::open(process)
@@ -332,7 +356,9 @@ impl Launcher {
                 })
                 .ok(),
         };
-        let stop = request("shutdown-server", &[]);
+        let only_if_saved = Value::object([(ONLY_IF_SAVED, Value::Bool(true))]);
+        let options = restarted.map(|_| only_if_saved);
+        let stop = request("shutdown-server", options.as_slice());
         let answer = conversation.exchange(&stop, JSON).unwrap_or(Value::Null);
         if let Some(error) = answer.get("error").and_then(Value::as_str) {
             return Err(error.to_owned());

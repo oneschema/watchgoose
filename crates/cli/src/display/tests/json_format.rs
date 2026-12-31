@@ -12,7 +12,10 @@ use crate::{
         overview::Overview,
     },
     doctor::{
-        answer::{CheckAnswer, CommandAnswer, DoctorAnswer, FixAnswer, SubjectAnswer},
+        answer::{
+            CheckAnswer, CommandAnswer, DoctorAnswer, FixAnswer, FixedAnswer,
+            SubjectAnswer,
+        },
         report::Topic,
     },
 };
@@ -124,11 +127,21 @@ fn golden_answers_only_get_additions() {
         fix: None,
         ..note.clone()
     };
+    let fixed = FixedAnswer {
+        check: Topic::WatchLimit,
+        subject: subject(Some(home("src")), None),
+        result: "failed",
+        error: Some("what went wrong".to_owned()),
+    };
     let listed =
         ListedRoot { path: home("src"), files: Some(7), failed_triggers: Some(1) };
     let answers = [
         json!(["watchy", Overview::Daemon(None)]),
-        json!(["watchy doctor", DoctorAnswer { checks: vec![note, fine] }]),
+        json!(["watchy doctor", DoctorAnswer { checks: vec![note, fine], fixes: None }]),
+        json!([
+            "watchy doctor --fix",
+            DoctorAnswer { checks: Vec::new(), fixes: Some(vec![fixed]) },
+        ]),
         json!(["watchy list", ListAnswer { roots: vec![listed] }]),
         json!(["watchy socket", SocketAnswer { socket: socket() }]),
         json!(["watchy start", StartAnswer { socket: socket(), is_new: Some(true) }]),

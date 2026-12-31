@@ -416,6 +416,15 @@
             "$ref": "#/$defs/CheckAnswer"
           },
           "type": "array"
+        },
+        "fixes": {
+          "items": {
+            "$ref": "#/$defs/FixedAnswer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         }
       },
       "required": [
@@ -678,6 +687,39 @@
         "by",
         "advice",
         "commands"
+      ],
+      "type": "object"
+    },
+    "FixedAnswer": {
+      "properties": {
+        "check": {
+          "type": "string"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "result": {
+          "type": "string"
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SubjectAnswer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "check",
+        "subject",
+        "result",
+        "error"
       ],
       "type": "object"
     },

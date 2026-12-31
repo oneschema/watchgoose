@@ -10,7 +10,7 @@
 use super::{
     fix::{Change, Fix},
     problem::{Description, Reader, Severity},
-    report::{Check, Finding, Report, Subject, Topic},
+    report::{Check, Finding, FixOutcome, FixReport, FixResult, Report, Subject, Topic},
 };
 #[cfg(test)]
 use schemars::JsonSchema;
@@ -21,12 +21,25 @@ use watchy_types::{paths::PathBytes, units::ProcessId};
 #[cfg_attr(test, derive(JsonSchema))]
 pub struct DoctorAnswer {
     pub checks: Vec<CheckAnswer>,
+    // <llm-prose>
+    /// When `--fix` runs, `checks` holds the results after those fixes.
+    // </llm-prose>
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixes: Option<Vec<FixedAnswer>>,
 }
 
 impl DoctorAnswer {
     pub fn new(report: &Report, reader: Reader<'_>) -> Self {
         let checks = report.checks.iter().map(|check| CheckAnswer::new(check, reader));
-        Self { checks: checks.collect() }
+        Self { checks: checks.collect(), fixes: None }
+    }
+
+    pub fn of_fixes(
+        FixReport { results, after }: &FixReport,
+        reader: Reader<'_>,
+    ) -> Self {
+        let fixes = results.iter().map(FixedAnswer::new).collect();
+        Self { fixes: Some(fixes), ..Self::new(after, reader) }
     }
 }
 
@@ -116,4 +129,32 @@ impl FixAnswer {
 #[cfg_attr(test, derive(JsonSchema))]
 pub struct CommandAnswer {
     pub line: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+pub struct FixedAnswer {
+    #[cfg_attr(test, schemars(with = "String"))]
+    pub check: Topic,
+    pub subject: Option<SubjectAnswer>,
+    pub result: &'static str,
+    pub error: Option<String>,
+}
+
+impl FixedAnswer {
+    fn new(FixResult { check, change: _, outcome }: &FixResult) -> Self {
+        let error = match outcome {
+            FixOutcome::Failed(error) => Some(error.clone()),
+            FixOutcome::Fixed
+            | FixOutcome::NoEffect
+            | FixOutcome::Declined
+            | FixOutcome::LeftToAdministrator => None,
+        };
+        Self {
+            check: check.topic,
+            subject: check.subject.as_ref().map(SubjectAnswer::new),
+            result: outcome.id(),
+            error,
+        }
+    }
 }

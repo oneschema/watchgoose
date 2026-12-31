@@ -6,10 +6,15 @@ use super::{
     page::{Lead, Options, Page, Text},
     theme::Level,
 };
-use crate::doctor::{
-    fix::{Change, Fix},
-    problem::{Description, Problem, Reader, Severity},
-    report::{Check, Finding, Report, Subject},
+use crate::{
+    doctor::{
+        fix::{Change, Fix},
+        problem::{Description, Problem, Reader, Severity},
+        report::{
+            Check, Finding, FixOutcome, FixReport, FixResult, Report, Subject, Topic,
+        },
+    },
+    sysctl::Way,
 };
 use std::{cmp::Reverse, fmt};
 
@@ -157,6 +162,87 @@ fn write_problem(
         }
         Fix::Suggestion { advice, commands } => {
             page.action_with_commands(2, advice, commands)
+        }
+    }
+}
+
+// --- Fixes ---
+
+#[derive(Clone, Debug)]
+pub struct Question<'a> {
+    pub topic: Topic,
+    pub change: &'a Change,
+    pub way: Way,
+}
+
+pub fn write_question(
+    out: &mut dyn fmt::Write,
+    question: &Question<'_>,
+    options: &Options<'_>,
+) -> fmt::Result {
+    let mut page = Page::new(out, options);
+    page.blank()?;
+    let title = Text::new().heading(page.styles(), question.topic.title());
+    page.line(page.marked(0, Level::Working), &title)?;
+    match (question.change, question.way) {
+        (change @ (Change::RestartDaemon(_) | Change::MakePrivate(_)), _) => {
+            page.action(2, &format!("Watchy will {change}."))
+        }
+        (change @ Change::RaiseLimit(_), Way::Directly) => {
+            page.action(2, &format!("Watchy will {change}, now and after each reboot."))
+        }
+        (change @ Change::RaiseLimit(sysctl), Way::WithSudo) => {
+            let action = format!(
+                "To {change}, watchy will run these commands, and `sudo` may ask for your \
+                 password:"
+            );
+            page.action_with_commands(2, &action, &sysctl.commands())
+        }
+    }
+}
+
+pub fn write_fixes(
+    out: &mut dyn fmt::Write,
+    report: &FixReport,
+    options: &Options<'_>,
+) -> fmt::Result {
+    let mut page = Page::new(out, options);
+    page.blank()?;
+    if report.results.is_empty() {
+        let nothing =
+            Text::new().plain("There is nothing that watchy can fix by itself.");
+        return page.line(page.marked(0, Level::Note), &nothing);
+    }
+    for FixResult { check, change, outcome } in &report.results {
+        let (level, text) = match outcome {
+            FixOutcome::Fixed => (Level::Fine, fixed(change)),
+            FixOutcome::NoEffect => {
+                (Level::Problem, "the change was made, but didn't help".to_owned())
+            }
+            FixOutcome::Failed(error) => {
+                (Level::Problem, format!("the fix failed: {error}"))
+            }
+            FixOutcome::Declined => (Level::Note, "not changed".to_owned()),
+            FixOutcome::LeftToAdministrator => {
+                (Level::Warning, "an administrator has to run:".to_owned())
+            }
+        };
+        let title = Text::new().heading(page.styles(), check.topic.title());
+        let line = title.attached(page.styles().heading, ":").prose(page.styles(), &text);
+        page.line(page.marked(0, level), &line)?;
+        if *outcome == FixOutcome::LeftToAdministrator {
+            page.commands(6, &change.commands())?;
+        }
+    }
+    page.blank()?;
+    write_report(out, &report.after, options)
+}
+
+fn fixed(change: &Change) -> String {
+    match change {
+        Change::RaiseLimit(sysctl) => format!("changed. {}", sysctl.effect()),
+        Change::RestartDaemon(_) | Change::MakePrivate(_) => {
+            "fixed, and checked again".to_owned()
         }
     }
 }

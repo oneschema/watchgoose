@@ -157,7 +157,7 @@ impl Tool {
         // <llm-prose>
         // `watchy stop` must still stop daemons in other containers, so we skip `check`.
         // </llm-prose>
-        let was_running = self.launcher.stop()?;
+        let was_running = self.launcher.stop(None)?;
         self.output.answer(&StopAnswer { was_running }, write_stop)
     }
 

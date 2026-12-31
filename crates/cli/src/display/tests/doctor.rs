@@ -2,7 +2,7 @@
 
 use super::{
     samples::{
-        bytes, clock,
+        HOME, bytes, clock,
         daemon::daemon,
         in_home,
         root::{
@@ -15,7 +15,9 @@ use super::{
 use crate::{
     display::{
         command_line::Shell,
-        doctor::{write_report, write_verbose_report},
+        doctor::{
+            Question, write_fixes, write_question, write_report, write_verbose_report,
+        },
     },
     doctor::{
         facts::{
@@ -25,11 +27,11 @@ use crate::{
         fix::Change,
         problem::{Builds, LimitUse, Problem, Reader},
         programs::{Program, ProgramKind, Programs},
-        report::{Check, Finding, Fine, Report, Topic},
+        report::{Check, Finding, Fine, FixOutcome, FixReport, FixResult, Report, Topic},
         restart::{ManualRestart, Restart},
     },
     registry::{NewerState, SavedPath, SavedPaths},
-    sysctl::InotifyLimit,
+    sysctl::{InotifyLimit, Way},
     system::DirectoryState,
 };
 use std::{path::PathBuf, slice::from_ref};
@@ -796,4 +798,47 @@ fn many_troubles() {
     let report = facts.check();
     check("doctor-troubled", WIDTH, write_report, from_ref(&report));
     check("doctor-narrow", NARROW, write_report, from_ref(&report));
+
+    let home = bytes(HOME);
+    let clock = clock();
+    let shell = Shell { socket: None, home: Some(&home) };
+    let reader = Reader { shell, clock: &clock };
+    let checks = report.checks.iter();
+    let fixable = checks.filter_map(|check| Some((check, check.change(reader)?)));
+    let fixable: Vec<_> = fixable.collect();
+    let mut questions = Vec::new();
+    for (check, change) in &fixable {
+        for way in [Way::Directly, Way::WithSudo] {
+            questions.push(Question { topic: check.topic, change, way });
+        }
+    }
+    check("doctor-questions", WIDTH, write_question, &questions);
+
+    let outcomes = [
+        FixOutcome::Fixed,
+        FixOutcome::NoEffect,
+        FixOutcome::Failed("the daemon is still running after 60 seconds".to_owned()),
+        FixOutcome::Declined,
+        FixOutcome::LeftToAdministrator,
+    ];
+    let results = outcomes.into_iter().flat_map(|outcome| {
+        let checks = match outcome {
+            FixOutcome::LeftToAdministrator => &fixable[1..],
+            FixOutcome::Fixed
+            | FixOutcome::NoEffect
+            | FixOutcome::Failed(_)
+            | FixOutcome::Declined => &fixable[..],
+        };
+        checks.iter().map(move |(check, change)| FixResult {
+            check: (*check).clone(),
+            change: change.clone(),
+            outcome: outcome.clone(),
+        })
+    });
+    let after = healthy().check();
+    let fixes = [
+        FixReport { results: results.collect(), after: after.clone() },
+        FixReport { results: Vec::new(), after },
+    ];
+    check("doctor-fixes", WIDTH, write_fixes, &fixes);
 }

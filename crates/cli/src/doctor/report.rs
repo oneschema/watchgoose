@@ -201,3 +201,37 @@ impl Fine {
         text.to_owned()
     }
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FixReport {
+    pub results: Vec<FixResult>,
+    pub after: Report,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FixResult {
+    pub check: Check,
+    pub change: Change,
+    pub outcome: FixOutcome,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FixOutcome {
+    Fixed,
+    NoEffect,
+    Failed(String),
+    Declined,
+    LeftToAdministrator,
+}
+
+impl FixOutcome {
+    pub fn id(&self) -> &'static str {
+        match self {
+            Self::Fixed => "fixed",
+            Self::NoEffect => "no_effect",
+            Self::Failed(_) => "failed",
+            Self::Declined => "declined",
+            Self::LeftToAdministrator => "left_to_administrator",
+        }
+    }
+}
