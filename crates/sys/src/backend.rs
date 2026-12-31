@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+#[cfg(target_os = "illumos")]
+use crate::illumos::{IllumosDirs, IllumosPort};
 #[cfg(target_os = "linux")]
 use crate::linux::{LinuxDirs, LinuxInotify};
 use crate::{
@@ -15,7 +17,11 @@ use std::sync::Arc;
 use watchy_core::errno::Errno;
 #[cfg(target_os = "linux")]
 use watchy_core::inotify::Inotify;
+#[cfg(target_os = "illumos")]
+use watchy_core::ports::Ports;
 
+#[cfg(target_os = "illumos")]
+pub type NativePlatform = Ports<IllumosDirs, IllumosPort>;
 #[cfg(target_os = "linux")]
 pub type NativePlatform = Inotify<LinuxDirs, LinuxInotify>;
 
@@ -33,6 +39,15 @@ impl Backend {
         let event_sources = inotify.event_sources()?;
         let dirs = LinuxDirs::new(root.as_path().to_owned());
         Ok(Self { root, platform: Inotify::new(dirs, inotify), event_sources })
+    }
+
+    #[cfg(target_os = "illumos")]
+    pub fn open(root: ResolvedRoot) -> Result<Self, OpenError> {
+        let port = IllumosPort::new(root.as_path().to_owned())
+            .map_err(|source| OpenError::Events { source })?;
+        let event_sources = vec![port.event_source()];
+        let dirs = IllumosDirs::new(root.as_path().to_owned());
+        Ok(Self { root, platform: Ports::new(dirs, port), event_sources })
     }
 }
 

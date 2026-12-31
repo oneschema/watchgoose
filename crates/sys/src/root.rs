@@ -68,7 +68,9 @@ pub enum OpenError {
 fn how_to_fix(error: Errno) -> &'static str {
     if error != errno(RawErrno::MFILE) {
         ""
-    } else {
+    } else if cfg!(target_os = "linux") {
         "; raise the fs.inotify.max_user_instances sysctl, or the limit on open files"
+    } else {
+        "; raise the limit on open files"
     }
 }

@@ -2,6 +2,8 @@
 
 use crate::{convert, file::none_if_replaced};
 use rustix::fs::{AtFlags, Mode, OFlags, open, readlinkat, statat};
+#[cfg(not(target_os = "linux"))]
+use rustix::io::Errno as RawErrno;
 use std::{
     ffi::OsString,
     io,
@@ -21,7 +23,8 @@ impl Link {
     /// Reads the metadata and target of the symlink at `path`, with both coming from the
     /// same symlink.
     ///
-    /// Returns `None` if there is no symlink at `path`.
+    /// Returns `None` if there is no symlink at `path`. On macOS and illumos, it also
+    /// returns `None` if the symlink is replaced or changed during the call.
     ///
     /// `path` must include a directory component. For a bare `link`, pass `./link`.
     // </llm-prose>
@@ -43,6 +46,32 @@ impl Link {
         }
         let target = readlinkat(&link, "", Vec::new())?.into_bytes();
         Ok(Some(Self { stat, target: OsString::from_vec(target).into() }))
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn read_existing(path: &Path) -> io::Result<Option<Self>> {
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            return Ok(None);
+        };
+        // <llm-prose>
+        // Another process can replace the symlink between calls, so we compare `statat`
+        // before and after `readlinkat`. Even if symlink A is swapped for B during
+        // `readlinkat` and renamed back, those renames change A's ctime, which is part of
+        // `Stat`.
+        // </llm-prose>
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        let dir = open(parent, flags, Mode::empty())?;
+        let stat = || -> io::Result<Stat> {
+            Ok(convert::stat(&statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW)?))
+        };
+        let before = stat()?;
+        let target = match readlinkat(&dir, name, Vec::new()) {
+            Ok(target) => target.into_bytes(),
+            Err(RawErrno::INVAL) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let link = Self { stat: before, target: OsString::from_vec(target).into() };
+        Ok((stat()? == before && before.kind == FileKind::Symlink).then_some(link))
     }
 }
 

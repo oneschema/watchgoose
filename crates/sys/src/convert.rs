@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+#[cfg(not(target_os = "linux"))]
+use rustix::fd::OwnedFd;
 use rustix::{
     fs::{Dir, FileType, RawMode, Stat as RawStat, fstat},
     io::Errno as RawErrno,
@@ -11,6 +13,8 @@ use std::{
     os::unix::fs::MetadataExt,
     time::Duration,
 };
+#[cfg(not(target_os = "linux"))]
+use watchy_core::dirs::Found;
 use watchy_core::{
     dirs::Entry,
     errno::Errno,
@@ -60,7 +64,14 @@ pub(crate) fn now() -> Timestamp {
 pub(crate) fn uptime() -> Duration {
     #[cfg(target_os = "linux")]
     const CLOCK: ClockId = ClockId::Boottime;
+    #[cfg(not(target_os = "linux"))]
+    const CLOCK: ClockId = ClockId::Monotonic;
     Duration::try_from(clock_gettime(CLOCK)).expect("an uptime isn't negative")
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn found(raw: &RawStat) -> Found {
+    Found { stat: stat(raw), mount: None }
 }
 
 #[allow(clippy::unnecessary_cast)]
@@ -106,6 +117,17 @@ pub(crate) fn kind(mode: u32) -> FileKind {
         FileType::BlockDevice => FileKind::BlockDevice,
         FileType::Unknown => FileKind::Unknown,
     }
+}
+
+// <llm-prose>
+// Opening `.` would require search permission, whereas duplicating the file descriptor
+// works without it. The duplicate shares `dir`'s file offset.
+// </llm-prose>
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn read_from_start(dir: &OwnedFd) -> Result<Dir, Errno> {
+    let mut reader = Dir::new(dir.try_clone().map_err(io_errno)?).map_err(errno)?;
+    reader.rewind();
+    Ok(reader)
 }
 
 pub(crate) fn next_names(entries: &mut Dir) -> Result<Option<Vec<Entry>>, Errno> {

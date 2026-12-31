@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
+#[cfg(target_os = "illumos")]
+mod illumos;
 #[cfg(target_os = "linux")]
 mod linux;
 
+#[cfg(target_os = "illumos")]
+pub use illumos::{FileCalls, NativeQueue};
 #[cfg(target_os = "linux")]
 pub use linux::{FileCalls, NativeQueue};
 
