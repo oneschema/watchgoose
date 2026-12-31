@@ -365,6 +365,9 @@ pub fn response<const N: usize>(entries: [(&str, Value); N]) -> Object {
 }
 
 #[cfg(all(test, target_os = "linux"))]
+mod random;
+
+#[cfg(all(test, target_os = "linux"))]
 mod testing;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;

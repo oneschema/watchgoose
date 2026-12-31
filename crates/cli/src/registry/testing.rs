@@ -353,6 +353,15 @@ impl TestRoot {
         Self::start(config, runtime, watch_quietly)
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn looking_for_changes(config: &str) -> Self {
+        Self::start(config, runtime(), |registry, path, runtime| {
+            let root = registry.resolve(path, IfNotWatched::Watch);
+            let root = runtime.block_on(root).expect("the root can be watched");
+            Arc::clone(&root)
+        })
+    }
+
     fn start<F>(config: &str, runtime: Handle, watch: F) -> Self
     where
         F: FnOnce(&Registry, &Path, &Handle) -> Arc<Root>,
