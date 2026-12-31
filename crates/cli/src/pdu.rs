@@ -96,6 +96,10 @@ impl MessageDecoder {
         Self { sender, buffer: Vec::new(), searched: 0 }
     }
 
+    pub fn len(&self) -> usize {
+        self.buffer.len()
+    }
+
     // <llm-prose>
     /// Returns `None` before enough bytes arrive. We also use this after errors to answer
     /// in the client's encoding.

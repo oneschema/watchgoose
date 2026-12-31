@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use std::collections::BTreeMap;
+use crate::system::shown_path;
+use std::{collections::BTreeMap, path::Path};
 
 pub type Object = BTreeMap<String, Value>;
 
@@ -23,6 +24,10 @@ pub enum Value {
 impl Value {
     pub fn text<S: Into<String>>(text: S) -> Self {
         Self::Text(text.into())
+    }
+
+    pub fn path(path: &Path) -> Self {
+        Self::Bytes(shown_path(path).into_owned())
     }
 
     pub fn object<const N: usize>(entries: [(&str, Value); N]) -> Self {

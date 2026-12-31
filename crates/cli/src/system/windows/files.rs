@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use crate::{lock::LockError, paths::Paths};
+use std::{
+    fs::{File, OpenOptions},
+    io,
+    os::windows::fs::OpenOptionsExt,
+    path::{Component, Path, PathBuf, Prefix},
+};
+use thiserror::Error;
+use watchy_sys::{
+    absolute,
+    windows::security::{Descriptor, Sid, create_dir, is_administrator, known_folder},
+};
+use windows_sys::Win32::{
+    Foundation::ERROR_SHARING_VIOLATION,
+    Security::DACL_SECURITY_INFORMATION,
+    Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
+        READ_CONTROL,
+    },
+    UI::Shell::{FOLDERID_LocalAppData, FOLDERID_ProgramData},
+};
+
+// <llm-prose>
+/// An administrator daemon uses `%ProgramData%` instead of `%LOCALAPPDATA%`, because the
+/// user's normal programs can write to `%LOCALAPPDATA%`.
+// </llm-prose>
+pub fn prepare_state_dir(dir: Option<PathBuf>) -> Result<PathBuf, StateDirError> {
+    let dir = find_state_dir(dir)?;
+    prepare_private_dir(&dir)?;
+    Ok(dir)
+}
+
+pub fn find_state_dir(dir: Option<PathBuf>) -> Result<PathBuf, StateDirError> {
+    let dir = match dir {
+        Some(dir) => absolute(&dir),
+        None => default_state_dir(),
+    };
+    dir.map_err(StateDirError::Unknown)
+}
+
+// <llm-prose>
+/// An administrator daemon accepts a file only inside its own state directory. Checking
+/// permissions on another directory isn't enough, since a normal program could swap that
+/// directory out before we open the file.
+///
+/// A normal daemon accepts any file, because anyone who can change the user's files can
+/// already run programs as that user.
+// </llm-prose>
+pub fn check_state_file(
+    file: &Path,
+    test_dir: Option<&Path>,
+) -> Result<(), StateDirError> {
+    if !is_administrator().map_err(StateDirError::Unknown)? {
+        return Ok(());
+    }
+    let dir = match test_dir {
+        Some(dir) => absolute(dir),
+        None => administrator_dir(),
+    };
+    let dir = dir.map_err(StateDirError::Unknown)?;
+    prepare_private_dir(&dir)?;
+    // <llm-prose>
+    // `absolute` also removes `..`.
+    // </llm-prose>
+    if absolute(file).map_err(StateDirError::Unknown)?.starts_with(&dir) {
+        Ok(())
+    } else {
+        Err(StateDirError::Unprotected { file: file.to_owned(), dir })
+    }
+}
+
+fn default_state_dir() -> io::Result<PathBuf> {
+    if is_administrator()? {
+        administrator_dir()
+    } else {
+        Ok(known_folder(&FOLDERID_LocalAppData)?.join("watchy"))
+    }
+}
+
+fn administrator_dir() -> io::Result<PathBuf> {
+    let name = format!("watchy-{}", Sid::user()?.as_str());
+    Ok(known_folder(&FOLDERID_ProgramData)?.join(name))
+}
+
+// <llm-prose>
+/// Creates `dir` so only we can access it, or verifies an existing one.
+///
+/// Because anyone can create directories in `%ProgramData%`, another user may have
+/// created `dir` before us. An existing directory must therefore have the exact owner and
+/// permissions we would have set, so nobody else can change it now or could have before.
+// </llm-prose>
+pub fn prepare_private_dir(dir: &Path) -> Result<(), StateDirError> {
+    let failed = |error: io::Error| StateDirError::Create { dir: dir.to_owned(), error };
+    let ours = Sid::owner_for_us().map_err(failed)?;
+    let descriptor = Descriptor::for_directory(&ours).map_err(failed)?;
+    match create_dir(dir, &descriptor) {
+        Ok(()) => return Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(failed(error)),
+    }
+    // <llm-prose>
+    // If `dir` is a link, we must check the link itself rather than what it points to,
+    // since its owner decides where it points.
+    // </llm-prose>
+    let opened = OpenOptions::new()
+        .access_mode(READ_CONTROL)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(dir)
+        .map_err(failed)?;
+    let theirs = Sid::owner_of(&opened).map_err(failed)?;
+    if theirs != ours {
+        return Err(StateDirError::WrongOwner { dir: dir.to_owned(), theirs, ours });
+    }
+    let expected = descriptor.permissions().map_err(failed)?;
+    let found = Descriptor::of(&opened, DACL_SECURITY_INFORMATION)
+        .and_then(|found| found.permissions());
+    if found.map_err(failed)? != expected {
+        return Err(StateDirError::WrongPermissions { dir: dir.to_owned() });
+    }
+    Ok(())
+}
+
+#[derive(Debug, Error)]
+pub enum StateDirError {
+    #[error("can't find the directory for the daemon's files: {0}")]
+    Unknown(io::Error),
+    #[error("can't create or open the directory {}: {error}", dir.display())]
+    Create { dir: PathBuf, error: io::Error },
+    #[error(
+        "the owner of {} is {}, and not {}. If you know where the directory is from, remove it \
+         and try again",
+        dir.display(), theirs.as_str(), ours.as_str()
+    )]
+    WrongOwner { dir: PathBuf, theirs: Sid, ours: Sid },
+    #[error(
+        "the permissions of {} aren't the ones that watchy sets, so others may be able to change \
+         the files in it. Look at what is in there, remove the directory, and try again",
+        dir.display()
+    )]
+    WrongPermissions { dir: PathBuf },
+    #[error(
+        "{} can't be the state file of a daemon that runs as administrator, because normal \
+         programs could change it. Leave out --statefile, or choose a path in {}",
+        file.display(), dir.display()
+    )]
+    Unprotected { file: PathBuf, dir: PathBuf },
+}
+
+// <llm-prose>
+/// Opens or creates `path` without allowing other writers.
+///
+/// We don't use `File::try_lock` because other processes couldn't even read a locked
+/// file, and they need the process ID inside it.
+// </llm-prose>
+pub fn open_and_lock(path: &Path) -> Result<File, LockError> {
+    let opened = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(FILE_SHARE_READ)
+        .open(path);
+    opened.map_err(|error| {
+        if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32) {
+            LockError::held(path)
+        } else {
+            LockError::Open { path: path.to_owned(), error }
+        }
+    })
+}
+
+// <llm-prose>
+/// The lock file prevents two daemons from sharing a state file. Two daemons can't use
+/// the same named pipe anyway.
+// </llm-prose>
+pub fn lock_path(paths: &Paths) -> PathBuf {
+    paths.state_file.with_added_extension("lock")
+}
+
+// <llm-prose>
+/// Unlike `std`, this omits `\\?\` where safe because clients send `C:\src`.
+///
+/// We reject remote and device paths without opening them, so a request can't make us log
+/// in to a server (`\\server\share`) or connect to a named pipe (`\\.\pipe\name`).
+// </llm-prose>
+pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
+    if let Some(Component::Prefix(prefix)) = absolute(path)?.components().next() {
+        match prefix.kind() {
+            Prefix::Disk(_) | Prefix::VerbatimDisk(_) => {}
+            Prefix::Verbatim(_)
+            | Prefix::VerbatimUNC(..)
+            | Prefix::DeviceNS(_)
+            | Prefix::UNC(..) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "the path isn't on a drive with a letter",
+                ));
+            }
+        }
+    }
+    dunce::canonicalize(path)
+}
+
+// <llm-prose>
+/// A process's current directory keeps its volume from being removed, and the daemon can
+/// run for weeks. We move it to `%ProgramData%`, which is always present.
+// </llm-prose>
+pub fn permanent_dir() -> io::Result<PathBuf> {
+    known_folder(&FOLDERID_ProgramData)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lock::DaemonLock;
+    use std::fs;
+    use watchy_types::units::ProcessId;
+
+    #[test]
+    fn others_can_read_the_process_id_in_a_lock_file() {
+        let dir = tempfile::tempdir().expect("directory created");
+        let path = dir.path().join("lock");
+        let first = DaemonLock::acquire(&path).expect("nobody has the lock");
+        let pid = ProcessId::current();
+        assert_eq!(fs::read_to_string(&path).expect("file read"), pid.to_string());
+        fs::write(&path, "").expect_err("the daemon has the file");
+        let error = DaemonLock::acquire(&path).expect_err("the lock is held");
+        let expected = LockError::Held { path: path.clone(), owner: Some(pid) };
+        assert_eq!(error.to_string(), expected.to_string());
+        drop(first);
+        DaemonLock::acquire(&path).expect("the lock was released");
+    }
+
+    #[test]
+    fn a_state_directory_of_another_owner_is_refused() {
+        let base = tempfile::tempdir().expect("directory created");
+        let ours = base.path().join("ours");
+        for _ in 0..2 {
+            let prepared = prepare_state_dir(Some(ours.clone()));
+            assert_eq!(prepared.expect("it is ours"), ours);
+        }
+        let dir = known_folder(&FOLDERID_ProgramData).expect("there is one");
+        let error = prepare_state_dir(Some(dir)).expect_err("it isn't ours");
+        assert!(error.to_string().contains("is S-1-5-18, and not"), "{error}");
+    }
+
+    #[test]
+    fn a_state_directory_with_other_permissions_is_refused() {
+        let base = tempfile::tempdir().expect("directory created");
+        let dir = base.path().join("open");
+        fs::create_dir(&dir).expect("directory created");
+        let error = prepare_state_dir(Some(dir.clone())).expect_err("it is too open");
+        let expected = StateDirError::WrongPermissions { dir };
+        assert_eq!(error.to_string(), expected.to_string());
+    }
+
+    #[test]
+    fn an_administrator_only_uses_a_state_file_in_its_own_directory() {
+        let base = tempfile::tempdir().expect("directory created");
+        let dir = base.path().join("ours");
+        let check = |file: PathBuf| check_state_file(&file, Some(&dir));
+        check(dir.join("state")).expect("it is in our directory");
+        for file in [base.path().join("state"), dir.join(r"..\state")] {
+            let is_refused = check(file.clone()).is_err();
+            let ours = is_administrator().expect("we know who we are");
+            assert_eq!(is_refused, ours, "{}", file.display());
+        }
+    }
+}

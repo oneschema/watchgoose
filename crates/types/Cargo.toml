@@ -12,6 +12,7 @@ publish.workspace = true
 [dependencies]
 serde_bser.workspace = true
 thiserror.workspace = true
+watchy-types-versions.workspace = true
 
 [lints]
 workspace = true

@@ -12,9 +12,30 @@
 // </llm-prose>
 #![cfg_attr(all(test, not(target_os = "linux")), expect(dead_code))]
 
-pub mod bser;
-pub mod codec;
-pub mod json;
-pub mod pdu;
-pub mod utf8;
-pub mod value;
+mod bser;
+mod build;
+mod cli;
+mod codec;
+mod commands;
+mod connection;
+mod conversation;
+mod display;
+mod environment;
+mod error;
+mod events;
+mod heap;
+mod json;
+mod lock;
+mod logging;
+mod own_files;
+mod paths;
+mod pdu;
+mod peer;
+mod runtime;
+mod server;
+mod session;
+mod system;
+mod utf8;
+mod value;
+
+pub use cli::main;

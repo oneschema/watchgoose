@@ -2,7 +2,7 @@
 
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "crates/types/versions"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,17 +13,22 @@ publish = false
 
 [workspace.dependencies]
 anyhow = "1"
+clap = { version = "4.6", features = ["derive"] }
 dhat = "0.3.3"
 dispatch2 = { version = "0.3.1", default-features = false, features = ["std"] }
+dunce = "1.0.5"
 globset = "0.4.22"
 hegeltest = "0.54.8"
 iddqd = "0.5.4"
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 kstat-rs = "0.2.5"
 libc = "0.2"
+nix = { version = "0.32", features = ["user"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFString"] }
 objc2-core-services = { version = "0.3.2", default-features = false, features = ["std", "FSEvents", "dispatch2"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSError", "NSFileManager", "NSPathUtilities", "NSString", "NSURL"] }
 rustix = { version = "1.1.7", features = ["event", "fs", "pipe", "process", "time"] }
+schemars = "1.2.3"
 serde = { version = "1", features = ["derive"] }
 serde_bser = "0.4"
 # <llm-prose>
@@ -41,12 +46,15 @@ thiserror = "2"
 # </llm-prose>
 tokio = "1.55"
 tokio-util = "0.7.20"
+tracing = { version = "0.1.45", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["registry", "std"] }
 unicode-normalization = "0.1"
 watchy = { path = "crates/watchy" }
 watchy-core = { path = "crates/core" }
 watchy-sim = { path = "crates/sim" }
 watchy-sys = { path = "crates/sys" }
 watchy-types = { path = "crates/types" }
+watchy-types-versions = { path = "crates/types/versions" }
 windows-sys = { version = "0.61.2", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_WindowsProgramming"] }
 
 [workspace.lints.rust]
@@ -55,6 +63,16 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(watchy_nightl
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "warn"
 wildcard_enum_match_arm = "warn"
+
+# <llm-prose>
+# A panic aborts the process. The doc of `exit_on_panic` in crates/cli/src/cli/daemon.rs
+# says why.
+# </llm-prose>
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
 
 [profile.test]
 opt-level = 2
