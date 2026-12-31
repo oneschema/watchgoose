@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MPL-2.0
+
+/.venv/
+/.cache/
+/output/
+/*.egg-info/
+__pycache__/

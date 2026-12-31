@@ -1,0 +1,46 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+
+/* <llm-prose>
+   The licenses of the fonts are next to them. The site's README says how the files were made.
+   </llm-prose> */
+
+@font-face {
+    font-family: "Noto Sans";
+    src: url("../fonts/NotoSans.woff2") format("woff2");
+    font-weight: 100 900;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Noto Sans";
+    src: url("../fonts/NotoSans-Italic.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: italic;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Lilex";
+    src: url("../fonts/Lilex.woff2") format("woff2");
+    font-weight: 100 700;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Lilex";
+    src: url("../fonts/Lilex-Italic.woff2") format("woff2");
+    font-weight: 100 700;
+    font-style: italic;
+    font-display: swap;
+}
+
+/* <llm-prose>
+   The check mark in Lilex looks like a square root, so this one comes from Adwaita Mono.
+   </llm-prose> */
+@font-face {
+    font-family: "Lilex";
+    src: url("../fonts/AdwaitaMono-check.woff2") format("woff2");
+    font-weight: 100 700;
+    font-display: swap;
+    unicode-range: U+2713;
+}

@@ -1,0 +1,722 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+
+/* --- Colors and fonts --- */
+
+:root {
+    --md-text-font: "Noto Sans", system-ui, sans-serif;
+    --md-code-font: "Lilex", ui-monospace, monospace;
+}
+
+[data-md-color-scheme="default"] {
+    --paper: #ffffff;
+    --band: #edf5ef;
+    --band-strong: #d9e9de;
+    --line: #b4c9bb;
+    --tick: #7f9a88;
+    --ink: #15241c;
+    --ink-soft: #4c6155;
+    --mark: #0b6a40;
+    --added: #0a5aa6;
+    --changed: #8a4d00;
+    --removed: #a51d5a;
+    --string: #35586f;
+}
+
+[data-md-color-scheme="slate"] {
+    --paper: #1f2b25;
+    --band: #293730;
+    --band-strong: #35463d;
+    --line: #475f52;
+    --tick: #7a9585;
+    --ink: #dfe8e3;
+    --ink-soft: #adbfb4;
+    --mark: #93cfae;
+    --added: #93c3f7;
+    --changed: #e8b566;
+    --removed: #f08db3;
+    --string: #b3cddd;
+}
+
+/* <llm-prose>
+   The theme reads its colors from these.
+   </llm-prose> */
+[data-md-color-scheme] {
+    --md-default-fg-color: var(--ink);
+    --md-default-fg-color--light: var(--ink-soft);
+    --md-default-fg-color--lighter: var(--tick);
+    --md-default-fg-color--lightest: var(--band-strong);
+    --md-default-bg-color: var(--paper);
+    --md-default-bg-color--light: var(--paper);
+    --md-primary-fg-color: var(--mark);
+    --md-primary-bg-color: var(--paper);
+    --md-accent-fg-color: var(--mark);
+    --md-accent-fg-color--transparent: var(--band-strong);
+    --md-accent-bg-color: var(--paper);
+    --md-typeset-color: var(--ink);
+    --md-typeset-a-color: var(--mark);
+    --md-typeset-table-color: var(--line);
+    --md-typeset-table-color--light: var(--band);
+    --md-code-fg-color: var(--ink);
+    --md-code-bg-color: var(--band);
+    --md-code-bg-color--light: var(--band);
+    --md-code-bg-color--lighter: var(--band);
+    --md-code-hl-color: var(--mark);
+    --md-code-hl-color--light: var(--band-strong);
+    --md-code-hl-comment-color: var(--ink-soft);
+    --md-code-hl-constant-color: var(--ink);
+    --md-code-hl-function-color: var(--ink);
+    --md-code-hl-generic-color: var(--ink);
+    --md-code-hl-keyword-color: var(--mark);
+    --md-code-hl-name-color: var(--ink);
+    --md-code-hl-number-color: var(--string);
+    --md-code-hl-operator-color: var(--ink-soft);
+    --md-code-hl-punctuation-color: var(--ink-soft);
+    --md-code-hl-special-color: var(--string);
+    --md-code-hl-string-color: var(--string);
+    --md-code-hl-variable-color: var(--ink);
+}
+
+[data-md-color-scheme="slate"] :is(.md-header__title, h1, h2, h3, h4, h5, h6) {
+    color: var(--ink);
+}
+
+::selection {
+    background-color: var(--band-strong);
+}
+
+/* --- Text --- */
+
+.md-grid {
+    max-width: 68rem;
+}
+
+.md-typeset {
+    font-size: 0.8rem;
+    line-height: 1.65;
+    letter-spacing: 0;
+}
+
+/* <llm-prose>
+   Text has short lines, while tables, code and output can use the whole width.
+   </llm-prose> */
+.md-content__inner > :is(p, ul, ol, dl, blockquote, h1, h2, h3, h4, h5, h6) {
+    max-width: 36rem;
+}
+
+.md-typeset h1 {
+    font-family: var(--md-code-font-family);
+    font-size: 1.55rem;
+    font-weight: 500;
+    line-height: 1.25;
+    margin-bottom: 0.8em;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+}
+
+.md-typeset h2 {
+    margin-top: 2.2em;
+    font-size: 1.2rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+}
+
+.md-typeset h3 {
+    font-size: 0.95rem;
+    font-weight: 650;
+}
+
+/* <llm-prose>
+   Otherwise, the hidden link can take a line of its own after a long heading.
+   </llm-prose> */
+.md-typeset .headerlink {
+    position: absolute;
+}
+
+.md-typeset :is(h1, h2, h3, h4, th, .admonition-title, summary) code {
+    padding: 0;
+    color: inherit;
+    background: none;
+}
+
+.md-typeset a:not(.md-button, .headerlink) {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+}
+
+.md-typeset a:not(.md-button, .headerlink):is(:hover, :focus-visible) {
+    text-decoration-thickness: 2px;
+}
+
+.md-typeset code {
+    padding: 0.1em 0.3em;
+    font-size: 0.875em;
+    border-radius: 0.1rem;
+}
+
+.md-typeset pre {
+    line-height: 1.55;
+}
+
+.md-typeset pre > code {
+    padding: 0.9em 1.1em;
+    font-size: 0.68rem;
+    border-radius: 0.1rem;
+}
+
+@media screen and (max-width: 44.984375em) {
+    .md-typeset pre > code {
+        font-size: 0.62rem;
+    }
+}
+
+.md-code__button {
+    color: var(--tick);
+}
+
+/* <llm-prose>
+   The prompt is separate from the command, so that a reader sees what to type.
+   </llm-prose> */
+.highlight .gp {
+    color: var(--mark);
+    user-select: none;
+}
+
+.md-typeset p:has(> .md-button) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    max-width: none;
+}
+
+.md-typeset .md-button {
+    padding: 0.5em 1.1em;
+    font-weight: 600;
+    color: var(--mark);
+    background: none;
+    border: 1px solid currentcolor;
+    border-radius: 0.1rem;
+}
+
+.md-typeset .md-button:is(:hover, :focus) {
+    color: var(--mark);
+    background-color: var(--band);
+    opacity: 1;
+}
+
+.md-typeset .md-button--primary,
+.md-typeset .md-button--primary:is(:hover, :focus) {
+    color: var(--paper);
+    background-color: var(--mark);
+    border-color: var(--mark);
+}
+
+.js .md-typeset .tabbed-labels::before {
+    height: 3px;
+    background-color: var(--mark);
+}
+
+/* --- Header --- */
+
+/* <llm-prose>
+   The lower edge is a scale. The hairline on it shows how far down the page you are.
+   </llm-prose> */
+
+.md-header {
+    border-bottom: 1px solid var(--tick);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+.md-header--shadow {
+    box-shadow: none;
+}
+
+.md-header::before {
+    position: absolute;
+    inset: auto 0 0;
+    height: 0.4rem;
+    pointer-events: none;
+    content: "";
+    background:
+        repeating-linear-gradient(to right, var(--tick) 0 1px, transparent 1px 5rem),
+        repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 0.5rem) bottom / 100% 0.2rem no-repeat;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: scroll()) {
+        .md-header::after {
+            position: absolute;
+            bottom: -0.15rem;
+            left: 0;
+            width: 2px;
+            height: 0.7rem;
+            pointer-events: none;
+            content: "";
+            background-color: var(--mark);
+            animation: read linear both;
+            animation-timeline: scroll(root);
+        }
+    }
+}
+
+@keyframes read {
+    to {
+        left: calc(100% - 2px);
+    }
+}
+
+.md-header__topic:first-child {
+    font-family: var(--md-code-font-family);
+    font-weight: 600;
+}
+
+.logo__mark {
+    fill: var(--mark);
+}
+
+.md-tabs {
+    border-bottom: 1px solid var(--line);
+}
+
+.md-tabs__item--active {
+    border-bottom: 3px solid var(--mark);
+}
+
+/* <llm-prose>
+   Without a link to the repository, the theme keeps an empty column for it.
+   </llm-prose> */
+.md-header__source:not(:has(*)) {
+    display: none;
+}
+
+/* --- Navigation --- */
+
+/* <llm-prose>
+   Each entry has a tick, and the current one has a long tick.
+   </llm-prose> */
+
+.md-nav__list {
+    gap: 0;
+}
+
+[dir="ltr"] .md-nav__list .md-nav__list {
+    margin-left: 0;
+}
+
+.md-nav__link {
+    --indent: 1.1rem;
+    position: relative;
+    padding: 0.28rem 0.4rem 0.28rem var(--indent);
+    margin-inline: 0;
+    border-radius: 0;
+}
+
+.md-nav--secondary .md-nav__link {
+    padding: 0.2rem 0.4rem 0.2rem var(--indent);
+    margin-inline: 0;
+}
+
+.md-nav--secondary .md-nav .md-nav__link {
+    --indent: 1.8rem;
+}
+
+@media screen and (min-width: 76.25em) {
+    .md-sidebar--primary .md-sidebar__inner {
+        padding-left: 1rem;
+    }
+}
+
+/* <llm-prose>
+   On smaller screens, the navigation is a drawer with all groups in it.
+   </llm-prose> */
+@media screen and (max-width: 76.234375em) {
+    .md-nav--primary {
+        margin-inline: 0.6rem;
+    }
+
+    .md-nav--primary .md-nav__link {
+        --indent: 0.2rem;
+        margin-inline: 0;
+    }
+
+    .md-nav--primary .md-nav__link[href]::before {
+        display: none;
+    }
+
+    .md-nav--primary .md-nav .md-nav__link {
+        --indent: 1.3rem;
+    }
+
+    .md-nav--primary .md-nav .md-nav__link[href]::before {
+        display: block;
+        left: 0.2rem;
+    }
+}
+
+@media screen and (max-width: 59.984375em) {
+    .md-sidebar--secondary .md-nav--secondary {
+        padding-inline: 0.6rem;
+    }
+}
+
+.md-nav--secondary .md-nav__title {
+    padding-inline: 0;
+    margin-inline: 0;
+}
+
+.md-nav__link[href]::before {
+    position: absolute;
+    top: calc(0.28rem + 0.65em);
+    left: 0;
+    width: 0.5rem;
+    height: 1px;
+    content: "";
+    background-color: var(--tick);
+}
+
+.md-nav--secondary .md-nav__link[href]::before {
+    top: calc(0.2rem + 0.65em);
+}
+
+.md-nav--secondary .md-nav .md-nav__link[href]::before {
+    width: 0.25rem;
+}
+
+.md-nav .md-nav__item .md-nav__link--active[href]::before {
+    width: 0.9rem;
+    height: 3px;
+    margin-top: -1px;
+    background-color: var(--mark);
+}
+
+.md-nav .md-nav__item .md-nav__link--active {
+    font-weight: 650;
+    background: none;
+}
+
+.md-nav--primary .md-nav__link[href]:is(:hover, :focus):not(.md-nav__link--active) {
+    color: var(--mark);
+    background: none;
+}
+
+/* --- Tables --- */
+
+.md-typeset table:not([class]) {
+    font-size: 0.72rem;
+    line-height: 1.55;
+    border: 0;
+    border-block: 1px solid var(--tick);
+    border-radius: 0;
+}
+
+.md-typeset table:not([class]) th {
+    padding: 0.5em 1em;
+    font-weight: 650;
+    vertical-align: bottom;
+    background-color: var(--band);
+}
+
+.md-typeset table:not([class]) td {
+    min-width: 6rem;
+    padding: 0.55em 1em;
+    border-color: var(--line);
+}
+
+/* <llm-prose>
+   A name such as `mtime_ms` is only useful in one piece.
+   </llm-prose> */
+.md-typeset table:not([class]) td:first-child code {
+    white-space: nowrap;
+}
+
+/* <llm-prose>
+   A phone shows two columns, and scrolls to the others.
+   </llm-prose> */
+@media screen and (max-width: 44.984375em) {
+    .md-typeset table:not([class]) :is(th, td) {
+        padding-inline: 0.7em;
+    }
+
+    .md-typeset table:not([class]) td + td {
+        min-width: 7.5rem;
+    }
+}
+
+/* --- Notes --- */
+
+.md-typeset :is(.admonition, details)[class] {
+    --kind: var(--mark);
+    max-width: 40rem;
+    padding: 0 0 0.1rem;
+    margin: 1.6em 0;
+    font-size: inherit;
+    background: none;
+    border-bottom: 1px solid var(--kind);
+    border-radius: 0;
+}
+
+.md-typeset :is(.warning, .limit)[class] {
+    --kind: var(--changed);
+}
+
+.md-typeset :is(.danger, .failure, .bug)[class] {
+    --kind: var(--removed);
+}
+
+.md-typeset :is(.admonition, details) > :is(.admonition-title, summary) {
+    padding: 0 1.3rem;
+    margin: 0 0 0.5em;
+    font-weight: 650;
+    color: var(--kind);
+}
+
+.md-typeset .admonition > .admonition-title {
+    padding-right: 0;
+    overflow: hidden;
+}
+
+.md-typeset details[class] > summary::after {
+    color: var(--kind);
+}
+
+.md-typeset :is(.admonition, details) > :is(.admonition-title, summary)::before {
+    top: 0.15em;
+    width: 0.95rem;
+    height: 0.95rem;
+    background-color: var(--kind);
+}
+
+.md-typeset :is(.admonition, details) > .admonition-title::after {
+    display: inline-block;
+    width: 100%;
+    height: 0.4rem;
+    margin: 0 -100% 0 0.6rem;
+    vertical-align: middle;
+    content: "";
+    background: repeating-linear-gradient(to right, var(--kind) 0 1px, transparent 1px 0.5rem);
+    opacity: 0.55;
+}
+
+.md-typeset .limit > :is(.admonition-title, summary)::before {
+    -webkit-mask-image: var(--watchy-icon--limit);
+    mask-image: var(--watchy-icon--limit);
+}
+
+:root {
+    --watchy-icon--limit: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 11h13V3h3v18h-3v-8H2z"/></svg>');
+}
+
+/* --- Marks such as *Tested*{ .yes } --- */
+
+.md-typeset em:is(.yes, .partly, .no, .unknown) {
+    font-style: normal;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.md-typeset em:is(.yes, .partly, .no, .unknown)::before {
+    margin-right: 0.4em;
+    font-family: var(--md-code-font-family);
+}
+
+.md-typeset em.yes {
+    color: var(--added);
+}
+
+.md-typeset em.yes::before {
+    content: "✓";
+}
+
+.md-typeset em.partly {
+    color: var(--changed);
+}
+
+.md-typeset em.partly::before {
+    content: "~";
+}
+
+.md-typeset em.no {
+    color: var(--removed);
+}
+
+.md-typeset em.no::before {
+    content: "×";
+}
+
+.md-typeset em.unknown {
+    color: var(--ink-soft);
+}
+
+.md-typeset em.unknown::before {
+    content: "–";
+}
+
+/* --- Lists of changes, and the scale that they are on --- */
+
+.md-typeset ul.changes {
+    max-width: none;
+    margin: 1em 0;
+    font-size: 0.72rem;
+    list-style: none;
+}
+
+.md-typeset .changes .change {
+    display: flex;
+    gap: 0.6rem;
+    align-items: baseline;
+    padding: 0.2rem 0;
+    margin: 0;
+    color: var(--kind);
+    border-bottom: 1px solid var(--line);
+}
+
+.change--added,
+.scale__tick--added {
+    --kind: var(--added);
+}
+
+.change--changed,
+.scale__tick--changed {
+    --kind: var(--changed);
+}
+
+.change--removed,
+.scale__tick--removed {
+    --kind: var(--removed);
+}
+
+.change__tick,
+.change__sign {
+    font-family: var(--md-code-font-family);
+}
+
+.change__tick {
+    min-width: 2ch;
+    color: var(--ink-soft);
+    text-align: right;
+}
+
+.change__sign {
+    font-weight: 700;
+}
+
+.change__kind {
+    min-width: 3.4rem;
+}
+
+.md-typeset .change code {
+    min-width: 0;
+    padding: 0;
+    overflow-wrap: anywhere;
+    background: none;
+}
+
+.md-typeset .scale {
+    margin: 1.6em 0;
+}
+
+.scale__ruler {
+    display: flex;
+    align-items: flex-start;
+    height: 3rem;
+}
+
+/* <llm-prose>
+   The line at the top of each tick makes the edge of the ruler.
+   </llm-prose> */
+.scale__tick {
+    position: relative;
+    flex: 1;
+    height: 100%;
+    border-top: 1px solid var(--line);
+}
+
+.scale__tick--answered {
+    border-top: 3px solid var(--ink);
+}
+
+.scale__tick::after {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 1px;
+    height: 0.5rem;
+    content: "";
+    background-color: var(--tick);
+}
+
+.scale__tick--asked::after {
+    width: 2px;
+    height: 100%;
+    background-color: var(--ink);
+}
+
+.scale__tick:is(.scale__tick--added, .scale__tick--changed, .scale__tick--removed)::after {
+    width: 4px;
+    height: 1.6rem;
+    background-color: var(--kind);
+}
+
+.scale__tick--asked:is(.scale__tick--added, .scale__tick--changed, .scale__tick--removed)::after {
+    height: 100%;
+}
+
+.scale__questions {
+    display: flex;
+    gap: 1rem;
+    justify-content: space-between;
+    padding-left: calc(var(--asked) / var(--ticks) * 100%);
+    font-size: 0.72rem;
+    line-height: 1.5;
+}
+
+.md-typeset .scale__questions p {
+    max-width: 14rem;
+    margin: 0.3rem 0 0;
+}
+
+.scale__questions p:last-child {
+    text-align: right;
+}
+
+.scale__questions strong {
+    display: block;
+    font-family: var(--md-code-font-family);
+    font-weight: 600;
+}
+
+/* --- Home page --- */
+
+.md-main__inner:has(.home) {
+    max-width: 48rem;
+}
+
+.md-typeset.home h1 {
+    margin-bottom: 0.5em;
+    font-size: clamp(1.55rem, 6vw, 2.4rem);
+}
+
+.home > h1 {
+    max-width: none;
+}
+
+.md-typeset.home > h1 + p {
+    font-size: 0.95rem;
+}
+
+.home h1 .headerlink {
+    display: none;
+}
+
+/* --- Footer --- */
+
+.md-footer-meta {
+    background-color: var(--band);
+}
+
+.md-copyright {
+    max-width: none;
+    padding: 0.4rem;
+    font-size: 0.65rem;
+}

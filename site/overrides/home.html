@@ -1,0 +1,17 @@
+{#- SPDX-License-Identifier: MPL-2.0 -#}
+
+{#- <llm-prose>
+  The home page is all in src/index.md. This only leaves out the parts that the other pages have
+  around their text.
+  </llm-prose> -#}
+
+{% extends "main.html" %}
+
+{% block container %}
+  <div class="md-content" data-md-component="content">
+    <article class="md-content__inner md-typeset home">
+      <a id="__skip" tabindex="-1"></a>
+      {{ page.content }}
+    </article>
+  </div>
+{% endblock %}
