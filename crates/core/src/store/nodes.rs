@@ -27,6 +27,8 @@ pub struct NodeId(u32);
 
 impl NodeId {
     pub(crate) const ROOT: Self = Self(0);
+    pub(crate) const FIRST: Self = Self(0);
+    pub(crate) const LAST: Self = Self(u32::MAX);
 
     pub(super) fn from_index(index: usize) -> Self {
         Self(u32::try_from(index).expect("one root has fewer than 2^32 paths"))

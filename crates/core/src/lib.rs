@@ -7,15 +7,19 @@
 //! Events can be lost or out of date, so watchy treats them only as _hints_ and stats or
 //! lists the path to see what is there.
 //!
-//! [`store`] holds the view of the watched tree.
+//! [`engine`] updates the view of the watched tree, and [`store`] holds it.
 //!
 //! See `docs/design.md` for watchy's guarantees to callers.
 // </llm-prose>
 
 #![cfg_attr(not(test), deny(clippy::print_stderr, clippy::print_stdout))]
 
+pub mod clock;
+pub mod engine;
 pub mod errno;
 pub mod path;
+pub mod platform;
 pub mod stat;
 pub mod store;
+pub mod uncovered;
 pub mod wtf8;

@@ -34,9 +34,10 @@ pub use records::{Past, Record, Records, Which};
 pub use times::{Stamp, UnixTime};
 
 use crate::{
+    clock::Setback,
     errno::Errno,
     path::{Name, PathBuilder, RelPath},
-    stat::{FileId, Stat, Timestamp},
+    stat::{DeviceId, FileId, Stat, Timestamp},
 };
 use index::{IndexRange, NodeIndex};
 use metadata::Metadata;
@@ -210,11 +211,11 @@ impl Store {
         self.last_news = self.now();
     }
 
-    pub fn doubted_nodes(&self) -> Vec<NodeId> {
+    pub(crate) fn doubted_nodes(&self) -> Vec<NodeId> {
         self.doubts.iter().map(|(id, _)| id).collect()
     }
 
-    pub fn announce_doubt(&mut self, id: NodeId) {
+    pub(crate) fn announce_doubt(&mut self, id: NodeId) {
         self.note_earlier(id, true);
         self.record_change(id);
     }
@@ -248,7 +249,7 @@ impl Store {
     /// when any of this tick's changes was found, or a time-based query can miss it. For
     /// a sync with no changes (`last_change != self.now()`), this does nothing.
     // </llm-prose>
-    pub fn record_time(&mut self, time: UnixTime) {
+    pub(crate) fn record_time(&mut self, time: UnixTime) {
         if self.last_change != self.now() {
             return;
         }
@@ -295,6 +296,10 @@ impl Store {
         path.components().try_fold(NodeId::ROOT, |parent, name| {
             self.find(Key { parent, section: Section::Listed, name })
         })
+    }
+
+    pub(crate) fn listed_in(&self, dir: NodeId, name: &Name) -> Option<NodeId> {
+        self.find(Key { parent: dir, section: Section::Listed, name: name.as_bytes() })
     }
 
     pub(crate) fn path_of(&self, id: NodeId) -> RelPath {
@@ -383,7 +388,7 @@ impl Store {
     /// Yields each readable directory's file ID and node. A returned `NodeId` is only
     /// valid for `path_of` while `dirs_version` stays the same.
     // </llm-prose>
-    pub fn dir_nodes(&self) -> impl Iterator<Item = (FileId, NodeId)> {
+    pub(crate) fn dir_nodes(&self) -> impl Iterator<Item = (FileId, NodeId)> {
         let dirs = self.nodes.iter().filter(|(_, node)| node.status.is_readable_dir());
         dirs.map(|(id, node)| (self.metadata.file_id(id, &node.stat), id))
     }
@@ -408,7 +413,7 @@ impl Store {
     // <llm-prose>
     /// This scans every node, so ask for all the IDs in one call.
     // </llm-prose>
-    pub fn leaves_with_ids<F: Fn(FileId) -> bool>(
+    pub(crate) fn leaves_with_ids<F: Fn(FileId) -> bool>(
         &self,
         is_wanted: F,
     ) -> impl Iterator<Item = (FileId, RelPath)> {
@@ -494,6 +499,26 @@ impl Store {
         changed.chain(older_doubts).filter(|(_, node)| !node.visibility.is_hidden())
     }
 
+    pub(crate) fn distrust(&mut self, setback: Setback) {
+        let can_repeat = |id: &NodeId| {
+            self.state(*id).is_some_and(|state| {
+                state.stat().is_some_and(|stat| setback.can_repeat(stat))
+            })
+        };
+        let ids = self.nodes.iter().map(|(id, _)| id);
+        let distrusted: Vec<NodeId> = ids.filter(can_repeat).collect();
+        for id in distrusted {
+            if let Status::Present(present) = &mut self.nodes.get_mut(id).status {
+                match present {
+                    Present::Leaf { is_racy }
+                    | Present::Dir { is_racy }
+                    | Present::UnreadableDir { is_racy } => *is_racy = true,
+                    Present::StatFailed => {}
+                }
+            }
+        }
+    }
+
     // <llm-prose>
     /// Records the state of a listed path and returns its previous metadata, if any.
     ///
@@ -575,6 +600,16 @@ impl Store {
         old_stat
     }
 
+    pub(crate) fn parent_has_changed_now(&self, id: NodeId) -> bool {
+        let parent = self.nodes.parent(id);
+        parent.is_some_and(|dir| self.nodes.get(dir).history.changed == self.now())
+    }
+
+    pub(crate) fn parent_device(&self, id: NodeId) -> Option<DeviceId> {
+        let parent = self.state(self.nodes.parent(id)?)?;
+        parent.stat().map(|stat| stat.id.dev)
+    }
+
     // <llm-prose>
     /// Updates the metadata of an unopened directory (whose contents are hidden) without
     /// recording a change. Call this only for unopened directories, because skipping the
@@ -583,7 +618,7 @@ impl Store {
     /// If the metadata differs, we mark the directory racy so a later `put` still records
     /// a change if its parent changes.
     // </llm-prose>
-    pub fn refresh_dir(&mut self, id: NodeId, stat: Stat, is_racy: bool) {
+    pub(crate) fn refresh_dir(&mut self, id: NodeId, stat: Stat, is_racy: bool) {
         let old = self.state(id).expect("only a known directory is refreshed");
         let has_changed = old.stat() != Some(&stat);
         let is_racy = is_racy || has_changed || old.is_racy();
@@ -730,7 +765,7 @@ impl Store {
     /// Records a transient path as a new deletion, even if it already has a tombstone.
     /// Panics if `path` is listed.
     // </llm-prose>
-    pub fn note_transient(&mut self, path: &RelPath) {
+    pub(crate) fn note_transient(&mut self, path: &RelPath) {
         assert_eq!(self.listed(path), None, "a transient path is gone");
         let mut id = NodeId::ROOT;
         let mut dir = RelPath::root();
@@ -744,7 +779,7 @@ impl Store {
         self.record_transient(id);
     }
 
-    pub fn start_transients(&self, top: &RelPath) -> Vec<NodeId> {
+    pub(crate) fn start_transients(&self, top: &RelPath) -> Vec<NodeId> {
         if self.tombstone_count() == 0 {
             return Vec::new();
         }
@@ -755,7 +790,7 @@ impl Store {
     /// When a directory is moved away and back, there is no event for its contents, so
     /// deleted files inside it may have been back for a while too.
     // </llm-prose>
-    pub fn note_next_transient(&mut self, pending: &mut Vec<NodeId>) -> bool {
+    pub(crate) fn note_next_transient(&mut self, pending: &mut Vec<NodeId>) -> bool {
         let Some(id) = pending.pop() else { return false };
         pending.extend(self.all_children(id));
         if self.nodes.get(id).status.tombstone().is_some() {
@@ -766,6 +801,11 @@ impl Store {
 
     pub fn tombstone_count(&self) -> usize {
         self.tombstones.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn slot_count(&self) -> usize {
+        self.nodes.slot_count()
     }
 
     pub(crate) fn hides_contents(&self, id: NodeId) -> bool {
@@ -842,7 +882,7 @@ impl Store {
         self.prune(oldest);
     }
 
-    pub fn prune_tombstones_until(&mut self, time: UnixTime) {
+    pub(crate) fn prune_tombstones_until(&mut self, time: UnixTime) {
         let is_old = |id: &NodeId| {
             self.times.stamp(self.nodes.get(*id).history.changed).found_by <= time
         };
@@ -860,7 +900,7 @@ impl Store {
     /// This makes `since` return `None` for earlier ticks, marks `records_since`
     /// incomplete (see `forgotten`), and counts as a change.
     // </llm-prose>
-    pub fn forget_history(&mut self, time: UnixTime) {
+    pub(crate) fn forget_history(&mut self, time: UnixTime) {
         self.note_news();
         self.forget_through(self.now());
         // <llm-prose>
@@ -1406,7 +1446,8 @@ impl Evidence {
 ///
 /// `is_racy` is true when a later change could leave identical metadata, making the next
 /// `Store::put` record a change even if the metadata matches. It is set for very recent
-/// timestamps (see `Stat::is_racy_when_observed_at`).
+/// timestamps (see `Stat::is_racy_when_observed_at`) or after a system clock setback (see
+/// `Store::distrust`).
 // </llm-prose>
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -1441,7 +1482,7 @@ impl State {
         Self::Dir { stat, is_racy: stat.is_racy_when_observed_at(observed) }
     }
 
-    pub fn unreadable_dir(stat: Stat, observed: Timestamp, error: Errno) -> Self {
+    pub(crate) fn unreadable_dir(stat: Stat, observed: Timestamp, error: Errno) -> Self {
         let is_racy = stat.is_racy_when_observed_at(observed);
         Self::UnreadableDir { stat, is_racy, error }
     }
@@ -1477,6 +1518,22 @@ impl State {
     // </llm-prose>
     pub(crate) fn looks_like(&self, other: &Self) -> bool {
         (self.stat(), self.error()) == (other.stat(), other.error())
+    }
+
+    pub(crate) fn differs_only_by_contents(&self, new: &Self) -> bool {
+        match (self, new) {
+            (Self::Dir { stat: old, .. }, Self::Dir { stat: new, .. }) => {
+                let Stat { size, nlink, mtime, ctime, .. } = *new;
+                Stat { size, nlink, mtime, ctime, ..*old } == *new
+            }
+            (
+                Self::Leaf { .. }
+                | Self::Dir { .. }
+                | Self::UnreadableDir { .. }
+                | Self::StatFailed(_),
+                _,
+            ) => false,
+        }
     }
 
     // <llm-prose>
