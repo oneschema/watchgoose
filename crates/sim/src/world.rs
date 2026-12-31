@@ -13,8 +13,8 @@
 use crate::{
     dirs::ListedMetadata,
     fs::{
-        Body, CaseRule, Dirent, EMFILE, Effect, Object, Op, Place, PortFailure, SimFs,
-        TOP, Version,
+        Body, CaseRule, Dirent, EBUSY, EMFILE, Effect, Object, Op, Place, PortFailure,
+        SimFs, TOP, Version,
     },
     fsevents::{EventNumber, FseventsKernel, Spelling},
     inotify::InotifyKernel,
@@ -22,6 +22,7 @@ use crate::{
     owed::{Report, Sign},
     path::SimPath,
     ports::{PortKernel, SentEvent},
+    windows::WindowsKernel,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -35,7 +36,7 @@ use watchy_core::{
     errno::Errno,
     kqueue::RegistrationId,
     path::RelPath,
-    stat::{Ino, Stat},
+    stat::{Ino, Stat, Timestamp},
 };
 
 pub type SharedWorld = Rc<RefCell<World>>;
@@ -99,12 +100,13 @@ pub enum System {
     Linux,
     MacOs,
     Illumos,
+    Windows,
 }
 
 impl System {
     fn reports_writes_at_close(self) -> bool {
         match self {
-            Self::MacOs => true,
+            Self::MacOs | Self::Windows => true,
             Self::Linux | Self::Illumos => false,
         }
     }
@@ -115,7 +117,7 @@ impl System {
     pub(crate) fn reports_every_link(self) -> bool {
         match self {
             Self::Illumos => true,
-            Self::Linux | Self::MacOs => false,
+            Self::Linux | Self::MacOs | Self::Windows => false,
         }
     }
 }
@@ -126,6 +128,7 @@ pub struct World {
     pub inotify: InotifyKernel,
     pub ports: PortKernel,
     pub fsevents: FseventsKernel,
+    pub windows: WindowsKernel,
     pub kqueues: Vec<KqueueKernel>,
     // <llm-prose>
     /// Withholds macOS kqueue notes from the parent directory on mount.
@@ -186,6 +189,11 @@ pub struct World {
     // </llm-prose>
     pub(crate) look_alikes: BTreeSet<Object>,
     // <llm-prose>
+    /// Directories whose timestamps ReFS updated when a deleted file's last file handle
+    /// closed, which generates no event for watchy.
+    // </llm-prose>
+    pub(crate) late_times: BTreeMap<Object, Timestamp>,
+    // <llm-prose>
     /// Paths changed by `Op::RollBack`: they can match what watchy last read.
     // </llm-prose>
     pub(crate) rolled_back: BTreeSet<RelPath>,
@@ -220,6 +228,7 @@ impl World {
             inotify: InotifyKernel::default(),
             ports: PortKernel::default(),
             fsevents: FseventsKernel::default(),
+            windows: WindowsKernel::default(),
             kqueues: Vec::new(),
             hides_mounts_from_parent: false,
             descriptor_limit: usize::MAX,
@@ -245,6 +254,7 @@ impl World {
             linked: BTreeSet::new(),
             ever_linked: BTreeSet::new(),
             look_alikes: BTreeSet::new(),
+            late_times: BTreeMap::new(),
             rolled_back: BTreeSet::new(),
             failed_removals: BTreeSet::new(),
             changes: 0,
@@ -353,8 +363,8 @@ impl World {
     }
 
     // <llm-prose>
-    /// Because macOS reports a write only when the file closes, watchy may not have the
-    /// latest contents for these files yet.
+    /// Because macOS and Windows report a write only when the file closes, watchy may not
+    /// have the latest contents for these files yet.
     // </llm-prose>
     pub(crate) fn unreported_writes(&self) -> BTreeSet<Object> {
         if self.system.reports_writes_at_close() {
@@ -502,7 +512,8 @@ impl World {
             }
         }
         let before_rollback = (*op == Op::RollBack).then(|| contents(&self.fs));
-        let effects = self.fs.apply(op);
+        let is_refused = self.windows.has_pending_delete(&self.fs) && puts_at_root(op);
+        let effects = if is_refused { Err(EBUSY) } else { self.fs.apply(op) };
         if let Some(before) = before_rollback {
             self.note_rollback(&before);
         }
@@ -539,6 +550,10 @@ impl World {
             .extend(look_alikes.filter_map(|(stat, _)| self.fs.object_of(stat)));
     }
 
+    // <llm-prose>
+    /// On ReFS, closing a deleted file also updates its directory's timestamps, so this
+    /// mutates `self.fs` in addition to recording known limits.
+    // </llm-prose>
     fn note_known_limits(&mut self, effect: &Effect) {
         match effect {
             Effect::Linked(entry) => {
@@ -558,6 +573,15 @@ impl World {
             {
                 self.linked.extend(self.fs.object(*ino));
             }
+            Effect::ClosedAfterDelete(dir)
+                if self.system == System::Windows && self.windows.closes_move_times =>
+            {
+                self.fs.move_times(*dir);
+                self.touched.add_aliases(&self.fs, *dir);
+                let written = self.fs.stat_inode(*dir).mtime;
+                let dir = self.fs.object(*dir);
+                self.late_times.extend(dir.map(|dir| (dir, written)));
+            }
             Effect::Created(_)
             | Effect::Removed { .. }
             | Effect::Renamed { .. }
@@ -566,6 +590,7 @@ impl World {
             | Effect::WrittenWhileOpen(_)
             | Effect::WrittenWithoutName(_)
             | Effect::ClosedAfterWrite(_)
+            | Effect::ClosedAfterDelete(_)
             | Effect::AttributesChanged(_)
             | Effect::MountChanged(_)
             | Effect::UnmountAttempted
@@ -593,6 +618,12 @@ impl World {
             self.inotify.deliver(&self.fs, &effect);
             self.ports.deliver(&self.fs, &effect);
             self.fsevents.deliver(&self.fs, &effect);
+            let has_had_links = if let Effect::ClosedAfterWrite(ino) = &effect {
+                self.fsevents.was_linked(*ino)
+            } else {
+                false
+            };
+            self.windows.deliver(&self.fs, &effect, has_had_links);
             for kqueue in &mut self.kqueues {
                 kqueue.deliver(&self.fs, &effect, self.hides_mounts_from_parent);
             }
@@ -621,10 +652,13 @@ impl World {
                 self.fsevents.reports()
             }
             System::Illumos => Vec::new(),
+            System::Windows => {
+                self.windows.reports(&self.fs, effect, self.root_ino().ok())
+            }
         };
         for change in &self.name_changes[first_new..] {
             let (has_name, event) = match self.system {
-                System::Linux => (change.has_event, None),
+                System::Linux | System::Windows => (change.has_event, None),
                 System::MacOs => {
                     let event = self.fsevents.event_about(&change.path_in_event);
                     (event.is_some(), event)
@@ -729,6 +763,7 @@ impl World {
             | Effect::WrittenWhileOpen(_)
             | Effect::WrittenWithoutName(_)
             | Effect::ClosedAfterWrite(_)
+            | Effect::ClosedAfterDelete(_)
             | Effect::AttributesChanged(_)
             | Effect::MountChanged(_)
             | Effect::UnmountAttempted
@@ -739,6 +774,7 @@ impl World {
             .filter(|ino| self.fs.entries(*ino).is_ok())
             .flat_map(|ino| self.fs.paths_below(ino))
             .collect();
+        let root = self.root_ino().ok();
         for entry in entries {
             for path in self.fs.paths_in_root(&entry.place()) {
                 let has_event = !self.fs.is_remote(entry.dir)
@@ -746,6 +782,9 @@ impl World {
                         System::Linux => self.inotify.names_change(entry, &path),
                         System::MacOs => self.fsevents.names_change(effect),
                         System::Illumos => self.ports.reports_move(effect),
+                        System::Windows => self
+                            .windows
+                            .names_change(&self.fs, root, effect, entry, &path),
                     };
                 self.name_changes.push(NameChange {
                     contents: contents
@@ -753,7 +792,21 @@ impl World {
                         .map(|below| path.join_path(below))
                         .collect(),
                     path_in_event: self.fsevents.spelled(effect, entry, &path),
+                    path,
                     has_event,
+                });
+            }
+        }
+        if self.system == System::Windows
+            && let Effect::Renamed { to, replaced: Some(replaced), .. } = effect
+            && replaced.entry.name != to.name
+        {
+            for path in self.fs.paths_in_root(&replaced.entry.place()) {
+                self.name_changes.push(NameChange {
+                    contents: Vec::new(),
+                    path_in_event: path.clone(),
+                    path,
+                    has_event: false,
                 });
             }
         }
@@ -770,6 +823,7 @@ impl World {
 
 #[derive(Clone, Debug)]
 pub(crate) struct NameChange {
+    pub(crate) path: RelPath,
     pub(crate) path_in_event: RelPath,
     // <llm-prose>
     /// For a moved directory, the paths below `path` right before or right after the
@@ -899,9 +953,13 @@ impl Touched {
             }
             Effect::WrittenWithoutName(ino) => self.add_aliases(fs, *ino),
             // <llm-prose>
-            // `ClosedAfterWrite`'s write was already recorded when it happened.
+            // `ClosedAfterWrite`'s write was already recorded when it happened, and
+            // `note_known_limits` adds the directory whose timestamps `ClosedAfterDelete`
+            // updates.
             // </llm-prose>
-            Effect::ClosedAfterWrite(_) | Effect::UnmountAttempted => {}
+            Effect::ClosedAfterWrite(_)
+            | Effect::ClosedAfterDelete(_)
+            | Effect::UnmountAttempted => {}
             Effect::RolledBack => {
                 self.subtrees.insert(SimPath::top());
                 let live = fs.live_paths().into_iter();
@@ -973,4 +1031,32 @@ fn contents(fs: &SimFs) -> BTreeMap<SimPath, (Stat, Version)> {
         Some((path, (fs.stat_inode(ino), fs.inode(ino)?.version)))
     })
     .collect()
+}
+
+fn puts_at_root(op: &Op) -> bool {
+    match op {
+        Op::Create(to)
+        | Op::Mkdir(to)
+        | Op::Symlink(to)
+        | Op::Link(_, to)
+        | Op::Rename(_, to) => *to == SimPath::root(),
+        Op::Remove(_)
+        | Op::Exchange(..)
+        | Op::Write(_)
+        | Op::WriteKeepingTimes(_)
+        | Op::Open(_)
+        | Op::WriteOpen(_)
+        | Op::Close(_)
+        | Op::Chmod(..)
+        | Op::SetMtimeAhead(..)
+        | Op::AdvanceClock(_)
+        | Op::TurnBackClock(_)
+        | Op::SetClockAhead(_)
+        | Op::Mount(_)
+        | Op::Unmount(_)
+        | Op::FailToUnmount
+        | Op::FailInPorts(..)
+        | Op::TakeSnapshot
+        | Op::RollBack => false,
+    }
 }

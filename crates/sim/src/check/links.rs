@@ -6,7 +6,7 @@ use crate::{
         coverage::looks_at,
         seen::{everything, walk},
     },
-    fs::SimFs,
+    fs::{SimFs, ino_of},
     platform::SimPlatform,
     world::Touched,
 };
@@ -24,6 +24,7 @@ impl<P: SimPlatform> Checker<P> {
         let mut world = self.world.borrow_mut();
         let linked = mem::take(&mut world.linked);
         self.held_writes = world.unreported_writes();
+        self.windows.late_times.append(&mut world.late_times);
         let uncovered = self.engine.uncovered().iter();
         self.known_links = uncovered
             .filter(|(_, reason)| *reason == Uncovered::SeveralLinks)
@@ -111,7 +112,7 @@ impl<P: SimPlatform> Checker<P> {
             .values()
             .filter_map(State::stat)
             .filter(|stat| stat.kind != FileKind::Dir && stat.nlink > 1)
-            .map(|stat| stat.id.ino)
+            .map(|stat| ino_of(stat.id))
             .collect();
         self.hidden_links.retain(|file| {
             let settled_names = self.discoverable.get(file).map_or(0, |paths| {

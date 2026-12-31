@@ -23,10 +23,24 @@ pub(super) struct Losses {
     /// events were lost, the next barrier fails with the same error.
     // </llm-prose>
     last_errors: BTreeSet<Errno>,
+    // <llm-prose>
+    /// On Windows, a dead watch keeps failing with one of these until watchy reopens the
+    /// root.
+    // </llm-prose>
+    since_open: BTreeSet<Errno>,
     pub(super) unexplained: Option<LossReason>,
 }
 
 impl Losses {
+    pub(super) fn note_root<T>(&mut self, root: &Result<T, Errno>) {
+        match root {
+            Ok(_) => self.since_open.clear(),
+            Err(error) => {
+                self.since_open.insert(*error);
+            }
+        }
+    }
+
     pub(super) fn note_barrier(
         &mut self,
         world: &World,
@@ -52,7 +66,9 @@ impl Losses {
             Err(LossReason::SystemCall(error)) => {
                 !faults.is_empty()
                     || now.refused_descriptors > before.refused_descriptors
+                    || self.since_open.contains(&error)
                     || self.last_errors.contains(&error)
+                    || world.windows.has_deleted_root(&world.fs)
             }
             // <llm-prose>
             // The simulated kernels never generate enough events for `TooManyEvents`, and
@@ -73,7 +89,10 @@ impl Losses {
             Err(LossReason::LossUnknown(error)) => {
                 self.last_errors.insert(error);
             }
-            Err(LossReason::SystemCall(_)) => self.last_errors.extend(faults),
+            Err(LossReason::SystemCall(error)) => {
+                self.since_open.insert(error);
+                self.last_errors.extend(faults);
+            }
             Err(
                 LossReason::TimedOut
                 | LossReason::OutOfMemory

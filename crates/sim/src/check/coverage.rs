@@ -2,7 +2,7 @@
 
 use crate::{
     check::{Checker, seen::Seen},
-    fs::Place,
+    fs::{Place, ino_of},
     path::SimPath,
     platform::SimPlatform,
     world::System,
@@ -44,6 +44,7 @@ impl<P: SimPlatform> Checker<P> {
         let has_old_number = uncovered(first) == Some(Uncovered::SeveralLinks)
             && !self.has_had_links(first);
         let is_same_file = object(real, first) == object(seen, first) && !has_old_number;
+        let reads_journal = self.windows.reads_journal();
         let dir = first.parent().and_then(|dir| uncovered(&dir));
         // <llm-prose>
         // With `Refused` or `NoEvents`, any change inside the directory can be missing.
@@ -60,9 +61,23 @@ impl<P: SimPlatform> Checker<P> {
                 | Uncovered::Unregistered
                 | Uncovered::KeepsChanging,
             ) => !is_same_file,
+            // <llm-prose>
+            // With `UnreportedDeletes`, only deletions have no event, so only a deleted
+            // name can be out of date. Because the journal records every deletion, watchy
+            // still finds the deletion while reading the journal.
+            // </llm-prose>
+            Some(Uncovered::UnreportedDeletes) => {
+                !reads_journal && !real.contains_key(first)
+            }
             None => false,
         };
+        // <llm-prose>
+        // With `UnreportedDeletes`, a deletion inside the directory updates its metadata
+        // without an event, which excuses stale metadata on the same directory but not a
+        // new directory at the path.
+        // </llm-prose>
         let is_first_uncovered = match uncovered(first) {
+            Some(Uncovered::UnreportedDeletes) => !reads_journal && is_same_file,
             // <llm-prose>
             // Watchy also assigns `SeveralLinks` when a new file reuses the inode number
             // of an old file with several links. Writes to the new file still generate
@@ -104,13 +119,17 @@ impl<P: SimPlatform> Checker<P> {
             let is_possible = match reason {
                 Uncovered::Unsettled => world.system == System::Illumos,
                 Uncovered::Unregistered => world.system == System::MacOs,
+                Uncovered::UnreportedDeletes => {
+                    world.system == System::Windows
+                        && !world.windows.file_system.reports_every_delete()
+                }
                 // <llm-prose>
                 // The mount table records paths, whereas a stat goes through an open
                 // directory that may have been moved before something was mounted in it.
                 // </llm-prose>
                 Uncovered::MountPoint => {
                     let place = path.split_last().and_then(|(dir, name)| {
-                        let dir = self.store.get(&dir)?.stat()?.id.ino;
+                        let dir = ino_of(self.store.get(&dir)?.stat()?.id);
                         Some(Place { dir, name })
                     });
                     world.ever_mounted_paths.contains(path)
@@ -157,6 +176,10 @@ impl<P: SimPlatform> Checker<P> {
                 Uncovered::SeveralLinks => {
                     world.ever_linked.iter().any(|file| file.ino == entry.ino)
                 }
+                Uncovered::UnreportedDeletes => {
+                    !world.windows.file_system.reports_every_delete()
+                        && world.fs.entries(entry.ino).is_ok()
+                }
                 Uncovered::MountPoint
                 | Uncovered::Unsettled
                 | Uncovered::Unregistered
@@ -186,7 +209,9 @@ pub fn looks_at(mode: SyncMode, reason: Uncovered) -> bool {
             | Uncovered::SeveralLinks
             | Uncovered::MountPoint
             | Uncovered::KeepsChanging => true,
-            Uncovered::Unsettled | Uncovered::Unregistered => false,
+            Uncovered::Unsettled
+            | Uncovered::Unregistered
+            | Uncovered::UnreportedDeletes => false,
         },
         SyncMode::Check | SyncMode::Crawl => true,
         SyncMode::Events | SyncMode::EventsOnly => false,

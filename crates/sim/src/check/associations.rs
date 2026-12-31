@@ -2,6 +2,7 @@
 
 use crate::{
     check::{Checker, seen::everything},
+    fs::ino_of,
     path::SimPath,
     platform::SimPlatform,
 };
@@ -42,7 +43,7 @@ impl<P: SimPlatform> Checker<P> {
             // </llm-prose>
             let Ok(entry) = world.fs.dirent(&SimPath::in_root(&path)) else { continue };
             let is_same_file = world.fs.stat_inode(entry.ino).kind == kind;
-            if entry.ino == id.ino
+            if entry.ino == ino_of(id)
                 && is_same_file
                 && !path.ancestors().any(|dir| self.is_replaced(&world, &dir))
                 && !(kind == FileKind::Dir && self.is_unopened(&path))

@@ -18,11 +18,11 @@ use std::{
 // <llm-prose>
 /// Why a path is _uncovered_, meaning events don't report every change to it.
 ///
-/// For every reason except `Unsettled` and `Unregistered`, every query with the default
-/// sync mode looks at the path so its result is right. Those two reasons make up for
-/// defects in the system, so only background checks look at them (see
-/// [`looked_at_by`](Self::looked_at_by)), and a query can miss a change until the next
-/// check.
+/// For every reason except `Unsettled`, `Unregistered`, and `UnreportedDeletes`, every
+/// query with the default sync mode looks at the path so its result is right. Those three
+/// reasons make up for defects in the system, so only _background checks_ (see
+/// [`crate::platform`]) look at them (see [`looked_at_by`](Self::looked_at_by)), and a
+/// query can miss a change until the next check.
 // </llm-prose>
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Uncovered {
@@ -69,6 +69,12 @@ pub enum Uncovered {
     /// it.
     // </llm-prose>
     KeepsChanging,
+    // <llm-prose>
+    /// The directory is on a Windows volume that can delete a name without an event, such
+    /// as ReFS while another file handle to the deleted file or directory itself is open.
+    /// Only Windows uses this reason, for every directory on a non-NTFS file system.
+    // </llm-prose>
+    UnreportedDeletes,
 }
 
 impl Uncovered {
@@ -85,6 +91,7 @@ impl Uncovered {
             // successful stat, and an `Unregistered` one when its ctime changes.
             // </llm-prose>
             Self::Unreadable | Self::Unregistered => Scope::Stat,
+            Self::UnreportedDeletes => Scope::Listing,
         }
     }
 
@@ -96,7 +103,9 @@ impl Uncovered {
             | Self::SeveralLinks
             | Self::MountPoint
             | Self::KeepsChanging => LookedAtBy::QueriesAndChecks,
-            Self::Unsettled | Self::Unregistered => LookedAtBy::OnlyChecks,
+            Self::Unsettled | Self::Unregistered | Self::UnreportedDeletes => {
+                LookedAtBy::OnlyChecks
+            }
         }
     }
 }
@@ -206,7 +215,8 @@ impl UncoveredPaths {
                 | Uncovered::MountPoint
                 | Uncovered::Unsettled
                 | Uncovered::Unregistered
-                | Uncovered::KeepsChanging,
+                | Uncovered::KeepsChanging
+                | Uncovered::UnreportedDeletes,
             )
             | None => self.insert(path, Uncovered::SeveralLinks),
         }

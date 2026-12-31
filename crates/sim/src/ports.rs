@@ -376,7 +376,7 @@ impl PortKernel {
                 self.stalls_removals &= self.associations.len() > 1;
                 self.unmounting = Some(self.hooked_inodes().into_iter().collect());
             }
-            Effect::ClosedAfterWrite(_) => {}
+            Effect::ClosedAfterWrite(_) | Effect::ClosedAfterDelete(_) => {}
             // <llm-prose>
             // A `zfs rollback` generates no events. Only the mount table's time changes,
             // because ZFS reapplies the mount options.

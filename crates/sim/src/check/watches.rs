@@ -2,6 +2,7 @@
 
 use crate::{
     check::Checker,
+    fs::ino_of,
     path::SimPath,
     platform::SimPlatform,
     world::{System, World},
@@ -13,7 +14,7 @@ impl<P: SimPlatform> Checker<P> {
         let world = self.world.borrow();
         match world.system {
             System::Linux => {}
-            System::MacOs | System::Illumos => return Ok(()),
+            System::MacOs | System::Illumos | System::Windows => return Ok(()),
         }
         for (path, state) in self.store.dirs() {
             let Some(known) = self.known_ino(&path) else { continue };
@@ -36,6 +37,6 @@ impl<P: SimPlatform> Checker<P> {
     }
 
     fn known_ino(&self, path: &RelPath) -> Option<Ino> {
-        Some(self.store.get(path)?.stat()?.id.ino)
+        Some(ino_of(self.store.get(path)?.stat()?.id))
     }
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use crate::{check::Checker, path::SimPath, platform::SimPlatform};
+use crate::{check::Checker, fs::ino_of, path::SimPath, platform::SimPlatform};
 use std::collections::BTreeMap;
 use watchy_core::{
     engine::Difference,
@@ -36,7 +36,7 @@ impl<P: SimPlatform> Checker<P> {
             Some(RealDir { stat: world.fs.stat_inode(ino), children: children.collect() })
         };
         let note_for = |path: &RelPath| {
-            let ino = self.store.get(path)?.stat()?.id.ino;
+            let ino = ino_of(self.store.get(path)?.stat()?.id);
             kqueue.waiting_for(ino)
         };
         // <llm-prose>

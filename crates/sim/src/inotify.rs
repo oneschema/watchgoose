@@ -117,6 +117,7 @@ impl InotifyKernel {
             // </llm-prose>
             Effect::WrittenWithoutName(_)
             | Effect::ClosedAfterWrite(_)
+            | Effect::ClosedAfterDelete(_)
             | Effect::UnmountAttempted
             | Effect::RolledBack => {}
             Effect::AttributesChanged(entry) => {

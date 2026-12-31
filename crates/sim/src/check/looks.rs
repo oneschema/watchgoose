@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use watchy_core::{
     engine::SyncMode,
     path::RelPath,
-    platform::Scope,
+    platform::{ChangedDirs, Scope},
     stat::{FileId, FileKind},
     store::{Evidence, State},
 };
@@ -45,7 +45,15 @@ impl<P: SimPlatform> Checker<P> {
         if self.has_crawled() {
             return Ok(());
         }
-        let Observed { hints, statted, listed, .. } = self.engine.platform();
+        let Observed { hints, statted, listed, changed_dirs, short_named, .. } =
+            self.engine.platform();
+        let is_changed_dir = |path: &RelPath| {
+            let id = before.get(path).and_then(|state| state.stat().map(|stat| stat.id));
+            changed_dirs.iter().any(|dirs| match dirs {
+                ChangedDirs::Ids(ids) => id.is_some_and(|id| ids.contains_key(&id)),
+                ChangedDirs::All => true,
+            })
+        };
         let after = everything(&self.store);
         let seen_in = |tree: &BTreeMap<RelPath, State>, path: &RelPath| {
             tree.get(path).copied().map(Seen::new)
@@ -82,6 +90,8 @@ impl<P: SimPlatform> Checker<P> {
             has_changed(path)
                 || own_looks.iter().any(|own| key(own) == key(path))
                 || is_read_in_full(path)
+                || is_changed_dir(path)
+                || short_named.contains(path)
                 || hints.iter().any(|hint| {
                     (hint.path == *path && hint.scope >= Scope::Listing)
                         || decides_about(&hint.path)
@@ -128,8 +138,10 @@ impl<P: SimPlatform> Checker<P> {
                 "{path:?} was statted for no reason. The hints: {hints:?}"
             ));
         }
-        let is_quiet =
-            hints.is_empty() && !has_changed(&RelPath::root()) && own_looks.is_empty();
+        let is_quiet = hints.is_empty()
+            && !has_changed(&RelPath::root())
+            && own_looks.is_empty()
+            && !before.keys().any(is_changed_dir);
         if is_quiet && expected_stats != Some(stats) {
             return Err(format!(
                 "a sync without hints made {stats} stats, not {expected_stats:?} (`None` \

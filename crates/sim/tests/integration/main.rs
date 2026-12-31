@@ -5,3 +5,4 @@ mod inotify;
 mod macos;
 mod platforms;
 mod ports;
+mod windows;

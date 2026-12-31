@@ -7,7 +7,11 @@
 //! [`Report`] for each change watchy has a sign of, and a result must list its path.
 // </llm-prose>
 
-use crate::{fsevents::EventNumber, hidden::Hidden, world::World};
+use crate::{
+    fsevents::EventNumber,
+    hidden::Hidden,
+    world::{NameChange, World},
+};
 use std::collections::BTreeSet;
 use watchy_core::{path::RelPath, ports::AssociationId, store::Store};
 
@@ -24,12 +28,23 @@ pub(crate) enum Sign {
     // </llm-prose>
     Named,
     NamedBy(EventNumber),
+    Modified,
+    // <llm-prose>
+    /// A short name can lead nowhere if a name in the path changes during the sync, and
+    /// then the next result must list the path.
+    // </llm-prose>
+    ByShortName,
     Association(AssociationId),
     // <llm-prose>
     /// Watchy removed the association before reading the event, leaving the path
     /// uncovered until a background check looks at it.
     // </llm-prose>
     ThrownAway(AssociationId),
+    // <llm-prose>
+    /// Only the Windows volume's change journal has this change. The path must be in the
+    /// view.
+    // </llm-prose>
+    InJournal,
     // <llm-prose>
     /// A directory above the path moved, so watchy reports the path only if it remembers
     /// it.
@@ -46,6 +61,7 @@ pub(crate) struct Owed {
     // </llm-prose>
     due_later: Vec<Report>,
     undelivered: BTreeSet<EventNumber>,
+    name_changes_before: usize,
 }
 
 impl Owed {
@@ -60,9 +76,13 @@ impl Owed {
                 as_before.contains(&report.path)
                     || world.ports.was_about_volume(&world.fs, id)
             }
-            Sign::Named | Sign::NamedBy(_) | Sign::Association(_) | Sign::Below(_) => {
-                false
-            }
+            Sign::Named
+            | Sign::NamedBy(_)
+            | Sign::Modified
+            | Sign::ByShortName
+            | Sign::Association(_)
+            | Sign::InJournal
+            | Sign::Below(_) => false,
         };
         self.due.retain(|report| !is_undone(report));
         self.due_later.retain(|report| !is_undone(report));
@@ -71,16 +91,22 @@ impl Owed {
     pub(crate) fn start_sync(
         &mut self,
         new: Vec<Report>,
+        name_changes_before: usize,
         store: &Store,
         hidden: Option<&Hidden>,
     ) {
+        self.name_changes_before = name_changes_before;
         let new = self.due_later.drain(..).chain(new).filter(|report| {
             !report.path.is_root()
                 && hidden.is_none_or(|hidden| hidden.is_reported(&report.path))
         });
         self.due.extend(new.filter(|report| match report.sign {
             Sign::Named | Sign::NamedBy(_) => true,
-            Sign::Association(_) | Sign::ThrownAway(_) => {
+            Sign::Modified | Sign::ByShortName => {
+                let is_unopened = store.unopened_at(&report.path);
+                store.get(&report.path).is_some() && is_unopened.is_none()
+            }
+            Sign::Association(_) | Sign::ThrownAway(_) | Sign::InJournal => {
                 store.get(&report.path).is_some()
             }
             Sign::Below(_) => store.record(&report.path).is_some(),
@@ -98,9 +124,9 @@ impl Owed {
 
     // <llm-prose>
     /// The result of the sync that is running may be the only one to list a `ThrownAway`
-    /// change, if nothing that names the file is left after watchy looks at it. Those
-    /// reports go into `due_later` so the current sync's result can still settle them,
-    /// and only the other reports are returned for the next sync.
+    /// or `InJournal` change, if nothing that names the file is left after watchy looks
+    /// at it. Those reports go into `due_later` so the current sync's result can still
+    /// settle them, and only the other reports are returned for the next sync.
     // </llm-prose>
     pub(crate) fn files_read(
         &mut self,
@@ -116,10 +142,13 @@ impl Owed {
             }
         }
         self.due_later.extend(new.extract_if(.., |report| match report.sign {
-            Sign::ThrownAway(_) => true,
-            Sign::Named | Sign::NamedBy(_) | Sign::Association(_) | Sign::Below(_) => {
-                false
-            }
+            Sign::ThrownAway(_) | Sign::InJournal => true,
+            Sign::Named
+            | Sign::NamedBy(_)
+            | Sign::Modified
+            | Sign::ByShortName
+            | Sign::Association(_)
+            | Sign::Below(_) => false,
         }));
         self.forget_undone(world);
         new
@@ -138,12 +167,19 @@ impl Owed {
     pub(crate) fn overdue(
         &self,
         store: &Store,
+        name_changes: &[NameChange],
+        reads_journal: bool,
         looks_at_uncovered: bool,
     ) -> Option<&Report> {
         let is_delivered = |event: EventNumber| !self.undelivered.contains(&event);
         self.due.iter().find(|report| match report.sign {
-            Sign::Named | Sign::Association(_) => true,
+            Sign::Named | Sign::Modified | Sign::Association(_) => true,
             Sign::NamedBy(event) => is_delivered(event),
+            Sign::ByShortName => {
+                let mut during = name_changes[self.name_changes_before..].iter();
+                !during.any(|change| report.path.is_at_or_below(&change.path))
+            }
+            Sign::InJournal => reads_journal,
             Sign::ThrownAway(_) => looks_at_uncovered,
             // <llm-prose>
             // Watchy may have dropped the tombstone since then. A caller with a clock

@@ -491,6 +491,135 @@ pub struct WatcherStats {
     /// macOS.
     // </llm-prose>
     pub events: u64,
+    pub journal: JournalUse,
+    // <llm-prose>
+    /// Present only on Windows, and only after the root's OS handles have been opened.
+    // </llm-prose>
+    pub windows: Option<WindowsStats>,
+}
+
+// <llm-prose>
+/// Volume information and losses of the volume's change journal for a root on Windows.
+// </llm-prose>
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowsStats {
+    pub file_system: FileSystem,
+    // <llm-prose>
+    /// Whether a listing omitted file IDs that the file system supports. A filter driver
+    /// can cause this.
+    // </llm-prose>
+    pub listings_without_ids: bool,
+    pub journal_losses: JournalLosses,
+}
+
+// <llm-prose>
+/// The file system reported by a root's volume.
+// </llm-prose>
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileSystem {
+    Ntfs,
+    Refs,
+    // <llm-prose>
+    /// Any other file system. Watchy assumes deletions may have no events and listings
+    /// carry no file IDs.
+    // </llm-prose>
+    Other,
+    // <llm-prose>
+    /// Querying the volume's file system failed with this error. Watchy treats it like
+    /// [`Other`](Self::Other).
+    // </llm-prose>
+    Unknown(Errno),
+}
+
+impl FileSystem {
+    // <llm-prose>
+    /// Returns whether every deletion generates an event.
+    ///
+    /// NTFS does (measured). ReFS generates none while another handle to the file is
+    /// open.
+    // </llm-prose>
+    pub fn reports_every_delete(self) -> bool {
+        match self {
+            Self::Ntfs => true,
+            Self::Refs | Self::Other | Self::Unknown(_) => false,
+        }
+    }
+
+    // <llm-prose>
+    /// Returns whether watchy requests each file's 128-bit ID in directory listings.
+    ///
+    /// This is enabled only where listing IDs were measured to match stat IDs.
+    // </llm-prose>
+    pub fn lists_stat_ids(self) -> bool {
+        match self {
+            Self::Ntfs | Self::Refs => true,
+            Self::Other | Self::Unknown(_) => false,
+        }
+    }
+}
+
+// <llm-prose>
+/// How often a root lost track of the journal, by reason. Each loss makes the next sync
+/// look at every file, which is slow.
+// </llm-prose>
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct JournalLosses {
+    // <llm-prose>
+    /// The journal was deleted and recreated.
+    // </llm-prose>
+    pub made_again: u64,
+    // <llm-prose>
+    /// The journal dropped records before watchy read them. A larger journal or more
+    /// frequent queries avoid this.
+    // </llm-prose>
+    pub dropped_records: u64,
+    // <llm-prose>
+    /// The journal's next USN was before watchy's position.
+    // </llm-prose>
+    pub behind: u64,
+    // <llm-prose>
+    /// A journal call failed and marked the journal [`JournalUse::Unusable`].
+    // </llm-prose>
+    pub failed: u64,
+    // <llm-prose>
+    /// A previously unusable journal started working again.
+    // </llm-prose>
+    pub came_back: u64,
+}
+
+// <llm-prose>
+/// Which journal operation failed.
+// </llm-prose>
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JournalStep {
+    // <llm-prose>
+    /// Querying the journal's ID and USN range.
+    // </llm-prose>
+    Ask,
+    Read,
+}
+
+// <llm-prose>
+/// Whether a root reads its volume's change journal.
+///
+/// Only Windows does, so this is `NotNeeded` elsewhere and while a Windows root's OS
+/// handles aren't open.
+// </llm-prose>
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JournalUse {
+    #[default]
+    NotNeeded,
+    Reading,
+    // <llm-prose>
+    /// The journal call in `step` failed with `error`.
+    ///
+    /// On ReFS, the next check then finds deletions without an event. A change whose
+    /// event had a wrong path or no path can be missed.
+    // </llm-prose>
+    Unusable {
+        step: JournalStep,
+        error: Errno,
+    },
 }
 
 // <llm-prose>

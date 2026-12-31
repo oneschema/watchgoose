@@ -127,7 +127,8 @@ impl DirSys for SimDirs {
         // Each batch has one entry so tests can change the directory between any two
         // names.
         // </llm-prose>
-        let Some((name, _)) = reader.next_entry(&world.fs) else { return Ok(None) };
+        let Some((name, ino)) = reader.next_entry(&world.fs) else { return Ok(None) };
+        reader.last = Some(ino);
         let found = match world.listed_metadata {
             ListedMetadata::None => None,
             ListedMetadata::Files if world.lists_names_only => None,
@@ -194,6 +195,7 @@ pub struct DirReader {
     _file: Option<OpenDescriptor>,
     dir: DirHandle,
     returned: BTreeSet<(Name, Ino)>,
+    pub(crate) last: Option<Ino>,
 }
 
 impl DirReader {
@@ -208,7 +210,7 @@ impl DirReader {
             }
             fs.entries(ino)?;
         }
-        Ok(Self { _file: file, dir: dir.clone(), returned: BTreeSet::new() })
+        Ok(Self { _file: file, dir: dir.clone(), returned: BTreeSet::new(), last: None })
     }
 
     fn find_file(&self, fs: &SimFs, name: &Name) -> Option<Found> {

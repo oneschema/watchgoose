@@ -156,7 +156,10 @@ impl FseventsKernel {
             // <llm-prose>
             // Real FSEvents delivers mount and unmount events, but the model omits them.
             // </llm-prose>
-            Effect::MountChanged(_) | Effect::UnmountAttempted | Effect::RolledBack => {}
+            Effect::ClosedAfterDelete(_)
+            | Effect::MountChanged(_)
+            | Effect::UnmountAttempted
+            | Effect::RolledBack => {}
             // <llm-prose>
             // macOS generates no event for a write while the file is still open.
             // </llm-prose>
@@ -270,6 +273,7 @@ impl FseventsKernel {
             | Effect::WrittenWhileOpen(_)
             | Effect::WrittenWithoutName(_)
             | Effect::ClosedAfterWrite(_)
+            | Effect::ClosedAfterDelete(_)
             | Effect::AttributesChanged(_) => false,
         };
         match (self.spelling, path.split_last()) {

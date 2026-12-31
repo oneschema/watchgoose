@@ -17,7 +17,10 @@ use watchy_core::{
     dirs::{Mount, MountId},
     errno::Errno,
     path::{Name, RelPath},
-    stat::{DeviceId, FileId, FileKind, Gid, Ino, Permissions, Stat, Timestamp, Uid},
+    platform::ListedId,
+    stat::{
+        DeviceId, FileId, FileKind, Gid, Ino, InoHigh, Permissions, Stat, Timestamp, Uid,
+    },
 };
 
 pub const EPERM: Errno = Errno::from_unix(1);
@@ -131,6 +134,14 @@ pub enum Op {
     Exchange(SimPath, SimPath),
     Write(SimPath),
     // <llm-prose>
+    /// Writes to a file without changing its timestamps, as a write through a memory
+    /// mapping can on Windows.
+    ///
+    /// Fails with `EPERM` if the file has several hard links, because watchy can't find
+    /// the other hard links after such a write (a known limit).
+    // </llm-prose>
+    WriteKeepingTimes(SimPath),
+    // <llm-prose>
     /// The first `Open` that succeeds gets `Descriptor(0)`, the next gets
     /// `Descriptor(1)`, and so on.
     // </llm-prose>
@@ -210,6 +221,20 @@ pub enum PortFailure {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileIds {
+    Ntfs,
+    Refs,
+}
+
+// <llm-prose>
+/// Extracts the inode number from `id`. No inode has number 0, so a low half of 0 means a
+/// directory with ReFS's ID shape.
+// </llm-prose>
+pub fn ino_of(id: FileId) -> Ino {
+    if id.ino == Ino(0) { Ino(id.ino_high.0) } else { id.ino }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Descriptor(pub usize);
 
 // <llm-prose>
@@ -225,6 +250,7 @@ struct OpenFile {
     dir: Object,
     name: Name,
     is_name_removed: bool,
+    made_in: Option<Object>,
     has_written: bool,
     is_closed: bool,
 }
@@ -293,6 +319,12 @@ pub enum Effect {
     // </llm-prose>
     WrittenWithoutName(Ino),
     ClosedAfterWrite(Ino),
+    // <llm-prose>
+    /// The last descriptor closed for a file whose last name was removed while open. The
+    /// `Ino` is the directory where the file was created. If that directory is gone,
+    /// there is no effect.
+    // </llm-prose>
+    ClosedAfterDelete(Ino),
     AttributesChanged(Dirent),
     // <llm-prose>
     /// The `Dirent` has the inode that the name now refers to.
@@ -342,11 +374,21 @@ pub struct SimFs {
     // </llm-prose>
     pub has_remote_dirs: bool,
     // <llm-prose>
+    /// When true, renaming over a name that differs in case keeps the new spelling, as on
+    /// Windows (measured on ReFS), rather than the replaced one, as on APFS.
+    // </llm-prose>
+    pub keeps_given_spelling: bool,
+    pub file_ids: FileIds,
+    // <llm-prose>
     // Maps each mount point to the inode it hides.
     // </llm-prose>
     mounts: BTreeMap<Place, Ino>,
     snapshot: Option<Snapshot>,
     open: Vec<OpenFile>,
+    // <llm-prose>
+    /// Maps each file to the directory where it was created. Renames don't change it.
+    // </llm-prose>
+    made_in: BTreeMap<Ino, Object>,
     // <llm-prose>
     /// Ancestor directories of an open file, which the kernel can't free even after they
     /// are deleted. The file's parent isn't stored here because `open` already records
@@ -389,9 +431,12 @@ impl SimFs {
             inode_reuse: InodeReuse::AtOnce,
             reuse_mount_ids: false,
             has_remote_dirs: false,
+            keeps_given_spelling: false,
+            file_ids: FileIds::Ntfs,
             mounts: BTreeMap::new(),
             snapshot: None,
             open: Vec::new(),
+            made_in: BTreeMap::new(),
             above_open: BTreeSet::new(),
         }
     }
@@ -473,7 +518,7 @@ impl SimFs {
     }
 
     pub(crate) fn object_of(&self, stat: &Stat) -> Option<Object> {
-        self.object(stat.id.ino)
+        self.object(ino_of(stat.id))
     }
 
     pub(crate) fn exists(&self, object: Object) -> bool {
@@ -490,13 +535,52 @@ impl SimFs {
     }
 
     // <llm-prose>
-    /// All mounted volumes share a device number, as if the system reused it after each
-    /// unmount.
+    /// `FileIds::Refs` mirrors how ReFS lays out file IDs. All mounted volumes share a
+    /// device number, as if the system reused it after each unmount.
     // </llm-prose>
     fn id_of(&self, ino: Ino) -> FileId {
         let is_mounted = self.inodes[&ino].mount.id != self.inodes[&TOP].mount.id;
         let dev = DeviceId(if is_mounted { 2 } else { 1 });
-        FileId::from_unix(dev, ino)
+        match self.file_ids {
+            FileIds::Ntfs => return FileId::from_unix(dev, ino),
+            FileIds::Refs => {}
+        }
+        match self.inodes[&ino].body {
+            Body::Dir { .. } => FileId { dev, ino: Ino(0), ino_high: InoHigh(ino.0) },
+            Body::File | Body::Symlink => {
+                let made_in = self.made_in.get(&ino).map_or(0, |dir| dir.ino.0);
+                FileId { dev, ino, ino_high: InoHigh(made_in) }
+            }
+        }
+    }
+
+    // <llm-prose>
+    /// Deleted inodes fall back to the file-shaped ID, so a deleted directory gets the
+    /// wrong shape. That's fine because watchy looks for the ID only in listings, where
+    /// it won't appear.
+    // </llm-prose>
+    pub(crate) fn listed_id(&self, ino: Ino) -> ListedId {
+        if self.inodes.contains_key(&ino) {
+            return ListedId::of(self.id_of(ino));
+        }
+        let made_in = self.made_in.get(&ino).map_or(0, |dir| dir.ino.0);
+        let ino_high = match self.file_ids {
+            FileIds::Ntfs => InoHigh(0),
+            FileIds::Refs => InoHigh(made_in),
+        };
+        ListedId { ino, ino_high }
+    }
+
+    // <llm-prose>
+    /// Stands in for the directory of a file's first name.
+    // </llm-prose>
+    pub(crate) fn first_parent(&self, ino: Ino) -> Option<Ino> {
+        self.inodes.iter().find_map(|(dir, inode)| match &inode.body {
+            Body::Dir { entries } => {
+                entries.iter().any(|(_, child)| *child == ino).then_some(*dir)
+            }
+            Body::File | Body::Symlink => None,
+        })
     }
 
     pub fn stat_inode(&self, ino: Ino) -> Stat {
@@ -628,6 +712,7 @@ impl SimFs {
             | Effect::WrittenWhileOpen(_)
             | Effect::WrittenWithoutName(_)
             | Effect::ClosedAfterWrite(_)
+            | Effect::ClosedAfterDelete(_)
             | Effect::AttributesChanged(_)
             | Effect::MountChanged(_)
             | Effect::UnmountAttempted
@@ -677,6 +762,15 @@ impl SimFs {
             Op::Write(path) => {
                 let entry = self.file(path)?;
                 self.write(entry.ino);
+                Ok(vec![Effect::Written(entry)])
+            }
+            Op::WriteKeepingTimes(path) => {
+                let entry = self.file(path)?;
+                if self.stat_inode(entry.ino).nlink > 1 {
+                    return Err(EPERM);
+                }
+                let version = Version(self.new_id());
+                self.inode_mut(entry.ino).version = version;
                 Ok(vec![Effect::Written(entry)])
             }
             Op::Open(path) => self.open(path),
@@ -756,6 +850,7 @@ impl SimFs {
             dir: self.object(entry.dir).expect("the entry's directory exists"),
             name: entry.name,
             is_name_removed: false,
+            made_in: self.made_in.get(&entry.ino).copied(),
             has_written: false,
             is_closed: false,
         });
@@ -780,11 +875,18 @@ impl SimFs {
     fn close(&mut self, descriptor: Descriptor) -> Result<Vec<Effect>, Errno> {
         let open = self.open_file(descriptor)?;
         open.is_closed = true;
-        let OpenFile { file, has_written, .. } = *open;
-        if has_written && self.exists(file) {
+        let OpenFile { file, is_name_removed, made_in, has_written, .. } = *open;
+        let is_live = self.exists(file);
+        if has_written && is_live {
             return Ok(vec![Effect::ClosedAfterWrite(file.ino)]);
         }
-        Ok(Vec::new())
+        let is_open_elsewhere =
+            self.open.iter().any(|other| !other.is_closed && other.file == file);
+        let made_in = made_in.filter(|dir| {
+            !is_live && is_name_removed && !is_open_elsewhere && self.exists(*dir)
+        });
+        let effect = made_in.map(|dir| Effect::ClosedAfterDelete(dir.ino));
+        Ok(effect.into_iter().collect())
     }
 
     fn open_file(&mut self, descriptor: Descriptor) -> Result<&mut OpenFile, Errno> {
@@ -820,7 +922,17 @@ impl SimFs {
             return Err(EEXIST);
         }
         let mount = Mount { id: self.inodes[&place.dir].mount.id, is_root: false };
+        let is_file = match body {
+            Body::File | Body::Symlink => true,
+            Body::Dir { .. } => false,
+        };
         let ino = self.new_inode(self.inode_reuse, body, permissions, mount);
+        if is_file {
+            let dir = self.object(place.dir).expect("`split` found the directory");
+            self.made_in.insert(ino, dir);
+        } else {
+            self.made_in.remove(&ino);
+        }
         let starts_remote = self.has_remote_dirs && ino.0 % 3 == 1;
         self.inode_mut(ino).is_remote = self.is_remote(place.dir) || starts_remote;
         let entry = place.with(ino);
@@ -1054,7 +1166,9 @@ impl SimFs {
                 }
                 self.remove_entry(&target);
                 let freed = self.drop_link(target.ino);
-                place = target.place();
+                if !self.keeps_given_spelling {
+                    place = target.place();
+                }
                 replaced = Some(Replaced { entry: target, freed });
             }
             None => {}
@@ -1217,6 +1331,17 @@ impl SimFs {
             self.free.insert(ino, self.coarse_now());
         }
         true
+    }
+
+    // <llm-prose>
+    /// Models how ReFS updates the timestamps of a deleted file's creation directory when
+    /// its last file handle closes.
+    // </llm-prose>
+    pub(crate) fn move_times(&mut self, dir: Ino) {
+        let now = self.coarse_now();
+        let inode = self.inode_mut(dir);
+        inode.mtime = now;
+        inode.ctime = now;
     }
 
     fn touch_ctime(&mut self, ino: Ino) {

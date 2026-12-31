@@ -47,6 +47,9 @@ impl Errno {
 
     // <llm-prose>
     /// Returns the raw error number.
+    ///
+    /// On Windows, this is usually a Win32 error number. An NT status without one has
+    /// `0x1000_0000` set, and watchy's own errors have `0x2000_0000` set.
     // </llm-prose>
     pub const fn raw(self) -> i32 {
         self.raw
@@ -55,7 +58,10 @@ impl Errno {
 
 impl fmt::Display for Errno {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        io::Error::from_raw_os_error(self.raw).fmt(f)
+        match own_error_text(self.raw) {
+            Some(text) => f.write_str(text),
+            None => io::Error::from_raw_os_error(self.raw).fmt(f),
+        }
     }
 }
 
@@ -82,14 +88,103 @@ pub enum ErrnoKind {
     // </llm-prose>
     Denied,
     // <llm-prose>
+    /// The file is being deleted while a program still has it open, which only Windows
+    /// reports.
+    // </llm-prose>
+    Busy,
+    // <llm-prose>
     /// Any other failure, such as running out of file descriptors.
     // </llm-prose>
     Other,
 }
 
+// --- Errors of watchy's own ---
+//
+// <llm-prose>
+// These errors don't come from the operating system, so they set bit 29 (`0x2000_0000`),
+// which Win32 reserves for applications.
+// </llm-prose>
+
+// <llm-prose>
+/// Too many requests for events never ended (see "The memory of a request" in
+/// `docs/design.md`).
+// </llm-prose>
+pub const TOO_MANY_LOST_REQUESTS: i32 = 0x2000_0001;
+// <llm-prose>
+/// A root's completion port received a packet that isn't from the root's own request.
+// </llm-prose>
+pub const UNKNOWN_PACKET: i32 = 0x2000_0002;
+// <llm-prose>
+/// A root's watch has ended, and the root must be opened again.
+// </llm-prose>
+pub const WATCH_ENDED: i32 = 0x2000_0003;
+// <llm-prose>
+/// The root is on a remote file system.
+// </llm-prose>
+pub const REMOTE_DIRECTORY: i32 = 0x2000_0004;
+// <llm-prose>
+/// Reading the volume's change journal didn't advance the position.
+// </llm-prose>
+pub const JOURNAL_STUCK: i32 = 0x2000_0005;
+// <llm-prose>
+/// The volume's change journal contains a record watchy can't interpret.
+// </llm-prose>
+pub const UNKNOWN_JOURNAL_RECORD: i32 = 0x2000_0006;
+// <llm-prose>
+/// An answer from the volume's change journal was shorter than its fields or longer than
+/// the buffer.
+// </llm-prose>
+pub const MALFORMED_JOURNAL_ANSWER: i32 = 0x2000_0007;
+
+fn own_error_text(raw: i32) -> Option<&'static str> {
+    match raw {
+        TOO_MANY_LOST_REQUESTS => Some(
+            "too many requests for file system events never ended, and Windows may \
+             still write to their memory, so watchy opens no more directories until \
+             some of them end or the process restarts",
+        ),
+        UNKNOWN_PACKET => Some(
+            "the directory's completion port had a packet of an unknown request, so \
+             its events can't be trusted",
+        ),
+        WATCH_ENDED => Some("the watch of this directory has ended"),
+        REMOTE_DIRECTORY => Some(
+            "the directory is on a remote file system, which watchy can't watch on \
+             Windows",
+        ),
+        JOURNAL_STUCK => Some(
+            "a read of the volume's change journal didn't move ahead, so watchy doesn't \
+             read it for a while",
+        ),
+        UNKNOWN_JOURNAL_RECORD => Some(
+            "the volume's change journal has a record in a form that watchy doesn't \
+             know, so watchy doesn't read it for a while",
+        ),
+        MALFORMED_JOURNAL_ANSWER => Some(
+            "an answer of the volume's change journal had a length that can't be right, \
+             so watchy doesn't read the journal for a while",
+        ),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_backends_own_errors_have_their_own_text() {
+        let text = |raw| Errno::new(ErrnoKind::Other, raw).to_string();
+        assert!(text(TOO_MANY_LOST_REQUESTS).contains("never ended"));
+        assert!(text(TOO_MANY_LOST_REQUESTS).contains("restarts"));
+        assert!(text(UNKNOWN_PACKET).contains("unknown request"));
+        assert!(text(WATCH_ENDED).contains("has ended"));
+        assert!(text(REMOTE_DIRECTORY).contains("remote file system"));
+        assert!(text(JOURNAL_STUCK).contains("didn't move ahead"));
+        assert!(text(UNKNOWN_JOURNAL_RECORD).contains("record in a form"));
+        assert!(text(MALFORMED_JOURNAL_ANSWER).contains("can't be right"));
+        assert!(!text(2).contains("never ended"));
+    }
 
     #[test]
     fn unix_error_numbers_have_the_kinds_that_the_engine_acts_on() {

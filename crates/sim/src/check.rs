@@ -18,6 +18,7 @@ mod notes;
 pub mod observed;
 pub mod seen;
 mod watches;
+mod windows;
 
 use crate::{
     check::{
@@ -25,6 +26,7 @@ use crate::{
         coverage::looks_at,
         observed::Observed,
         seen::{Seen, diff, everything, visible, walk},
+        windows::WindowsExcuses,
     },
     fs::{EMFILE, Object, SimFs, Version},
     hidden::Hidden,
@@ -41,7 +43,7 @@ use std::{
 use watchy_core::{
     engine::{CrawlReason, Engine, Limits, RootUnavailable, SyncMode},
     path::RelPath,
-    platform::LossReason,
+    platform::{ChangedDirs, ChangedFiles, ListedId, LossReason, Platform},
     stat::{FileId, FileKind, Gid, Ino, Permissions, Stat, Timestamp, Uid},
     store::{Doubts, Evidence, HiddenPaths, State, Store, Tick, Visibility},
     uncovered::Uncovered,
@@ -89,6 +91,7 @@ pub struct Checker<P> {
     unread: BTreeSet<RelPath>,
     owed: Owed,
     unheard: Touched,
+    windows: WindowsExcuses,
 }
 
 impl<P: SimPlatform> Checker<P> {
@@ -119,7 +122,12 @@ impl<P: SimPlatform> Checker<P> {
             unread: BTreeSet::new(),
             owed: Owed::default(),
             unheard: Touched::default(),
+            windows: WindowsExcuses::new(),
         }
+    }
+
+    pub fn world(&self) -> &SharedWorld {
+        &self.world
     }
 
     pub fn set_limits(&mut self, limits: Limits) {
@@ -185,6 +193,12 @@ impl<P: SimPlatform> Checker<P> {
         }
     }
 
+    #[track_caller]
+    pub fn expect_noticed(&self, outcome: Result<(), String>) {
+        let log = || self.world.borrow().log();
+        assert!(outcome.is_err(), "{}: the mistake is noticed\n{}", self.case, log());
+    }
+
     // <llm-prose>
     /// Runs a sync when a second root shares the open file descriptor limit.
     ///
@@ -232,6 +246,29 @@ impl<P: SimPlatform> Checker<P> {
             self.check_errors_are_visible(touched, mode)?;
         }
         Ok(())
+    }
+
+    // <llm-prose>
+    /// Checks that non-directory entries in the view match the file system, without
+    /// `round`'s excuse for hard links watchy can't know about.
+    ///
+    /// Call this only if nothing changed since the last sync started.
+    // </llm-prose>
+    pub fn check_files(&self) -> Result<(), String> {
+        let world = self.world.borrow();
+        let root = world.root_ino().expect("the root exists");
+        let files = |seen: BTreeMap<RelPath, Seen>| -> BTreeMap<RelPath, Seen> {
+            let is_file =
+                |seen: &Seen| seen.stat().is_none_or(|stat| stat.kind != FileKind::Dir);
+            seen.into_iter().filter(|(_, seen)| is_file(seen)).collect()
+        };
+        let expected = files(walk(&world.fs, root));
+        let actual = files(visible(&self.store));
+        if expected == actual {
+            Ok(())
+        } else {
+            Err(format!("files: {expected:?}, but the view has {actual:?}"))
+        }
     }
 
     // <llm-prose>
@@ -288,7 +325,10 @@ impl<P: SimPlatform> Checker<P> {
         let had_dropped_hints = self.has_dropped_hints();
         let before = self.store.now();
         let view_before = self.view();
+        let journal_before = self.engine.platform().watcher_stats().journal;
         let prepared = self.engine.prepare(mode, &mut self.store);
+        let journal_after = self.engine.platform().watcher_stats().journal;
+        self.windows.journal = [journal_before, journal_after];
         if self.view() != view_before {
             return Err("a sync changed the view before it was allowed to".to_owned());
         }
@@ -338,15 +378,19 @@ impl<P: SimPlatform> Checker<P> {
             world.failed_removals.clear();
             world.rolled_back.clear();
             let new = world.take_reports();
-            self.owed.start_sync(new, &self.store, self.hidden.as_ref());
+            let changes = world.name_changes.len();
+            self.owed.start_sync(new, changes, &self.store, self.hidden.as_ref());
             world.take_touched();
             world.injected.clear();
             world.note(|| format!("=== sync {mode:?}"));
             world.schedule(during);
         }
         self.engine.platform_mut().forget_looks();
+        self.engine.platform_mut().dirs_at_start = self.store.dirs().count();
         if !self.engine.has_pending() {
-            self.engine.platform_mut().hinted.clear();
+            let observed = self.engine.platform_mut();
+            observed.hinted.clear();
+            observed.dirs_in_journal = 0;
         }
     }
 
@@ -391,11 +435,12 @@ impl<P: SimPlatform> Checker<P> {
     }
 
     fn check_dropped_hints(&self) -> Result<(), String> {
-        let Observed { hinted, .. } = self.engine.platform();
+        let Observed { hinted, dirs_in_journal, .. } = self.engine.platform();
         // <llm-prose>
-        // The engine also adds a hint for the root after a failed sync.
+        // The engine also adds hints for directories from the journal, plus one for the
+        // root after a failed sync.
         // </llm-prose>
-        let most_hints = hinted.len() + 1;
+        let most_hints = hinted.len() + dirs_in_journal + 1;
         match self.limits.pending_paths {
             Some(limit) if most_hints > limit => Ok(()),
             limit => Err(format!(
@@ -467,6 +512,9 @@ impl<P: SimPlatform> Checker<P> {
         actual: Option<&Seen>,
     ) -> bool {
         let [Some(expected), Some(actual)] = [expected, actual] else { return false };
+        if self.windows.has_only_late_times(&self.world.borrow().fs, expected, actual) {
+            return true;
+        }
         expected.stat().map(|stat| stat.id) == actual.stat().map(|stat| stat.id)
             && self.is_excused(path, expected)
             && self.is_excused(path, actual)
@@ -500,10 +548,16 @@ impl<P: SimPlatform> Checker<P> {
         self.store.check_invariants();
         self.reveal_links(touched, mode);
         // <llm-prose>
-        // A crawl reads the whole tree again, so we drop older excuses except for
-        // `hidden_links` files that changed during it.
+        // A check lists every directory on ReFS, so the view must have the late times
+        // afterward. A crawl reads the whole tree again, so we drop older excuses except
+        // for `hidden_links` files that changed during it.
         // </llm-prose>
+        match mode {
+            SyncMode::Check | SyncMode::Crawl => self.windows.late_times.clear(),
+            SyncMode::Normal | SyncMode::Events | SyncMode::EventsOnly => {}
+        }
         if self.has_crawled() {
+            self.windows.late_times.clear();
             self.held_writes.clear();
             self.hidden_links.retain(|file| touched.objects.contains(file));
         }
@@ -599,8 +653,36 @@ impl<P: SimPlatform> Checker<P> {
 
     fn named_by_events(&self) -> BTreeSet<RelPath> {
         let observed = self.engine.platform();
-        let named = observed.hints.iter().filter(|hint| hint.evidence == Evidence::Event);
+        let named = observed.hints.iter().filter(|hint| {
+            let is_unknown = observed.gone_short_names.contains(&hint.path)
+                && !observed.hinted.contains(&hint.path)
+                && !self.is_in_journal(&hint.path);
+            hint.evidence == Evidence::Event && !is_unknown
+        });
         named.map(|hint| hint.path.clone()).collect()
+    }
+
+    // <llm-prose>
+    /// Returns whether a journal record that watchy read in this sync names the file. A record
+    /// about a directory isn't enough, because watchy then only looks at its own state.
+    ///
+    /// The journal lacks changes from before watchy started to read it, and loses records if
+    /// it is deleted and created again.
+    // </llm-prose>
+    fn is_in_journal(&self, path: &RelPath) -> bool {
+        let stat = |path: &RelPath| self.store.get(path)?.stat().copied();
+        let Some(dir) = path.parent().and_then(|dir| stat(&dir)) else { return false };
+        let Some(file) = stat(path).filter(|stat| stat.kind != FileKind::Dir) else {
+            return false;
+        };
+        self.engine.platform().changed_dirs.iter().any(|changed| match changed {
+            ChangedDirs::Ids(dirs) => match dirs.get(&dir.id) {
+                Some(ChangedFiles::Ids(files)) => files.contains(&ListedId::of(file.id)),
+                Some(ChangedFiles::Many) => true,
+                None => false,
+            },
+            ChangedDirs::All => false,
+        })
     }
 
     fn fold(&mut self, mode: SyncMode) -> Result<(), String> {
@@ -676,11 +758,18 @@ impl<P: SimPlatform> Checker<P> {
     /// again since.
     // </llm-prose>
     fn check_owed(&self, mode: SyncMode) -> Result<(), String> {
+        let world = self.world.borrow();
         let looks_at_uncovered = match mode {
             SyncMode::Normal | SyncMode::Events | SyncMode::EventsOnly => false,
             SyncMode::Check | SyncMode::Crawl => true,
         };
-        match self.owed.overdue(&self.store, looks_at_uncovered) {
+        let overdue = self.owed.overdue(
+            &self.store,
+            &world.name_changes,
+            self.windows.reads_journal(),
+            looks_at_uncovered,
+        );
+        match overdue {
             Some(Report { path, sign }) => Err(format!(
                 "P3: a change of {path:?} was over before the sync, and the caller never \
                  heard of it ({sign:?})"
@@ -769,7 +858,7 @@ impl<P: SimPlatform> Checker<P> {
         let world = self.world.borrow();
         let has_mount_table = match world.system {
             System::Linux => true,
-            System::MacOs | System::Illumos => false,
+            System::MacOs | System::Illumos | System::Windows => false,
         };
         let is_dir = |seen: Option<&Seen>| {
             seen.and_then(Seen::stat).is_some_and(|stat| stat.kind == FileKind::Dir)

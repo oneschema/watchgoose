@@ -11,8 +11,8 @@ use watchy_core::{
     errno::Errno,
     path::RelPath,
     platform::{
-        Barrier, Coverage, Hint, Listed, Looked, LossReason, MountState, Platform, Scope,
-        WatcherStats,
+        Barrier, ChangedDirs, Coverage, Hint, JournalUse, Listed, Looked, LossReason,
+        MountState, Platform, Scope, WatcherStats,
     },
     stat::FileKind,
     store::Evidence,
@@ -35,6 +35,19 @@ pub struct Observed<P> {
     /// so `Uncovered::Refused` replaces `Uncovered::SeveralLinks`.
     // </llm-prose>
     pub(super) refused: BTreeSet<RelPath>,
+    // <llm-prose>
+    /// Records `ChangedDirs::All` only when the simulated journal gave a reason for it.
+    // </llm-prose>
+    pub(super) changed_dirs: Vec<ChangedDirs>,
+    journal_troubles_seen: u64,
+    pub(super) short_named: BTreeSet<RelPath>,
+    // <llm-prose>
+    /// Long names of files already gone when watchy statted their short names. Unless the
+    /// journal names the file, watchy can't tell which one the event referred to, which is a
+    /// known limit.
+    // </llm-prose>
+    pub(super) gone_short_names: BTreeSet<RelPath>,
+    was_journal_unusable: bool,
     pub(super) has_loss: bool,
     // <llm-prose>
     /// Paths where an injected `ENOENT` rightly made watchy treat them as gone.
@@ -53,6 +66,12 @@ pub struct Observed<P> {
     /// Paths of all hints the engine may still hold.
     // </llm-prose>
     pub(super) hinted: BTreeSet<RelPath>,
+    // <llm-prose>
+    /// Maximum directory count in the view when a sync that read the journal started. The
+    /// engine can still hold a hint for each one.
+    // </llm-prose>
+    pub(super) dirs_in_journal: usize,
+    pub(super) dirs_at_start: usize,
 }
 
 impl<P: Platform> Observed<P> {
@@ -64,12 +83,19 @@ impl<P: Platform> Observed<P> {
             statted: BTreeSet::new(),
             listed: BTreeSet::new(),
             refused: BTreeSet::new(),
+            changed_dirs: Vec::new(),
+            journal_troubles_seen: 0,
+            short_named: BTreeSet::new(),
+            gone_short_names: BTreeSet::new(),
+            was_journal_unusable: false,
             has_loss: false,
             falsely_gone: BTreeSet::new(),
             failed_looks: BTreeMap::new(),
             has_failed_at_root: false,
             losses: Losses::default(),
             hinted: BTreeSet::new(),
+            dirs_in_journal: 0,
+            dirs_at_start: 0,
         }
     }
 
@@ -95,6 +121,21 @@ impl<P: Platform> Observed<P> {
         }
     }
 
+    fn note_journal_before_barrier(&mut self) {
+        match self.platform.watcher_stats().journal {
+            JournalUse::Unusable { .. } => self.was_journal_unusable = true,
+            JournalUse::NotNeeded | JournalUse::Reading => {}
+        }
+    }
+
+    fn long(&self, path: &RelPath) -> RelPath {
+        if self.world.borrow().windows.short_names {
+            crate::windows::without_short_names(path)
+        } else {
+            path.clone()
+        }
+    }
+
     fn note_barrier(
         &mut self,
         before: KernelState,
@@ -103,7 +144,27 @@ impl<P: Platform> Observed<P> {
     ) -> Barrier {
         self.losses.note_barrier(&self.world.borrow(), before, barrier);
         self.hinted.extend(hints.iter().map(|hint| hint.path.clone()));
-        self.hints.extend_from_slice(hints);
+        let long =
+            hints.iter().map(|hint| Hint { path: self.long(&hint.path), ..hint.clone() });
+        let long: Vec<Hint> = long.collect();
+        // <llm-prose>
+        // To resolve a short name, watchy lists its parent directory and stats the short
+        // name there.
+        // </llm-prose>
+        for (hint, long) in hints.iter().zip(&long) {
+            let mut real = long.path.clone();
+            let mut given = hint.path.clone();
+            while let (Some((real_dir, real_name)), Some((given_dir, given_name))) =
+                (real.split_last(), given.split_last())
+            {
+                if real_name != given_name {
+                    self.short_named.insert(real.clone());
+                    self.short_named.insert(real_dir.clone());
+                }
+                (real, given) = (real_dir, given_dir);
+            }
+        }
+        self.hints.extend(long);
         self.has_loss |= barrier.is_err_and(LossReason::loses_events);
         barrier
     }
@@ -113,6 +174,9 @@ impl<P: Platform> Observed<P> {
         self.statted.clear();
         self.listed.clear();
         self.refused.clear();
+        self.changed_dirs.clear();
+        self.short_named.clear();
+        self.gone_short_names.clear();
         self.falsely_gone.clear();
         self.has_failed_at_root = false;
     }
@@ -140,25 +204,34 @@ impl<P: Platform> Platform for Observed<P> {
         let faults_before = self.world.borrow().injected.len();
         let root = self.platform.open_root();
         self.note_outcome(&RelPath::root(), faults_before, &root);
+        self.losses.note_root(&root);
         root
     }
 
     fn barrier(&mut self, hints: &mut Vec<Hint>) -> Barrier {
+        self.note_journal_before_barrier();
         let before = KernelState::new(&self.world.borrow());
         let barrier = self.platform.barrier(hints);
         self.note_barrier(before, barrier, hints)
     }
 
     fn collect_hints(&mut self, hints: &mut Vec<Hint>) -> Barrier {
+        self.note_journal_before_barrier();
         let before = KernelState::new(&self.world.borrow());
         let barrier = self.platform.collect_hints(hints);
         self.note_barrier(before, barrier, hints)
     }
 
     fn stat(&mut self, root: &mut P::Root, path: &RelPath) -> Result<Looked, Errno> {
-        self.statted.insert(path.clone());
+        let long = self.long(path);
+        self.statted.insert(long.clone());
         let faults_before = self.world.borrow().injected.len();
         let looked = self.platform.stat(root, path);
+        let has_fault = self.world.borrow().injected.len() > faults_before;
+        let is_gone = looked.as_ref().is_err_and(|error| *error == ENOENT);
+        if long != *path && is_gone && !has_fault {
+            self.gone_short_names.insert(long);
+        }
         self.note_outcome(path, faults_before, &looked);
         let looked = looked?;
         if looked.stat.kind != FileKind::Dir {
@@ -188,6 +261,43 @@ impl<P: Platform> Platform for Observed<P> {
         let listed = listed?;
         self.note_mount(path, listed.mount);
         Ok(listed)
+    }
+
+    fn has_unlisted_names(&self) -> bool {
+        self.platform.has_unlisted_names()
+    }
+
+    fn has_changed_dirs(&self) -> bool {
+        self.platform.has_changed_dirs()
+    }
+
+    fn next_changed_dirs(&mut self) -> Option<ChangedDirs> {
+        let dirs = self.platform.next_changed_dirs()?;
+        // <llm-prose>
+        // Otherwise, a platform that returns `ChangedDirs::All` needlessly would get
+        // every path excused.
+        // </llm-prose>
+        let reason = match &dirs {
+            ChangedDirs::All => {
+                let troubles = self.world.borrow().windows.journal_troubles();
+                let seen = std::mem::replace(&mut self.journal_troubles_seen, troubles);
+                // <llm-prose>
+                // A recovered journal also justifies `ChangedDirs::All`, because nothing
+                // read it while it was unusable.
+                // </llm-prose>
+                let was_unusable =
+                    std::mem::replace(&mut self.was_journal_unusable, false);
+                if troubles > seen || was_unusable {
+                    ChangedDirs::All
+                } else {
+                    ChangedDirs::none()
+                }
+            }
+            ChangedDirs::Ids(_) => dirs.clone(),
+        };
+        self.changed_dirs.push(reason);
+        self.dirs_in_journal = self.dirs_in_journal.max(self.dirs_at_start);
+        Some(dirs)
     }
 
     fn take_own_hints(&mut self, hints: &mut Vec<Hint>) {

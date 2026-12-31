@@ -725,6 +725,7 @@ impl<D: DirSys, S: PortSys<D::Dir>> Platform for Ports<D, S> {
             watches: self.associations.len(),
             capacity: Some(self.sys.capacity()),
             events: self.events,
+            ..WatcherStats::default()
         }
     }
 }

@@ -8,8 +8,8 @@
 //! lists the path to see what is there.
 //!
 //! - [`engine`] updates the view of the watched tree, and [`store`] holds it.
-//! - [`inotify`] (Linux), [`ports`] (illumos), and [`fsevents`] (macOS, with [`kqueue`])
-//!   implement [`platform::Platform`].
+//! - [`inotify`] (Linux), [`ports`] (illumos), [`fsevents`] (macOS, with [`kqueue`]), and
+//!   [`windows`] implement [`platform::Platform`].
 //! - `watchy-sys` implements traits such as [`dirs::DirSys`] with system calls, and
 //!   `watchy-sim` uses a simulated kernel.
 //!
@@ -33,4 +33,5 @@ pub mod ports;
 pub mod stat;
 pub mod store;
 pub mod uncovered;
+pub mod windows;
 pub mod wtf8;

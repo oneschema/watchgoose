@@ -109,6 +109,7 @@ impl KqueueKernel {
             | Effect::WrittenWhileOpen(_)
             | Effect::WrittenWithoutName(_)
             | Effect::ClosedAfterWrite(_)
+            | Effect::ClosedAfterDelete(_)
             | Effect::UnmountAttempted
             | Effect::RolledBack => {}
             Effect::AttributesChanged(entry) => {

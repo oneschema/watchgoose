@@ -30,7 +30,7 @@ use watchy_core::{
 use watchy_sim::{
     check::{Checker, coverage::looks_at, seen::check_names},
     dirs::SimDirs,
-    fs::{CaseRule, Descriptor, EIO, EMFILE, ENOENT, Op},
+    fs::{CaseRule, Descriptor, EIO, EMFILE, ENOENT, Op, ino_of},
     fsevents::{MissingEvents, SimStream, Spelling},
     kqueue::SimKqueue,
     path::SimPath,
@@ -996,7 +996,7 @@ fn a_mount_on_an_unopened_directory_can_go_unnoticed() {
         checker.hide(ignored.clone(), Visibility::ContentsHidden);
         let is_right = |checker: &Checker<P>| {
             let known = checker.store.get(&ignored);
-            let known = known.and_then(|state| Some(state.stat()?.id.ino));
+            let known = known.and_then(|state| Some(ino_of(state.stat()?.id)));
             known == world.borrow().fs.resolve(&"root/ignored".into()).ok()
         };
         let mut went_unnoticed = false;

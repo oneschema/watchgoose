@@ -959,7 +959,10 @@ impl<P: Platform> Engine<P> {
                 | Uncovered::Unregistered
                 | Uncovered::KeepsChanging,
             ) => true,
-            None => false,
+            // <llm-prose>
+            // Only deletions go unreported here, and listing the directory finds them.
+            // </llm-prose>
+            Some(Uncovered::UnreportedDeletes) | None => false,
         };
         self.set_coverage(&path, listed.coverage);
         // <llm-prose>
@@ -1182,7 +1185,9 @@ impl<P: Platform> Engine<P> {
         }
         let listed_by = match error.kind() {
             ErrnoKind::Gone if !pass.vanished.contains(&path) => path.parent(),
-            ErrnoKind::Gone | ErrnoKind::Denied | ErrnoKind::Other => None,
+            ErrnoKind::Gone | ErrnoKind::Denied | ErrnoKind::Busy | ErrnoKind::Other => {
+                None
+            }
         };
         if let Some(parent) = listed_by {
             pass.vanished.insert(path);
