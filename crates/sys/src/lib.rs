@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! System call backends for watchy on Linux and illumos.
+//! System call backends for watchy on Linux, macOS, and illumos.
 //!
 //! Watchy's core logic lives in `watchy-core`, which reaches the kernel only through
 //! traits. This crate implements those traits with real system calls, while `watchy-sim`
@@ -10,31 +10,40 @@
 
 #![cfg_attr(not(test), deny(clippy::print_stderr, clippy::print_stdout))]
 
-#[cfg(not(any(target_os = "illumos", target_os = "linux")))]
-compile_error!("watchy-sys builds on Linux and illumos");
+#[cfg(not(any(target_os = "illumos", target_os = "linux", target_os = "macos")))]
+compile_error!("watchy-sys builds on Linux, macOS and illumos");
 
 mod absolute;
 #[cfg(unix)]
 mod backend;
+#[cfg(target_os = "macos")]
+mod bulk;
 #[cfg(unix)]
 mod convert;
 #[cfg(unix)]
 mod file;
 pub mod file_watch;
-#[cfg(target_os = "illumos")]
+#[cfg(any(target_os = "illumos", target_os = "macos"))]
 mod fs_type;
 #[cfg(target_os = "illumos")]
 pub mod illumos;
 #[cfg(target_os = "illumos")]
 mod kernel_memory;
+#[cfg(target_os = "macos")]
+pub mod kqueue;
 #[cfg(unix)]
 mod link;
 #[cfg(target_os = "linux")]
 pub mod linux;
+#[cfg(target_os = "macos")]
+pub mod macos;
+mod open_files;
 mod regular_file;
 mod root;
 #[cfg(not(target_os = "linux"))]
 mod same_mounts;
+#[cfg(target_os = "macos")]
+mod wake;
 #[cfg(unix)]
 mod walk;
 
@@ -49,6 +58,7 @@ pub use file::{open_file, stat_path};
 pub use link::Link;
 #[cfg(target_os = "linux")]
 pub use linux::mount_points_below;
+pub use open_files::{max_files_per_process, open_file_limits};
 pub use regular_file::{open_regular_file, read_regular_file};
 pub use root::{OpenError, ResolvedRoot};
 #[cfg(not(target_os = "linux"))]

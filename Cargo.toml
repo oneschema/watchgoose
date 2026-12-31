@@ -13,9 +13,13 @@ publish = false
 
 [workspace.dependencies]
 dhat = "0.3.3"
+dispatch2 = { version = "0.3.1", default-features = false, features = ["std"] }
 hegeltest = "0.54.8"
 kstat-rs = "0.2.5"
 libc = "0.2"
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFString"] }
+objc2-core-services = { version = "0.3.2", default-features = false, features = ["std", "FSEvents", "dispatch2"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSError", "NSFileManager", "NSPathUtilities", "NSString", "NSURL"] }
 rustix = { version = "1.1.7", features = ["event", "fs", "pipe", "process", "time"] }
 tempfile = "3"
 thiserror = "2"

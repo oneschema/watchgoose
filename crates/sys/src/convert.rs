@@ -61,12 +61,27 @@ pub(crate) fn now() -> Timestamp {
 // Uptime must include time spent asleep, which Linux's `CLOCK_MONOTONIC` and macOS's
 // `CLOCK_UPTIME_RAW` exclude.
 // </llm-prose>
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn uptime() -> Duration {
     #[cfg(target_os = "linux")]
     const CLOCK: ClockId = ClockId::Boottime;
     #[cfg(not(target_os = "linux"))]
     const CLOCK: ClockId = ClockId::Monotonic;
     Duration::try_from(clock_gettime(CLOCK)).expect("an uptime isn't negative")
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn uptime() -> Duration {
+    let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // <llm-prose>
+    // SAFETY: `&raw mut now` is valid for writing a `libc::timespec`.
+    // </llm-prose>
+    let result = unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC_RAW, &raw mut now) };
+    assert_eq!(result, 0, "the system has this clock");
+    Duration::new(
+        u64::try_from(now.tv_sec).expect("an uptime isn't negative"),
+        u32::try_from(now.tv_nsec).expect("nanoseconds fit"),
+    )
 }
 
 #[cfg(not(target_os = "linux"))]

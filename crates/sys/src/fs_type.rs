@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "illumos")]
 use rustix::fd::{AsRawFd, OwnedFd};
+#[cfg(target_os = "macos")]
+use rustix::fs::StatFs;
 #[cfg(target_os = "illumos")]
 use std::{ffi::CString, io, mem::MaybeUninit, os::unix::ffi::OsStrExt, path::Path};
 
@@ -9,6 +11,11 @@ use std::{ffi::CString, io, mem::MaybeUninit, os::unix::ffi::OsStrExt, path::Pat
 pub(crate) struct FsType(String);
 
 impl FsType {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn from_statfs(raw: &StatFs) -> Self {
+        Self::from_padded(&raw.f_fstypename.map(|c| c as u8))
+    }
+
     #[cfg(target_os = "illumos")]
     pub(crate) fn of(path: &Path) -> io::Result<Self> {
         let path = CString::new(path.as_os_str().as_bytes())?;

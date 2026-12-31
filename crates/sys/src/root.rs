@@ -62,6 +62,24 @@ pub enum OpenError {
         #[source]
         source: Errno,
     },
+    // <llm-prose>
+    /// Returned only on macOS.
+    // </llm-prose>
+    #[error(
+        "can't make a directory for cookie files in `{}`; \
+         set TMPDIR to a directory that can be written to",
+        temporary_directory.display()
+    )]
+    CookieDirectory {
+        temporary_directory: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    // <llm-prose>
+    /// Returned only on macOS. `path` is the root or the directory for cookie files.
+    // </llm-prose>
+    #[error("can't watch `{}`, because FSEvents only accepts UTF-8 paths", path.display())]
+    NotUtf8 { path: PathBuf },
 }
 
 #[cfg(unix)]

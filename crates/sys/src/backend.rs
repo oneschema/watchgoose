@@ -8,22 +8,32 @@ use crate::{
     convert::errno,
     root::{OpenError, ResolvedRoot},
 };
+#[cfg(target_os = "macos")]
+use crate::{
+    kqueue::MacKqueue,
+    macos::{self, MacDirs, MacStream},
+    open_files::open_file_limits,
+};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     fd::OwnedFd,
     io::retry_on_intr,
 };
 use std::sync::Arc;
-use watchy_core::errno::Errno;
+#[cfg(target_os = "macos")]
+use watchy_core::fsevents::Fsevents;
 #[cfg(target_os = "linux")]
 use watchy_core::inotify::Inotify;
 #[cfg(target_os = "illumos")]
 use watchy_core::ports::Ports;
+use watchy_core::{directory_fds::DirectoryFds, errno::Errno};
 
 #[cfg(target_os = "illumos")]
 pub type NativePlatform = Ports<IllumosDirs, IllumosPort>;
 #[cfg(target_os = "linux")]
 pub type NativePlatform = Inotify<LinuxDirs, LinuxInotify>;
+#[cfg(target_os = "macos")]
+pub type NativePlatform = Fsevents<MacDirs, MacStream, MacKqueue>;
 
 #[derive(Debug)]
 pub struct Backend {
@@ -34,15 +44,33 @@ pub struct Backend {
 
 impl Backend {
     #[cfg(target_os = "linux")]
-    pub fn open(root: ResolvedRoot) -> Result<Self, OpenError> {
+    pub fn open(root: ResolvedRoot, _fds: DirectoryFds) -> Result<Self, OpenError> {
         let inotify = LinuxInotify::new(root.as_path().to_owned())?;
         let event_sources = inotify.event_sources()?;
         let dirs = LinuxDirs::new(root.as_path().to_owned());
         Ok(Self { root, platform: Inotify::new(dirs, inotify), event_sources })
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn open(root: ResolvedRoot, fds: DirectoryFds) -> Result<Self, OpenError> {
+        fds.fit(open_file_limits());
+        let (dirs, stream) = macos::open(root.as_path())?;
+        let kqueue = if fds.is_off() {
+            None
+        } else {
+            Some(MacKqueue::new().map_err(|source| OpenError::Events { source })?)
+        };
+        let mut event_sources = vec![stream.event_source()];
+        event_sources.extend(kqueue.as_ref().map(MacKqueue::event_source));
+        Ok(Self {
+            root,
+            platform: Fsevents::new(dirs, stream, kqueue, fds),
+            event_sources,
+        })
+    }
+
     #[cfg(target_os = "illumos")]
-    pub fn open(root: ResolvedRoot) -> Result<Self, OpenError> {
+    pub fn open(root: ResolvedRoot, _fds: DirectoryFds) -> Result<Self, OpenError> {
         let port = IllumosPort::new(root.as_path().to_owned())
             .map_err(|source| OpenError::Events { source })?;
         let event_sources = vec![port.event_source()];

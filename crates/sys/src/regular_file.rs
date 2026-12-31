@@ -81,8 +81,14 @@ mod tests {
         let dir = tempdir().expect("directory created");
         let at = |name| dir.path().join(name);
         let mode = Mode::RUSR | Mode::WUSR;
+        // <llm-prose>
+        // On macOS, only the superuser can create a FIFO with `mknod`.
+        // </llm-prose>
+        #[cfg(not(target_os = "macos"))]
         rustix::fs::mknodat(CWD, at("fifo"), rustix::fs::FileType::Fifo, mode, 0)
             .expect("FIFO created");
+        #[cfg(target_os = "macos")]
+        rustix::fs::mkfifoat(CWD, at("fifo"), mode).expect("FIFO created");
         symlink("/dev/zero", at("zero")).expect("symlink created");
         for name in ["fifo", "zero"] {
             let error = read_regular_file(&at(name), 5).expect_err("it isn't a file");
