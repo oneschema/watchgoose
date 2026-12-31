@@ -7,6 +7,7 @@
 pub mod check;
 pub mod client;
 pub mod dirs;
+pub mod file_watch;
 pub mod fs;
 pub mod fsevents;
 mod hidden;

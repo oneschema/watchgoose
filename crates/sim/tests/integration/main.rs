@@ -2,6 +2,7 @@
 
 mod clients;
 mod exhaustive;
+mod file_watch;
 mod helpers;
 mod inotify;
 mod macos;

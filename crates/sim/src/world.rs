@@ -105,6 +105,8 @@ pub enum System {
 }
 
 impl System {
+    pub const ALL: [Self; 4] = [Self::Linux, Self::MacOs, Self::Illumos, Self::Windows];
+
     fn reports_writes_at_close(self) -> bool {
         match self {
             Self::MacOs | Self::Windows => true,

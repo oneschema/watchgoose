@@ -23,6 +23,7 @@ pub mod directory_fds;
 pub mod dirs;
 pub mod engine;
 pub mod errno;
+pub mod file_watch;
 pub mod fsevents;
 pub mod inotify;
 pub mod inotify_wire;
