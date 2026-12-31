@@ -28,6 +28,8 @@ rustix = { version = "1.1.7", features = ["event", "fs", "pipe", "process", "tim
 # digit.
 # </llm-prose>
 serde_json = { version = "1", features = ["float_roundtrip"] }
+sha1 = "0.11"
+sha2 = "0.11"
 tempfile = "3"
 thiserror = "2"
 # <llm-prose>
@@ -35,7 +37,9 @@ thiserror = "2"
 # that, `try_recv` said that a closed channel had no more messages while one was still being sent.
 # </llm-prose>
 tokio = "1.55"
+tokio-util = "0.7.20"
 unicode-normalization = "0.1"
+watchy = { path = "crates/watchy" }
 watchy-core = { path = "crates/core" }
 watchy-sim = { path = "crates/sim" }
 watchy-sys = { path = "crates/sys" }

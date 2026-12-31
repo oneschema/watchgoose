@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MPL-2.0
+
+# <llm-prose>
+# Clippy reads this file instead of the one at the root of the workspace, so this has the same
+# entries as that one, and one more.
+# </llm-prose>
+[[disallowed-methods]]
+path = "std::process::Command::new"
+reason = "use `clean_command`, because variables such as `GIT_DIR` override the arguments"
+
+[[disallowed-methods]]
+path = "tokio::process::Command::new"
+reason = "use `clean_command`, because variables such as `GIT_DIR` override the arguments"
+
+[[disallowed-methods]]
+path = "tokio::sync::mpsc::channel"
+reason = "use `watchy::mailbox`, unless nobody waits for a message"
+
+[[disallowed-methods]]
+path = "tokio::sync::mpsc::unbounded_channel"
+reason = "use `watchy::mailbox`, unless nobody waits for a message"
+
+[[disallowed-methods]]
+path = "std::path::absolute"
+reason = "use `watchy_sys::absolute`, which keeps the meaning of a `/.` at the end"
