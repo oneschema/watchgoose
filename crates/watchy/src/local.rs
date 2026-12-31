@@ -11,6 +11,7 @@ use crate::{
     roots::RootsHandle,
     schedule::Checks,
     stats::RootStats,
+    subscription::Subscription,
     sync::{SyncMode, Synced, Wait, WaitOutcome},
     view::View,
 };
@@ -247,6 +248,15 @@ impl LocalRoot {
     // </llm-prose>
     pub async fn clock(&self) -> Result<Clock, Error> {
         self.sync(SyncMode::Normal, None).await.map(|synced| synced.clock)
+    }
+
+    // <llm-prose>
+    /// See [`WatchedRoot::subscribe`].
+    ///
+    /// [`WatchedRoot::subscribe`]: crate::WatchedRoot::subscribe
+    // </llm-prose>
+    pub fn subscribe(&self, query: Query, settle: Duration) -> Subscription {
+        Subscription::new(self.clone().into(), query, settle)
     }
 
     // <llm-prose>

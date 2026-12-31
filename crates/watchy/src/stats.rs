@@ -118,9 +118,10 @@ pub struct CheckStatus {
     ///
     /// - Watchy hasn't crawled the tree yet, so [`last`](Self::last) is also `None`.
     /// - The root has no uncovered paths. After lost events, a check is still scheduled
-    ///   if a caller is waiting in [`WatchedRoot::wait`](crate::WatchedRoot::wait).
+    ///   if a caller is waiting in [`WatchedRoot::wait`](crate::WatchedRoot::wait) or a
+    ///   subscription.
     /// - No caller has used the root since the last check, and no caller is waiting in
-    ///   [`WatchedRoot::wait`](crate::WatchedRoot::wait).
+    ///   [`WatchedRoot::wait`](crate::WatchedRoot::wait) or a subscription.
     /// - Syncs are failing.
     // </llm-prose>
     pub next_due_in: Option<Duration>,

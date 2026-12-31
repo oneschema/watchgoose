@@ -46,7 +46,7 @@ use tokio::{
 };
 use watchy::{
     Changes, EndReason, Error, HiddenPaths, Ignore, LocalRoot, LocalWatchy, Query,
-    SyncMode, Visibility, Wait, WatchOptions,
+    SyncMode, Visibility, Wait, WatchOptions, WatchedRoot,
 };
 
 const WANTED_CRASH: &str = "this test wants a crash";
@@ -310,15 +310,16 @@ impl Round {
 
 impl Round {
     async fn step(&self, random: &mut Random) {
-        match random.below(14) {
+        match random.below(16) {
             0..=2 => self.watch(random).await,
             3 | 4 => self.query(random).await,
             5 | 6 => self.query_for_new_file(random).await,
             7 => self.ask_for_little(random).await,
             8 | 9 => self.wait(random).await,
-            10 => self.give_up_root(random).await,
-            11 => self.change_file(random),
-            12 => {
+            10 | 11 => self.subscribe(random).await,
+            12 => self.give_up_root(random).await,
+            13 => self.change_file(random),
+            14 => {
                 let Some(watchy) = self.watchy() else { return };
                 self.call("roots", random.patience(), watchy.roots()).await;
             }
@@ -402,6 +403,17 @@ impl Round {
         };
         let wait = Wait { after, settle: Duration::MAX, timeout };
         self.call("wait", patience, root.wait(wait)).await;
+    }
+
+    async fn subscribe(&self, random: &mut Random) {
+        let Some(root) = self.root(random) else { return };
+        let root = WatchedRoot::from(root);
+        let mut subscription = root.subscribe(Query::default(), Duration::ZERO);
+        drop(root);
+        for _ in 0..random.below(4) {
+            let patience = Some(random.pause());
+            self.call("next of a root", patience, subscription.next()).await;
+        }
     }
 
     async fn give_up_root(&self, random: &mut Random) {

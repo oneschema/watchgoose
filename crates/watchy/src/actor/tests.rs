@@ -3,9 +3,11 @@
 mod checks;
 mod endings;
 mod helpers;
+mod in_time;
 mod losses;
 mod queries;
 mod random;
+mod subscriptions;
 mod syncs;
 mod waits;
 mod windows;

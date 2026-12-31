@@ -471,7 +471,7 @@ where
 
     // <llm-prose>
     /// We also run this after a job finishes so requests arriving during a sync can reuse
-    /// it.
+    /// it. Subscriptions that keep timing out rely on this.
     // </llm-prose>
     fn answer_covered_syncs(&mut self, now: Instant) {
         for request in mem::take(&mut self.syncs) {

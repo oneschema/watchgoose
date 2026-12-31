@@ -478,7 +478,8 @@ impl View {
     ///   [`forgotten`](Self::forgotten)).
     ///
     /// With [`Doubts::Include`], files where [`File::has_doubt`] is `true` are included
-    /// even if they changed before `clock`.
+    /// even if they changed before `clock`, because a subscription may have left them out
+    /// while still having a newer clock.
     // </llm-prose>
     pub fn changed_since(
         &self,

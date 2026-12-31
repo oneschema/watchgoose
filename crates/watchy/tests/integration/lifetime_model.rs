@@ -24,7 +24,7 @@ use std::{
     fmt, fs, mem,
     panic::resume_unwind,
     path::PathBuf,
-    pin::Pin,
+    pin::{Pin, pin},
     process::abort,
     sync::{
         Arc, Condvar, Mutex, MutexGuard,
@@ -235,12 +235,13 @@ enum Step {
     HoldCallback,
     ReleaseCallback(Finish),
     Unwatch,
+    DropNextDuringSync,
     ShutDown,
 }
 
 impl Step {
     fn draw(tc: &TestCase) -> Self {
-        match tc.draw(gs::integers::<u8>().max_value(23)) {
+        match tc.draw(gs::integers::<u8>().max_value(25)) {
             0 => Self::Watch,
             1 => Self::AskWatchy,
             2..=5 => Self::AskRoot,
@@ -254,6 +255,7 @@ impl Step {
             19 => Self::ReleaseCallback(Finish::Normally),
             20 => Self::ReleaseCallback(Finish::WithPanic),
             21 | 22 => Self::Unwatch,
+            23 | 24 => Self::DropNextDuringSync,
             _ => Self::ShutDown,
         }
     }
@@ -337,6 +339,7 @@ impl Model {
             }
             Step::ReleaseCallback(finish) => self.release(finish),
             Step::Unwatch => self.unwatch(tc),
+            Step::DropNextDuringSync => self.drop_next_during_sync(tc),
             Step::ShutDown => self.shut_down(tc),
         }
     }
@@ -419,7 +422,7 @@ impl Model {
 
     fn start_on_root(&mut self, tc: &TestCase) {
         let Some(Root { handle, .. }) = draw_from(tc, &self.roots) else { return };
-        match tc.draw(gs::integers::<u8>().max_value(5)) {
+        match tc.draw(gs::integers::<u8>().max_value(6)) {
             0 | 1 => {
                 self.start(
                     "query",
@@ -438,7 +441,13 @@ impl Model {
                     handle.wait(wait).await
                 });
             }
-            4 => self.start("forget_deleted", false, async move {
+            4 => self.start("subscription", true, async move {
+                let mut results = handle.subscribe(Query::default(), Duration::ZERO);
+                drop(handle);
+                results.next().await?;
+                results.next().await
+            }),
+            5 => self.start("forget_deleted", false, async move {
                 handle.forget_deleted(Duration::ZERO).await
             }),
             _ => self.unwatch(tc),
@@ -462,7 +471,57 @@ impl Model {
         });
     }
 
+    fn drop_next_during_sync(&mut self, tc: &TestCase) {
+        let Some(Root { handle, .. }) = draw_from(tc, &self.roots) else { return };
+        if self.runtime.is_none() || self.gate.holds() || !self.calls.is_empty() {
+            return;
+        }
+        let mut results = handle.subscribe(Query::default(), Duration::ZERO);
+        self.gate.arm();
+        self.write();
+        let mut next = Box::pin(results.next());
+        let first_poll = {
+            let _entered = self.handle.enter();
+            next.as_mut().poll(&mut Context::from_waker(Waker::noop()))
+        };
+        if first_poll.is_pending() {
+            self.run_until_idle();
+        }
+        let was_dropped_during_sync = self.gate.holds();
+        drop(next);
+        self.release(Finish::Normally);
+        self.run_until_idle();
+
+        let Ok(before) = self.finish(handle.stats()) else { return };
+        let Ok(_) = self.finish(results.next()) else { return };
+        let Ok(after) = self.finish(handle.stats()) else { return };
+        // <llm-prose>
+        // Outside Linux, a late event can cause another sync.
+        // </llm-prose>
+        if was_dropped_during_sync && cfg!(target_os = "linux") {
+            assert_eq!(
+                before.syncs.worked, after.syncs.worked,
+                "`next` uses the sync that it missed"
+            );
+        }
+    }
+
     // --- Running ---
+
+    fn finish<F: Future>(&mut self, call: F) -> F::Output {
+        let mut call = pin!(call);
+        for _ in 0..50 {
+            let polled = {
+                let _entered = self.handle.enter();
+                call.as_mut().poll(&mut Context::from_waker(Waker::noop()))
+            };
+            if let Poll::Ready(output) = polled {
+                return output;
+            }
+            self.run_until_idle();
+        }
+        panic!("the call returns once the runtime is idle");
+    }
 
     fn poll_one(&mut self, tc: &TestCase) {
         if !self.calls.is_empty() {

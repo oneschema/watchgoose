@@ -6,6 +6,7 @@ use crate::{
     ignore::IgnoreRules,
     local::{LocalRoot, LocalWatchy},
     query::{Query, QueryResult},
+    subscription::Subscription,
     sync::{SyncMode, Synced, Wait, WaitOutcome},
 };
 use std::{
@@ -13,7 +14,8 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use watchy_core::path::RelPath;
+use tokio::runtime::Handle;
+use watchy_core::{path::RelPath, store::Doubts};
 
 macro_rules! on_backend {
     ($enum:ident, $self:ident, $backend:ident => $call:expr) => {
@@ -28,9 +30,9 @@ macro_rules! on_backend {
 ///
 /// Clones of a `Watchy` share the same watches.
 ///
-/// A root stays watched until the `Watchy`, its clones, and every [`WatchedRoot`] created
-/// from them are dropped. Watches then end in the background (call [`LocalRoot::unwatch`]
-/// to wait until one has ended).
+/// A root stays watched until the `Watchy`, its clones, and every [`WatchedRoot`] and
+/// [`Subscription`] created from them are dropped. Watches then end in the background
+/// (call [`LocalRoot::unwatch`] to wait until one has ended).
 ///
 /// [`Watchy::new`]: crate::Watchy::new
 /// [`LocalRoot::unwatch`]: crate::LocalRoot::unwatch
@@ -148,8 +150,8 @@ enum WatchyBackend {
 /// Calling [`Watchy::watch`] on an unwatched directory starts a _watch_. That watch ends
 /// in any of these ways:
 ///
-/// - The `Watchy`, its clones, and every handle created from them are dropped. Dropping
-///   only this handle doesn't end the watch.
+/// - The `Watchy`, its clones, and every handle and subscription created from them are
+///   dropped. Dropping only this handle doesn't end the watch.
 /// - Watchy or your [`Ignore::Function`] panics while watching the root (see
 ///   [`EndReason::Crashed`]).
 /// - Someone calls [`LocalRoot::unwatch`], or the `Watchy`'s Tokio runtime shuts down.
@@ -206,7 +208,15 @@ impl WatchedRoot {
     /// [`Query::sync`]: crate::Query::sync
     // </llm-prose>
     pub async fn query(&self, query: Query) -> Result<QueryResult, Error> {
-        on_backend!(RootBackend, self, root => root.query(query).await)
+        self.query_with(query, Doubts::Include).await
+    }
+
+    pub(crate) async fn query_with(
+        &self,
+        query: Query,
+        doubts: Doubts,
+    ) -> Result<QueryResult, Error> {
+        on_backend!(RootBackend, self, root => root.query_with(query, doubts).await)
     }
 
     // <llm-prose>
@@ -300,6 +310,63 @@ impl WatchedRoot {
     }
 
     // <llm-prose>
+    /// Returns a [`Subscription`] that reruns `query` each time something changes.
+    ///
+    /// Nothing runs until you call `next` or `next_timeout` on the subscription. For the
+    /// first result, the subscription runs `query` without waiting for a change, though
+    /// it still waits for the sync `query` asks for (and on a new watch, for the first
+    /// read of the tree). For each later result, the subscription:
+    ///
+    /// 1. Waits until something changes and then nothing else changes for `settle`.
+    /// 2. Queries what changed since its previous run, syncing with [`SyncMode::Events`]
+    ///    regardless of `query.sync` and `query.max_age`.
+    ///
+    /// Changes made after the root settles, but before that query runs, are included in
+    /// that result too.
+    ///
+    /// Once `next` returns a result, the subscription has already moved on. If your
+    /// program fails to apply it, the next result won't repeat it. To retry, query with
+    /// the clock of the last result you applied. If your program must stay in step with
+    /// the tree, use [`wait`](Self::wait) and [`query`](Self::query) instead (see
+    /// [Subscribing, or waiting](crate#subscribing-or-waiting)).
+    ///
+    /// You get a later result if:
+    ///
+    /// - it lists changes, or is a fresh result ([`Changes::Fresh`]),
+    /// - the root is hidden and its own metadata or names may have changed (see
+    ///   [`QueryResult::has_unnamed_root_changes`]),
+    /// - its list of unreadable paths differs from the previous run, or
+    /// - its `events_lost_since` changed from `None` to `Some`, or back (it is `Some`
+    ///   from when events are lost until watchy reads the whole tree again, during which
+    ///   results can miss changes).
+    ///
+    /// A file ruled out by the filter from its path alone, such as `notes.txt` with a
+    /// glob for `*.c`, produces no result when it changes. If the filter rules it out
+    /// only because of its kind, you get a result listing it in `removed`, because it may
+    /// have matched before.
+    ///
+    /// # Long-running programs
+    ///
+    /// - Later results can report changes to uncovered paths late (see
+    ///   [`SyncMode::Events`]).
+    /// - If something in the root changes continuously, such as a log file, there may
+    ///   never be a quiet stretch as long as `settle`, so no result arrives. Choose a
+    ///   short `settle`, or call `next_timeout` and run a query yourself when it returns
+    ///   `Ok(None)`.
+    /// - If your program writes into the root, as a build tool does, exclude its output
+    ///   with [`Query::filter`]. Otherwise, each build can start the next one.
+    ///
+    /// [`SyncMode::Events`]: crate::SyncMode::Events
+    /// [`Changes::Fresh`]: crate::Changes::Fresh
+    /// [`QueryResult::has_unnamed_root_changes`]:
+    /// crate::QueryResult::has_unnamed_root_changes
+    /// [`Query::filter`]: crate::Query::filter
+    // </llm-prose>
+    pub fn subscribe(&self, query: Query, settle: Duration) -> Subscription {
+        Subscription::new(self.clone(), query, settle)
+    }
+
+    // <llm-prose>
     /// Makes the next sync look at `paths`, which are relative to the root.
     ///
     /// Call this when a file on disk doesn't match what a query reported, for example
@@ -330,6 +397,24 @@ impl WatchedRoot {
     pub fn local(&self) -> Option<&LocalRoot> {
         match &self.0 {
             RootBackend::Local(local) => Some(local),
+        }
+    }
+
+    pub(crate) async fn unless_ended<T, F>(&self, call: F) -> Result<T, Error>
+    where
+        F: Future<Output = Result<T, Error>>,
+    {
+        match &self.0 {
+            RootBackend::Local(root) => root.root.unless_ended(call).await,
+        }
+    }
+
+    // <llm-prose>
+    /// Used by requests that continue after a call.
+    // </llm-prose>
+    pub(crate) fn runtime(&self) -> Handle {
+        match &self.0 {
+            RootBackend::Local(root) => root.root.runtime().clone(),
         }
     }
 }

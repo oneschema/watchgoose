@@ -19,6 +19,7 @@ use std::{
 };
 use tokio::{
     runtime::Handle,
+    select,
     sync::{mpsc::UnboundedSender, watch},
 };
 use watchy_core::path::RelPath;
@@ -56,6 +57,10 @@ impl RootHandle {
 
     pub(crate) fn ignore_rules(&self) -> Option<&IgnoreRules> {
         self.rules.as_deref()
+    }
+
+    pub(crate) fn runtime(&self) -> &Handle {
+        &self.runtime
     }
 
     pub(crate) fn is_same_watch(&self, other: &Self) -> bool {
@@ -143,6 +148,17 @@ impl RootHandle {
         match mailbox::ask(&self.mailbox, message).await {
             Some(answer) => Ok(answer),
             None => Err(self.why_it_ended().await),
+        }
+    }
+
+    pub(crate) async fn unless_ended<T, F>(&self, call: F) -> Result<T, Error>
+    where
+        F: Future<Output = Result<T, Error>>,
+    {
+        select! {
+            biased;
+            error = self.why_it_ended() => Err(error),
+            result = call => result,
         }
     }
 

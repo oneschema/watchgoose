@@ -38,6 +38,26 @@
 //!   you query without a clock, as in the first query above, or when watchy can't
 //!   determine what changed after your clock (see [`Changes`] for when that happens).
 //!
+//! To get a new result whenever something changes, use [`WatchedRoot::subscribe`] (see
+//! [Subscribing, or waiting](crate#subscribing-or-waiting)).
+//!
+//! # Subscribing, or waiting
+//!
+//! You can follow a tree in two ways:
+//!
+//! - Call [`subscribe`](WatchedRoot::subscribe) to get an initial result and then another
+//!   each time changes settle. This works well when losing a result does no harm, for
+//!   example when your program rereads everything on each change.
+//! - Call [`wait`](WatchedRoot::wait) with a timeout and then
+//!   [`query`](WatchedRoot::query) from a saved clock if your program must stay in step
+//!   with the tree, as an index does. Save your work and its clock together, and resume
+//!   from the last saved state after an error.
+//!
+//! The wait-and-query loop is also the right choice when you need a normal sync every
+//! time, or when you have work to retry even if nothing changes. A subscription's
+//! follow-up queries use [`SyncMode::Events`], so changes to uncovered paths can arrive
+//! late.
+//!
 //! # What to do after an error
 //!
 //! | Error | What to do |
@@ -144,9 +164,11 @@ mod query;
 mod reasons;
 mod root;
 mod roots;
+mod running;
 mod runtime;
 mod schedule;
 pub mod stats;
+mod subscription;
 mod sync;
 mod ticks;
 pub mod view;
@@ -167,6 +189,7 @@ pub use query::{
 };
 pub use reasons::{CrawlReason, LookedAtBy, LossReason, Uncovered};
 pub use schedule::CHECK_INTERVAL;
+pub use subscription::Subscription;
 pub use sync::{SyncMode, Synced, UnreadablePath, Wait, WaitOutcome};
 pub use watchy_core::{
     directory_fds::{DirectoryFds, OpenFileLimits},

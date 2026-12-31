@@ -79,7 +79,8 @@ pub enum OnFresh {
 }
 
 // <llm-prose>
-/// The result returned by [`WatchedRoot::query`](crate::WatchedRoot::query).
+/// The result returned by [`WatchedRoot::query`](crate::WatchedRoot::query) and
+/// [`Subscription::next`](crate::Subscription::next).
 // </llm-prose>
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryResult {

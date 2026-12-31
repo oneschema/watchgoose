@@ -371,6 +371,7 @@ mod tests {
     use crate::{
         local::{LocalRoot, LocalWatchy},
         project_config::PROJECT_CONFIG_FILE,
+        query::Query,
         schedule::Checks,
         sync::{SyncMode, Wait, WaitOutcome},
     };
@@ -582,6 +583,19 @@ mod tests {
         let (_dir, root, callback_is_gone) = watch_with_callback().await;
         root.sync(SyncMode::Normal, None).await.expect("a handle keeps the watch going");
         drop(root);
+        let gone = timeout(PATIENCE, callback_is_gone).await;
+        gone.expect("the watch has ended").expect_err("nothing is sent");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_watch_ends_once_its_last_subscription_is_gone() {
+        let (_dir, root, callback_is_gone) = watch_with_callback().await;
+        let clock = root.clock().await.expect("the root is there");
+        let mut subscription = root.subscribe(Query::default(), Duration::ZERO);
+        drop(root);
+        let first = subscription.next().await;
+        assert!(first.expect("a subscription keeps the watch going").clock > clock);
+        drop(subscription);
         let gone = timeout(PATIENCE, callback_is_gone).await;
         gone.expect("the watch has ended").expect_err("nothing is sent");
     }

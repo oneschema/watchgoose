@@ -26,8 +26,9 @@ pub enum SyncMode {
     ///   and `UnreportedDeletes`), until a background check looks at them. Checks are
     ///   normally at least [`CHECK_INTERVAL`] apart and run only while the root is in
     ///   use: a caller has queried or synced it since the last check, or is waiting in
-    ///   [`WatchedRoot::wait`] ([`SyncMode::None`] queries don't count). After a quiet
-    ///   period, the first query can therefore return an old state for these paths.
+    ///   [`WatchedRoot::wait`] or a subscription's `next` or `next_timeout`
+    ///   ([`SyncMode::None`] queries don't count). After a quiet period, the first query
+    ///   can therefore return an old state for these paths.
     /// - On macOS, changes anywhere in the root while the system is behind on events. It
     ///   can fall minutes behind, for example when a program replaces one file thousands
     ///   of times per second. Nothing in the result flags this, though a later query
@@ -50,7 +51,7 @@ pub enum SyncMode {
     /// Looks only at paths that events point to, so results can miss changes to any
     /// uncovered path until the next check.
     ///
-    /// Otherwise identical to `Normal`.
+    /// Otherwise identical to `Normal`. Subscriptions use this mode after each wait.
     // </llm-prose>
     Events,
     // <llm-prose>

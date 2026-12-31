@@ -13,6 +13,7 @@ mod lifetime_model;
 #[cfg(target_os = "linux")]
 mod lifetimes;
 mod local;
+mod local_subscriptions;
 mod lost_roots;
 mod mirror;
 #[cfg(target_os = "linux")]
@@ -27,6 +28,7 @@ mod registrations;
 mod runtimes;
 mod snapshots;
 mod statistics;
+mod subscriptions;
 #[cfg(unix)]
 mod unix_queries;
 mod waits;
