@@ -10,8 +10,15 @@ hide:
 
 # What changed since I last asked?
 
-watchy watches a directory tree, and answers this question. It is a Rust library that can run
+Watchy watches a directory tree and answers this question. It's a Rust library that can run
 entirely in your process, and a daemon that speaks [Watchman's](watchman/index.md) protocol.
+
+Use watchy to:
+
+- let `jj status` [ask which files changed](jj.md) instead of looking at every file,
+- [reload a settings file or follow a tree](rust.md) from Rust,
+- run an existing [Watchman client](watchman/index.md) against another daemon, or
+- find out [why a build used an old file](troubleshooting.md#stale).
 
 ```scale
 9 asked Your program lists 650 files.
@@ -21,7 +28,7 @@ entirely in your process, and a daemon that speaks [Watchman's](watchman/index.m
 39 asked It asks again, and gets three.
 ```
 
-Let's say your program watches `src`, and reads everything in it once:
+Let's say your program watches `src` and reads everything in it once:
 
 ```rust
 let watchy = Watchy::new();
@@ -35,34 +42,44 @@ Then you save `src/lib.rs`. The next result can tell the program that `lib.rs` c
 let later = root.since(first.clock).await?;
 ```
 
-You can find the whole program in [Watch files from Rust](rust.md#ask-what-changed).
+[Watch files from Rust](rust.md#ask-what-changed) has the full program.
 
 [Use with jj](jj.md){ .md-button .md-button--primary }
 [Use from Rust](rust.md){ .md-button }
 [Install watchy](start.md){ .md-button }
 [Can I replace Watchman?](watchman/index.md){ .md-button }
 
-## Files with several names
-
-If a file has several hard links, Linux only reports a write under the name that was used. So watchy
-looks at the files that it knows to have several links before it answers a normal query, and the
-answer has all of their names. [What a query guarantees](guarantees.md#queries) has the rules, and
-[What a query costs](guarantees.md#cost) says what this costs.
-
 ## Which clients work
 
 --8<-- "site/includes/tested-clients.md"
+
+Watchy is new, while Watchman has been used on very large repositories for years. Watchy lacks
+saved states and queries relative to a Mercurial commit. See
+[What isn't supported](watchman/index.md#unsupported).
 
 ## Where it runs
 
 | System | State |
 | --- | --- |
 | Linux | *Works.*{ .yes } |
-| macOS | *Works.*{ .yes } A query can miss some changes. See the [limits on macOS](platforms.md#macos). |
+| macOS | *Works.*{ .yes } A query can miss a late event or a write to a file that is still held open. See the [limits on macOS](platforms.md#macos). |
 | illumos | *Works.*{ .yes } |
-| Windows | *Not finished.*{ .partly } All commands work, but it hasn't been used much yet. |
+| Windows | *Not finished.*{ .partly } All commands work, but it hasn't been used much yet, and FAT32 and exFAT can't be watched. |
+
+## Files with several names
+
+If a file has several hard links, Linux only reports a write under the name that the program used.
+Before answering a normal query, watchy looks at files it knows have several links so the answer
+lists every name.
+
+If a file later gets another name outside the watched directory, or in a directory that watchy
+skips, watchy can miss writes through that name indefinitely. See
+[what a query guarantees](guarantees.md#queries), [what it costs](guarantees.md#cost), and
+[known limits](guarantees.md#limits).
 
 ## Go on
 
 - [Find and fix problems](troubleshooting.md)
 - [How watchy works and what it guarantees](guarantees.md)
+
+Watchy is licensed under the Mozilla Public License 2.0 (MPL 2.0) and has no release yet.

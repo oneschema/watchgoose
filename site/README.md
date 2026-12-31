@@ -32,7 +32,8 @@ templates and to files that aren't pages. It also fails if a page loads anything
   Windows, turn on `core.symlinks` in Git before you build the site.
 - `src/theme/css/watchy.css` has the design. Its colors are at the top, once for light and once for
   dark.
-- `ext/scale.py` has the code blocks `scale` and `changes`.
+- `ext/scale.py` implements the `scale` and `changes` code blocks, and `ext/example.py`
+  implements `example`.
 - `overrides/` has the templates that differ from Zensical's.
 
 ## Including text
@@ -71,6 +72,18 @@ last tick is 60 at most:
 9 asked Your program lists 650 files.
 35 changed watchy/src/lib.rs
 39 asked It asks again, and gets one.
+```
+````
+
+A code block with long lines, such as messages in JSON, wraps its lines instead of scrolling if you
+give it the `messages` class: ```` ``` { .text .messages } ````. The language comes first.
+
+To show a Rust file from the repository, write an `example` block with a path that starts at the
+root of the repository (the build fails if the file doesn't exist):
+
+````text
+```example
+crates/watchy/examples/reload.rs
 ```
 ````
 

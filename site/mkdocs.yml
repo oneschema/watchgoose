@@ -143,6 +143,9 @@ markdown_extensions:
               - name: changes
                 class: changes
                 format: !!python/name:ext.scale.format_changes
+              - name: example
+                class: example
+                format: !!python/name:ext.example.format_example
     - pymdownx.tabbed:
           alternate_style: true
           slugify: !!python/object/apply:pymdownx.slugs.slugify
