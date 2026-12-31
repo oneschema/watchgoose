@@ -31,6 +31,7 @@ objc2-core-services = { version = "0.3.2", default-features = false, features = 
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSError", "NSFileManager", "NSPathUtilities", "NSString", "NSURL"] }
 owo-colors = "4.4.2"
 pcre2 = "0.2.11"
+regex-automata = { version = "0.4.19", default-features = false, features = ["hybrid", "perf-inline", "std"] }
 rustix = { version = "1.1.7", features = ["event", "fs", "pipe", "process", "time"] }
 schemars = "1.2.3"
 serde = { version = "1", features = ["derive"] }

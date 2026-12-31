@@ -177,6 +177,8 @@ fn queries_take_both_separators() {
         (json!({"path": [r"a\b"]}), &["a/b/file"]),
         (json!({"expression": ["dirname", r"a\b"]}), &["a/b/file"]),
         (json!({"expression": ["name", r"a\b\file", "wholename"]}), &["a/b/file"]),
+        (json!({"expression": ["match", "a/*/file", "wholename"]}), &["a/b/file"]),
+        (json!({"glob": ["**/other"]}), &["a/other"]),
     ] {
         let mut query = query;
         query["fields"] = json!(["name"]);

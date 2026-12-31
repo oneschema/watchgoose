@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{Reason, Search};
-use crate::{error::CommandError, query::generators::Depth};
+use crate::{
+    error::CommandError,
+    glob::{Glob, GlobText},
+    query::generators::Depth,
+};
 use std::collections::BTreeMap;
 use watchy::{
     FileKind, PathRef, RelPath,
     view::{View, Which},
 };
+
+const MAX_BATCH_LEN: usize = 64 * 1024;
 
 impl<'a> Search<'a> {
     // <llm-prose>
@@ -62,6 +68,88 @@ impl<'a> Search<'a> {
                 if Level::of(path) >= start.lists_through && !has_start_below() {
                     files.skip_contents();
                 }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn look_for_globs(
+        &mut self,
+        view: &View,
+        globs: &'a [GlobText],
+    ) -> Result<(), CommandError> {
+        let relative_root = self.query.relative_root();
+        let is_dir = relative_root.is_root()
+            || view
+                .file(relative_root)
+                .is_some_and(|file| file.exists() && file.kind() == Some(FileKind::Dir));
+        if !is_dir {
+            return if self.is_fresh() {
+                Err(CommandError::query_exec(format!(
+                    "glob_generator could not resolve {relative_root}, check your \
+                     relative_root parameter!",
+                )))
+            } else {
+                // <llm-prose>
+                // `relative_root` may have been a directory at the client's clock, so
+                // this isn't an error. `look` already visited its files so the client
+                // hears they're gone.
+                // </llm-prose>
+                Ok(())
+            };
+        }
+        // <llm-prose>
+        // Clients such as build systems send thousands of single-file globs, so matching
+        // every glob against every file would be far too slow.
+        // </llm-prose>
+        let mut by_start: BTreeMap<RelPath, Vec<&GlobText>> = BTreeMap::new();
+        for glob in globs {
+            let Some(start) = glob.search_start() else { continue };
+            by_start.entry(relative_root.join_path(start)).or_default().push(glob);
+        }
+        for (start, globs) in by_start {
+            let mut left = globs.as_slice();
+            while !left.is_empty() {
+                let mut len = 0;
+                let fitting = left.iter().take_while(|glob| {
+                    len += glob.len();
+                    len <= MAX_BATCH_LEN
+                });
+                let (batch, rest) = left.split_at(fitting.count().max(1));
+                left = rest;
+                self.look_for_batch(view, &start, batch)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn look_for_batch(
+        &mut self,
+        view: &View,
+        start: &RelPath,
+        batch: &[&GlobText],
+    ) -> Result<(), CommandError> {
+        self.caller.check()?;
+        let globs = batch.iter().map(|glob| glob.compile());
+        let globs: Result<Vec<_>, _> = globs.collect();
+        let mut globs = globs.map_err(CommandError::query_exec)?;
+        let max_names = globs
+            .iter()
+            .map(Glob::max_names)
+            .try_fold(0, |max: usize, names| Some(max.max(names?)));
+        let mut files = view.files(start, Which::Existing);
+        while let Some((path, file)) = files.next() {
+            self.check()?;
+            let Some(name) = self.query.name_of(path) else { continue };
+            let names = name.as_bytes().split(|byte| *byte == b'/').count();
+            for glob in &mut globs {
+                if glob.matches(name.as_bytes(), &self.automata.limits)? {
+                    self.visit(path, file, Reason::Chosen)?;
+                    break;
+                }
+            }
+            if max_names.is_some_and(|max| names >= max) {
+                files.skip_contents();
             }
         }
         Ok(())

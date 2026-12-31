@@ -3,12 +3,14 @@
 mod parse;
 
 use crate::{
+    caller::Caller,
     clock::{Clock, Era},
     error::CommandError,
     fields::TimeField,
     file::Found,
     filename::{DirName, FileName, NameSet, SuffixSet},
     pcre::PcrePattern,
+    wildmatch::{Automaton, Pattern, SearchLimits},
 };
 pub use parse::TERMS;
 use watchy::{
@@ -25,6 +27,7 @@ pub enum Expr {
     True,
     False,
     Name { names: NameSet, target: Target },
+    Match { pattern: Pattern, target: Target, id: PatternId },
     Pcre { pattern: Box<PcrePattern>, target: Target },
     Suffix(SuffixSet),
     DirName { dir: DirName, depth: IntComparison, case: CaseSensitivity },
@@ -47,6 +50,7 @@ impl Expr {
             Self::True
             | Self::False
             | Self::Name { .. }
+            | Self::Match { .. }
             | Self::Pcre { .. }
             | Self::Suffix(_)
             | Self::DirName { .. }
@@ -66,6 +70,7 @@ impl Expr {
             | Self::Not(_)
             | Self::False
             | Self::Name { .. }
+            | Self::Match { .. }
             | Self::Pcre { .. }
             | Self::Suffix(_)
             | Self::DirName { .. }
@@ -95,6 +100,7 @@ impl Expr {
             | Self::False
             | Self::Exists
             | Self::Name { .. }
+            | Self::Match { .. }
             | Self::Pcre { .. }
             | Self::Suffix(_)
             | Self::DirName { .. }
@@ -110,12 +116,13 @@ impl Expr {
         name: FileName<'_>,
         state: Known<'_>,
         horizon: &Horizon,
+        automata: &mut Automata<'_>,
     ) -> Result<Truth, CommandError> {
         Ok(match self {
             Self::AllOf(terms) => {
                 let mut all = Truth::Yes;
                 for term in terms {
-                    all = all.min(term.evaluate(name, state, horizon)?);
+                    all = all.min(term.evaluate(name, state, horizon, automata)?);
                     if all == Truth::No {
                         break;
                     }
@@ -125,14 +132,14 @@ impl Expr {
             Self::AnyOf(terms) => {
                 let mut any = Truth::No;
                 for term in terms {
-                    any = any.max(term.evaluate(name, state, horizon)?);
+                    any = any.max(term.evaluate(name, state, horizon, automata)?);
                     if any == Truth::Yes {
                         break;
                     }
                 }
                 any
             }
-            Self::Not(term) => match term.evaluate(name, state, horizon)? {
+            Self::Not(term) => match term.evaluate(name, state, horizon, automata)? {
                 Truth::No => Truth::Yes,
                 Truth::Unknown => Truth::Unknown,
                 Truth::Yes => Truth::No,
@@ -140,6 +147,9 @@ impl Expr {
             Self::True => Truth::Yes,
             Self::False => Truth::No,
             Self::Name { names, target } => Truth::from(names.contains(target.of(name))),
+            Self::Match { pattern, target, id } => {
+                Truth::from(automata.matches(*id, pattern, target.of(name))?)
+            }
             Self::Pcre { pattern, target } => {
                 let matches = pattern.is_match(target.of(name)).map_err(|error| {
                     CommandError::query_exec(format!(
@@ -198,6 +208,37 @@ impl Expr {
                 Known::Kind(_) => Truth::Unknown,
             },
         })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PatternId(usize);
+
+// <llm-prose>
+/// Holds the automata for `match` terms for one search rather than on `Expr`, because
+/// matching mutates them.
+// </llm-prose>
+#[derive(Debug)]
+pub struct Automata<'a> {
+    by_id: Vec<Option<Box<Automaton>>>,
+    pub limits: SearchLimits<'a>,
+}
+
+impl<'a> Automata<'a> {
+    pub fn new(caller: &'a Caller) -> Self {
+        Self { by_id: Vec::new(), limits: SearchLimits::new(caller) }
+    }
+
+    fn matches(
+        &mut self,
+        id: PatternId,
+        pattern: &Pattern,
+        text: &[u8],
+    ) -> Result<bool, CommandError> {
+        if self.by_id.len() <= id.0 {
+            self.by_id.resize_with(id.0 + 1, || None);
+        }
+        pattern.matches(text, &mut self.by_id[id.0], &self.limits)
     }
 }
 
@@ -372,6 +413,7 @@ mod tests {
     fn a_directory_can_be_empty() {
         let era = Era::new(SystemTime::now(), WatchId(Unsigned(1)));
         let horizon = Horizon { era, now: Tick(1), forgotten: Forgotten::default() };
+        let caller = Caller::internal();
         let path = RelPath::new(b"path").expect("path is valid");
         let name = FileName::new((&path).into(), &RelPath::root()).expect("it is below");
         for (kind, expected) in [
@@ -381,8 +423,38 @@ mod tests {
         ] {
             let version = empty_version(kind);
             let state = Known::State(Found::Copied(&version));
-            let is_empty = Expr::Empty.evaluate(name, state, &horizon);
+            let mut automata = Automata::new(&caller);
+            let is_empty = Expr::Empty.evaluate(name, state, &horizon, &mut automata);
             assert_eq!(is_empty, Ok(expected), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn each_match_term_has_its_own_pattern() {
+        let match_term = |pattern: &str| {
+            Value::Array(vec![Value::text("match"), Value::text(pattern)])
+        };
+        let not = Value::Array(vec![Value::text("not"), match_term("?*x*")]);
+        let list = vec![Value::text("allof"), match_term("?*b*"), not, match_term("*?d")];
+        let expr = Expr::parse(&Value::Array(list), CaseSensitivity::Sensitive);
+        let expr = expr.expect("the expression is valid");
+        let era = Era::new(SystemTime::now(), WatchId(Unsigned(1)));
+        let horizon = Horizon { era, now: Tick(1), forgotten: Forgotten::default() };
+        let caller = Caller::internal();
+        let mut automata = Automata::new(&caller);
+        for (path, expected) in [
+            ("abcd", Truth::Yes),
+            ("axcd", Truth::No),
+            ("abxd", Truth::No),
+            ("abcx", Truth::No),
+            ("abcd", Truth::Yes),
+        ] {
+            let path = RelPath::new(path.as_bytes()).expect("path is valid");
+            let name = FileName::new((&path).into(), &RelPath::root());
+            let name = name.expect("it is below");
+            let state = Known::Kind(Some(FileKind::File));
+            let matches = expr.evaluate(name, state, &horizon, &mut automata);
+            assert_eq!(matches, Ok(expected), "{path}");
         }
     }
 
@@ -390,6 +462,7 @@ mod tests {
     fn a_time_can_match_an_earlier_change() {
         let era = Era::new(SystemTime::now(), WatchId(Unsigned(1)));
         let horizon = Horizon { era, now: Tick(2), forgotten: Forgotten::default() };
+        let caller = Caller::internal();
         let path = RelPath::new(b"path").expect("path is valid");
         let name = FileName::new((&path).into(), &RelPath::root()).expect("it is below");
         let mut version = empty_version(FileKind::File);
@@ -412,7 +485,8 @@ mod tests {
             for (term, expected) in [(term, expected), (not, opposite)] {
                 let expr = Expr::parse(&term, CaseSensitivity::Sensitive);
                 let expr = expr.expect("the expression is valid");
-                let matches = expr.evaluate(name, state, &horizon);
+                let mut automata = Automata::new(&caller);
+                let matches = expr.evaluate(name, state, &horizon, &mut automata);
                 assert_eq!(matches, Ok(expected), "{term:?} {state:?}");
             }
         }

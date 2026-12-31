@@ -5,7 +5,7 @@
 //! Don't fix their capitalization or quoting, even when it looks wrong.
 // </llm-prose>
 
-use super::{Expr, IntComparison, Moment, Operator, SeenEvent, Target};
+use super::{Expr, IntComparison, Moment, Operator, PatternId, SeenEvent, Target};
 use crate::{
     clock::ClockSpec,
     error::CommandError,
@@ -13,17 +13,27 @@ use crate::{
     filename::{DirName, NameSet, SuffixSet},
     pcre::PcrePattern,
     value::Value,
+    wildmatch::{Options, Pattern, Scope},
 };
 use watchy::FileKind;
 use watchy_sys::CaseSensitivity;
 
 pub const TERMS: &[&str] = &[
-    "allof", "anyof", "dirname", "empty", "exists", "false", "idirname", "iname",
-    "ipcre", "name", "not", "pcre", "since", "size", "suffix", "true", "type",
+    "allof", "anyof", "dirname", "empty", "exists", "false", "idirname", "imatch",
+    "iname", "ipcre", "match", "name", "not", "pcre", "since", "size", "suffix", "true",
+    "type",
 ];
 
 impl Expr {
     pub fn parse(value: &Value, case: CaseSensitivity) -> Result<Self, CommandError> {
+        Self::parse_term(value, case, &mut PatternId(0))
+    }
+
+    fn parse_term(
+        value: &Value,
+        case: CaseSensitivity,
+        next: &mut PatternId,
+    ) -> Result<Self, CommandError> {
         let term = value.as_array();
         let name = match term {
             Some([]) => None,
@@ -38,10 +48,12 @@ impl Expr {
             CommandError::query_parse("expected array or string for an expression")
         })?;
         match name {
-            "allof" => Self::parse_list(name, term, case).map(Self::AllOf),
-            "anyof" => Self::parse_list(name, term, case).map(Self::AnyOf),
+            "allof" => Self::parse_list(name, term, case, next).map(Self::AllOf),
+            "anyof" => Self::parse_list(name, term, case, next).map(Self::AnyOf),
             "not" => match term {
-                Some([_, inner]) => Ok(Self::Not(Box::new(Self::parse(inner, case)?))),
+                Some([_, inner]) => {
+                    Ok(Self::Not(Box::new(Self::parse_term(inner, case, next)?)))
+                }
                 Some(_) | None => {
                     Err(CommandError::query_parse("must use [\"not\", expr]"))
                 }
@@ -52,6 +64,8 @@ impl Expr {
             "empty" => Ok(Self::Empty),
             "name" => Self::parse_name(name, term, case),
             "iname" => Self::parse_name(name, term, CaseSensitivity::Insensitive),
+            "match" => Self::parse_match(name, term, case, next),
+            "imatch" => Self::parse_match(name, term, CaseSensitivity::Insensitive, next),
             "pcre" => Self::parse_pcre(name, term, case),
             "ipcre" => Self::parse_pcre(name, term, CaseSensitivity::Insensitive),
             "suffix" => Self::parse_suffix(name, term),
@@ -70,10 +84,11 @@ impl Expr {
         name: &str,
         term: Option<&[Value]>,
         case: CaseSensitivity,
+        next: &mut PatternId,
     ) -> Result<Vec<Self>, CommandError> {
         match term {
             Some([_, terms @ ..]) if !terms.is_empty() => {
-                terms.iter().map(|term| Self::parse(term, case)).collect()
+                terms.iter().map(|term| Self::parse_term(term, case, next)).collect()
             }
             Some(_) | None => {
                 Err(CommandError::query_parse(format!("must use [\"{name}\", expr...]")))
@@ -93,6 +108,55 @@ impl Expr {
         let target = Target::parse(term, name)?;
         let wanted = string_or_list(name, &term[1])?;
         Ok(Self::Name { names: NameSet::new(&wanted, case), target })
+    }
+
+    fn parse_match(
+        name: &str,
+        term: Option<&[Value]>,
+        case: CaseSensitivity,
+        next: &mut PatternId,
+    ) -> Result<Self, CommandError> {
+        let term = term.unwrap_or_default();
+        let pattern = term.get(1).and_then(Value::as_string).ok_or_else(|| {
+            CommandError::query_parse(format!(
+                "First parameter to \"{name}\" term must be a pattern string"
+            ))
+        })?;
+        let target = Target::parse(term, name)?;
+        let flag = |key: &str| {
+            let Some(options) = term.get(3) else { return Ok(false) };
+            let options = options.as_object().ok_or_else(|| {
+                CommandError::query_parse(format!(
+                    "Third parameter to \"{name}\" term must be an optional object"
+                ))
+            })?;
+            options.get(key).map_or(Ok(false), |value| {
+                value.as_bool().ok_or_else(|| {
+                    CommandError::query_parse(format!(
+                        "{key} option for \"{name}\" term must be a boolean"
+                    ))
+                })
+            })
+        };
+        let options = Options {
+            case,
+            include_dotfiles: flag("includedotfiles")?,
+            no_escape: flag("noescape")?,
+        };
+        let scope = match target {
+            Target::Basename => Scope::Basename,
+            Target::WholeName => Scope::Path,
+        };
+        if term.len() > 4 {
+            return Err(CommandError::query_parse(format!(
+                "too many parameters passed to \"{name}\" expression"
+            )));
+        }
+        let pattern =
+            Pattern::new(pattern, scope, options).map_err(CommandError::query_parse)?;
+        let id = *next;
+        next.0 += 1;
+        Ok(Self::Match { pattern, target, id })
     }
 
     fn parse_pcre(
@@ -298,10 +362,10 @@ impl IntComparison {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::{
-        super::{Horizon, Known, Truth},
+        super::{Automata, Horizon, Known, Truth},
         *,
     };
-    use crate::{clock::Era, filename::FileName};
+    use crate::{caller::Caller, clock::Era, filename::FileName};
     use std::time::SystemTime;
     use watchy::{
         RelPath,
@@ -341,6 +405,7 @@ mod tests {
         let deep = Value::Array(deep);
         let era = Era::new(SystemTime::now(), WatchId(Unsigned(1)));
         let horizon = Horizon { era, now: Tick(1), forgotten: Forgotten::default() };
+        let caller = Caller::internal();
         for (term, path, expected) in [
             (term("name", "A"), "a", Truth::No),
             (term("iname", "A"), "a", Truth::Yes),
@@ -357,7 +422,8 @@ mod tests {
             let name = FileName::new((&path).into(), &RelPath::root());
             let name = name.expect("it is below");
             let state = Known::Kind(Some(FileKind::File));
-            let matches = expr.evaluate(name, state, &horizon);
+            let mut automata = Automata::new(&caller);
+            let matches = expr.evaluate(name, state, &horizon, &mut automata);
             assert_eq!(matches, Ok(expected), "{term:?} {path}");
         }
     }

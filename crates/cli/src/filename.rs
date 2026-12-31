@@ -84,7 +84,7 @@ impl NamePart<'_> {
 }
 
 // <llm-prose>
-/// Suffixes from a query's `suffix` term.
+/// Suffixes from a query's `suffix` term or `suffix` field.
 ///
 /// A suffix is everything in the basename after any dot, so `src/x.tar.gz` matches `gz`
 /// and `tar.gz` but not `tar`. As in Watchman, matching ignores case even in

@@ -467,11 +467,13 @@ fn other_users_can_look_but_not_change_anything() {
     let for_everybody = [
         "clock",
         "debug-status",
+        "find",
         "get-log",
         "get-sockname",
         "list-capabilities",
         "log",
         "query",
+        "since",
         "version",
         "watch",
         "watch-list",

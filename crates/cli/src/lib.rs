@@ -31,6 +31,7 @@ mod expr;
 mod fields;
 mod file;
 mod filename;
+mod glob;
 mod heap;
 #[cfg(test)]
 mod inspect;
@@ -60,5 +61,6 @@ mod terminal;
 mod user_config;
 mod utf8;
 mod value;
+mod wildmatch;
 
 pub use cli::main;

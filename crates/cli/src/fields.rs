@@ -93,6 +93,10 @@ pub const ALL_FIELDS: [(&str, Field); 23] = [
     ("ctime_f", Field::Time(TimeField::Changed, TimeUnit::FloatSeconds)),
 ];
 pub const DEFAULT_FIELDS: [&str; 5] = ["name", "exists", "new", "size", "mode"];
+pub const LEGACY_FIELDS: [&str; 14] = [
+    "name", "exists", "size", "mode", "uid", "gid", "mtime", "ctime", "ino", "dev",
+    "nlink", "new", "cclock", "oclock",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldList {

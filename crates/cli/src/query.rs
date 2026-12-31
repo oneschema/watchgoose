@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 
 pub mod generators;
+pub mod legacy_args;
 
 use crate::{
     clock::{ClockSpec, InvalidClock},
     error::CommandError,
     expr::{Expr, Horizon},
-    fields::FieldList,
+    fields::{FieldList, LEGACY_FIELDS},
     filename::{ClientPath, FileName},
     names::RequestId,
     value::{Object, Value},
 };
-use generators::{PathGenerator, parse_paths};
+use generators::{NameGenerator, PathGenerator, parse_paths};
+use legacy_args::LegacyArgs;
 use std::time::Duration;
 use watchy::{PathRef, RelPath, view::Tick};
 use watchy_sys::CaseSensitivity;
@@ -28,6 +30,7 @@ pub struct Query {
     pub request_id: Option<RequestId>,
     expr: Expr,
     paths: Option<Vec<PathGenerator>>,
+    names: Option<NameGenerator>,
     relative_root: RelPath,
     omit_changed_files: bool,
 }
@@ -62,6 +65,7 @@ impl Query {
                 return Err(CommandError::query_parse("'request_id' must be a string"));
             }
         };
+        let names = NameGenerator::parse(spec, case)?;
         Ok(Self {
             since,
             freshness: Freshness::from_timeout(sync_timeout),
@@ -73,9 +77,23 @@ impl Query {
                 .get("expression")
                 .map_or(Ok(Expr::True), |expr| Expr::parse(expr, case))?,
             paths: parse_paths(spec)?,
+            names,
             relative_root: parse_relative_root(spec)?,
             omit_changed_files: flag(spec, "omit_changed_files", false)?,
         })
+    }
+
+    pub fn from_patterns(
+        args: &[Value],
+        case: CaseSensitivity,
+    ) -> Result<Self, CommandError> {
+        let mut spec = Object::new();
+        if let Some(expression) = LegacyArgs::parse(args).expression {
+            spec.insert("expression".to_owned(), expression);
+        }
+        let mut query = Self::parse(&spec, case)?;
+        query.fields = FieldList::from_names(&LEGACY_FIELDS)?;
+        Ok(query)
     }
 
     // <llm-prose>
@@ -131,8 +149,12 @@ impl Query {
         self.paths.as_deref().unwrap_or_default()
     }
 
+    pub fn name_generator(&self) -> Option<&NameGenerator> {
+        self.names.as_ref()
+    }
+
     pub fn has_generator(&self) -> bool {
-        self.paths.is_some()
+        self.paths.is_some() || self.names.is_some()
     }
 
     pub fn name_of<'a>(&self, path: PathRef<'a>) -> Option<FileName<'a>> {

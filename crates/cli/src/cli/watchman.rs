@@ -44,6 +44,7 @@ Common commands:
   watch-project <DIR>        Watch the project that contains a directory
   watch-list                 List the watched directories
   watch-del <DIR>            Stop watching a directory
+  since <DIR> <CLOCK>        List what changed after a token from `clock`
   clock <DIR>                Print a token for this point in the watch's history
   shutdown-server            Stop the daemon
 
@@ -473,7 +474,7 @@ mod tests {
             .lines()
             .filter_map(|line| line.strip_prefix("  ")?.split_whitespace().next())
             .collect();
-        assert_eq!(named.len(), 5);
+        assert_eq!(named.len(), 6);
         for name in named {
             assert!(Command::find(name).is_some(), "{name}");
         }

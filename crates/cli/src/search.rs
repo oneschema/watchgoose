@@ -5,13 +5,13 @@ mod generators;
 use crate::{
     caller::Caller,
     error::CommandError,
-    expr::{Horizon, Known},
+    expr::{Automata, Horizon, Known},
     fields::Field,
     file::{Found, Version},
     filename::FileName,
     query::{
         Baseline, Query,
-        generators::{Depth, PathGenerator},
+        generators::{Depth, NameGenerator, PathGenerator},
     },
     rows::{Matches, RenderContext, Rows},
 };
@@ -38,6 +38,7 @@ pub struct Search<'a> {
     rows: Rows<'a>,
     context: &'a RenderContext,
     caller: &'a Caller,
+    automata: Automata<'a>,
     pub(crate) checks: usize,
 }
 
@@ -74,12 +75,17 @@ impl<'a> Search<'a> {
             rows: Rows::new(&query.fields, caller.accepted),
             context,
             caller,
+            automata: Automata::new(caller),
             checks: 0,
         };
         let is_empty = search.is_fresh() && query.empty_on_fresh_instance;
         if !is_empty && !query.omits_changed_files() {
             search.look(&view, baseline)?;
         }
+        // <llm-prose>
+        // `finish` does no matching and can take a long time, so we drop `automata` now.
+        // </llm-prose>
+        search.automata = Automata::new(caller);
         Ok(search)
     }
 
@@ -120,7 +126,21 @@ impl<'a> Search<'a> {
             let merged = depths.entry(start).or_insert(*depth);
             *merged = (*merged).max(*depth);
         }
-        self.look_below(view, &depths)
+        self.look_below(view, &depths)?;
+        match query.name_generator() {
+            None => {}
+            Some(NameGenerator::Globs(globs)) => self.look_for_globs(view, globs)?,
+            Some(NameGenerator::Suffixes(suffixes)) => {
+                let mut files = view.files(query.relative_root(), Which::Existing);
+                while let Some((path, file)) = files.next() {
+                    self.check()?;
+                    if query.name_of(path).is_some_and(|name| suffixes.matches(name)) {
+                        self.visit(path, file, Reason::Chosen)?;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     fn is_fresh(&self) -> bool {
@@ -147,8 +167,9 @@ impl<'a> Search<'a> {
         let file = file.into();
         let query = self.query;
         let Some(name) = query.name_of(path) else { return Ok(()) };
-        let is_match = |state: Known<'_>| -> Result<bool, CommandError> {
-            let truth = query.expr().evaluate(name, state, &self.horizon)?;
+        let mut is_match = |state: Known<'_>| -> Result<bool, CommandError> {
+            let truth =
+                query.expr().evaluate(name, state, &self.horizon, &mut self.automata)?;
             Ok(truth.is_possible())
         };
         if is_match(Known::State(file))? {

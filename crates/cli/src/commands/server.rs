@@ -23,8 +23,16 @@ pub(super) const COMMANDS: &[Command] = &[
     Command::owner("shutdown-server", PathArgument::None, run!(shutdown_server)),
 ];
 
-const OTHER_CAPABILITIES: &[&str] =
-    &["bser-v2", "clock-sync-timeout", "dedup_results", "relative_root"];
+const OTHER_CAPABILITIES: &[&str] = &[
+    "bser-v2",
+    "clock-sync-timeout",
+    "dedup_results",
+    "glob_generator",
+    "relative_root",
+    "suffix-set",
+    "wildmatch",
+    "wildmatch-multislash",
+];
 pub const CONFIG_FIELD: &str = "watchy_config";
 
 async fn version(_: &mut Session, args: &[Value]) -> Result<Reply, CommandError> {

@@ -34,6 +34,7 @@ humantime.workspace = true
 jiff.workspace = true
 owo-colors.workspace = true
 pcre2.workspace = true
+regex-automata.workspace = true
 serde.workspace = true
 serde_bser.workspace = true
 serde_json.workspace = true

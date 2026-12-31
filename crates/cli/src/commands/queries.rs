@@ -3,8 +3,9 @@
 use super::{Command, PathArgument, parse_freshness, run, sync_failed};
 use crate::{
     caller::Caller,
+    clock::{ClockSpec, InvalidClock},
     error::CommandError,
-    query::{Freshness, Query},
+    query::{Freshness, Query, legacy_args::check_legacy_args},
     registry::IfNotWatched,
     root::{ClockOutput, Root},
     session::{Mode, Reply, Session, response},
@@ -15,6 +16,8 @@ use std::sync::Arc;
 pub(super) const COMMANDS: &[Command] = &[
     Command::anyone("clock", PathArgument::Required, run!(clock)),
     Command::anyone("query", PathArgument::Required, run!(query)).or_command_line(),
+    Command::anyone("since", PathArgument::Required, run!(since)),
+    Command::anyone("find", PathArgument::Required, run!(find)),
 ];
 
 async fn clock(session: &mut Session, args: &[Value]) -> Result<Reply, CommandError> {
@@ -65,6 +68,25 @@ pub(super) fn query_object(value: &Value) -> Result<&Object, CommandError> {
         .ok_or_else(|| CommandError::query_parse("the query must be an object"))
 }
 
+async fn since(session: &mut Session, args: &[Value]) -> Result<Reply, CommandError> {
+    if args.len() < 3 {
+        return Err(CommandError::failed("not enough arguments for 'since'"));
+    }
+    let root = session.root_in_time(args, IfNotWatched::Fail, None).await?;
+    let since = args[2].as_string().ok_or(InvalidClock::Malformed);
+    let since = since.and_then(|_| ClockSpec::parse(&args[2]));
+    let since = since.map_err(|error| match error {
+        InvalidClock::Malformed => {
+            CommandError::failed("expected argument 2 to be a valid clockspec")
+        }
+        error @ InvalidClock::Name(_) => CommandError::failed(error.to_string()),
+    })?;
+    check_legacy_args(args, 3)?;
+    let mut query = Query::from_patterns(&args[3..], root.case())?;
+    query.since = Some(since);
+    query_response(&root, query, &session.caller).await
+}
+
 async fn query_response(
     root: &Arc<Root>,
     query: Query,
@@ -76,6 +98,22 @@ async fn query_response(
         ("clock", Value::text(output.clock.to_string())),
         ("files", output.files.into()),
         ("debug", Value::object([("cookie_files", Value::Array(Vec::new()))])),
+    ]);
+    add_warning(&mut answer, output.warning);
+    Ok(answer.into())
+}
+
+async fn find(session: &mut Session, args: &[Value]) -> Result<Reply, CommandError> {
+    if args.len() < 2 {
+        return Err(CommandError::failed("not enough arguments for 'find'"));
+    }
+    let root = session.root_in_time(args, IfNotWatched::Fail, None).await?;
+    check_legacy_args(args, 2)?;
+    let query = Query::from_patterns(&args[2..], root.case())?;
+    let output = root.query(&Arc::new(query), &session.caller).await?;
+    let mut answer = response([
+        ("clock", Value::text(output.clock.to_string())),
+        ("files", output.files.into()),
     ]);
     add_warning(&mut answer, output.warning);
     Ok(answer.into())

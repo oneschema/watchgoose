@@ -2,14 +2,17 @@
 
 use super::*;
 use crate::{
+    caller::Caller,
     registry::testing::{TestRoot, block},
     root::Root,
     search::tests::find,
     value::{Object, Value, object},
+    wildmatch::{Options, SearchLimits},
 };
 use hegel::{TestCase, generators as gs};
 use std::{collections::BTreeSet, fs, path::Path, sync::Arc, time::Duration};
 use watchy::view::Tick;
+use watchy_sys::CaseSensitivity;
 
 fn walk(top: &Path, dir: &Path, found: &mut BTreeMap<RelPath, FileKind>) {
     for entry in fs::read_dir(dir).expect("the directory can be read") {
@@ -129,4 +132,53 @@ fn nested_paths_list_the_same_files_as_separate_queries(tc: TestCase) {
     // </llm-prose>
     let now = tree.root.latest_clock().tick;
     assert_eq!(tree.find(&spec, Some(now)), listed(&tree.all));
+}
+
+#[hegel::test(test_cases = 500)]
+fn nested_globs_match_the_same_files_as_a_full_search(tc: TestCase) {
+    let tree = Tree::draw(&tc);
+    let suffixes = gs::sampled_from(vec!["", "*", "**", "**/*.c", "*/a"]);
+    let globs = gs::vecs(gs::tuples!(paths(3), suffixes)).max_size(5);
+    let mut globs: Vec<String> = tc
+        .draw(globs)
+        .into_iter()
+        .map(|(start, suffix)| {
+            let start = str::from_utf8(start.as_bytes()).expect("path is UTF-8");
+            [start, suffix]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .collect();
+    if tc.draw(gs::booleans()) {
+        // <llm-prose>
+        // These match nothing and force the globs to be split across batches.
+        // </llm-prose>
+        let long = "**/".to_owned() + &"z".repeat(MAX_BATCH_LEN / 2);
+        globs.splice(0..0, [long.clone(), long.clone()]);
+        globs.push(long);
+    }
+    let options = Options {
+        case: CaseSensitivity::Sensitive,
+        include_dotfiles: false,
+        no_escape: false,
+    };
+    let compile = |glob: &String| {
+        let text = GlobText::new(glob.as_bytes(), options)?;
+        text.compile()
+    };
+    let patterns: Result<Vec<_>, _> = globs.iter().map(compile).collect();
+    let mut patterns = patterns.expect("the globs are short");
+    let caller = Caller::internal();
+    let limits = SearchLimits::new(&caller);
+    let mut matches = |path: &RelPath| {
+        patterns.iter_mut().any(|pattern: &mut Glob| {
+            pattern.matches(path.as_bytes(), &limits).expect("nobody leaves")
+        })
+    };
+    let expected = tree.existing.keys().filter(|path| matches(path)).cloned();
+    let globs = globs.iter().map(|glob| Value::text(glob.as_str())).collect();
+    let spec = object([("glob", Value::Array(globs))]);
+    assert_eq!(tree.find(&spec, None), expected.collect());
 }

@@ -40,7 +40,7 @@ fn each_file_is_listed_once() {
     fs::write(root.join("src/a.c"), "").expect("file written");
     let clock = client.send(&json!(["clock", root]))["clock"].clone();
     // <llm-prose>
-    // With `path`, `since` adds files changed after the clock instead of
+    // With `path` or `glob`, `since` adds files changed after the clock instead of
     // excluding unchanged ones. Because the `clock` command doesn't wait for the daemon
     // to notice the write, that clock can be from before the daemon saw `src/a.c`, so
     // `src/a.c` can show up via `since` too.
@@ -48,6 +48,7 @@ fn each_file_is_listed_once() {
     let mut query = json!({
         "expression": ["type", "f"],
         "path": ["src"],
+        "glob": ["src/*.c", "**/a.*"],
         "fields": ["name"],
     });
     assert_eq!(client.query(&root, &query)["files"], json!(["src/a.c"]));
@@ -67,6 +68,8 @@ fn the_root_itself_is_never_reported() {
         json!({"expression": ["type", "d"]}),
         json!({"expression": ["type", "d"], "since": clock}),
         json!({"path": [""]}),
+        json!({"glob": ["*", "**"]}),
+        json!({"suffix": ""}),
     ] {
         let mut query = query;
         query["fields"] = json!(["name"]);
@@ -316,6 +319,19 @@ fn queries_can_choose_files_in_different_ways() {
     }
     for (query, expected) in [
         (json!({"path": ["src/a.c"]}), set(&["src/a.c"])),
+        (json!({"glob": ["SRC/*.C"], "case_sensitive": false}), set(&["src/a.c"])),
+        // <llm-prose>
+        // By default, queries follow the volume's case sensitivity, which ignores case on
+        // most Macs, so we set `case_sensitive: true` to match nothing everywhere.
+        // </llm-prose>
+        (json!({"glob": ["SRC/*.C"], "case_sensitive": true}), set(&[])),
+        (json!({"glob": ["*"]}), set(&["src"])),
+        (json!({"glob": ["*"], "glob_includedotfiles": true}), set(&["src", ".hidden"])),
+        (
+            json!({"suffix": ["C"], "relative_root": "src\\lib"}),
+            set(&["b.c", "deep/c.c"]),
+        ),
+        (json!({"glob": ["lib/*.c"], "relative_root": "src"}), set(&["lib/b.c"])),
         (json!({"omit_changed_files": true}), set(&[])),
         (json!({"empty_on_fresh_instance": true, "since": "c:0:0"}), set(&[])),
     ] {
@@ -463,4 +479,62 @@ fn names_that_the_daemon_remembers_have_a_limit() {
     let expected =
         "the name of a cursor can have at most 4096 bytes, but this one has 4097";
     assert!(error.ends_with(expected), "{error}");
+}
+
+#[test]
+fn a_glob_needs_its_relative_root() {
+    let (_daemon, mut client, root) = start_watching();
+    let mut query = json!({"glob": ["*"], "relative_root": "gone", "fields": ["name"]});
+    let answer = client.send(&json!(["query", root, query]));
+    let error = answer["error"].as_str().expect("the directory doesn't exist");
+    let expected =
+        "glob_generator could not resolve gone, check your relative_root parameter!";
+    assert!(error.ends_with(expected), "{error}");
+
+    // <llm-prose>
+    // With `since`, this succeeds because `gone` may have existed at that clock, and then
+    // the client must hear its files were removed.
+    // </llm-prose>
+    query["since"] = client.query(&root, &json!({}))["clock"].clone();
+    assert_eq!(client.query(&root, &query)["files"], json!([]));
+}
+
+#[test]
+fn a_pattern_can_be_too_long() {
+    let (_daemon, mut client, root) = start_watching();
+    for (len, is_allowed) in [(65536, true), (65537, false)] {
+        let pattern = "a".repeat(len);
+        for request in [
+            json!(["query", root, {"glob": [pattern]}]),
+            json!(["query", root, {"expression": ["match", pattern]}]),
+            json!(["query", root, {"expression": ["imatch", pattern, "wholename"]}]),
+            json!(["find", root, pattern]),
+        ] {
+            let answer = client.send(&request);
+            if is_allowed {
+                assert_eq!(answer["files"], json!([]), "{answer}");
+            } else {
+                let error = answer["error"].as_str().expect("the pattern is too long");
+                let expected =
+                    "a pattern can have at most 65536 bytes, but this one has 65537";
+                assert!(error.ends_with(expected), "{error}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pattern_with_many_brackets_doesnt_end_the_daemon() {
+    let (_daemon, mut client, root) = start_watching();
+    fs::write(root.join("file"), "").expect("file written");
+    let brackets = "[".repeat(1000);
+    for request in [
+        json!(["query", root, {"expression": ["match", brackets]}]),
+        json!(["query", root, {"expression": ["imatch", brackets, "wholename"]}]),
+        json!(["query", root, {"glob": [brackets]}]),
+        json!(["find", root, brackets]),
+    ] {
+        let answer = client.send(&request);
+        assert_eq!(answer["files"], json!([]), "{answer}");
+    }
 }

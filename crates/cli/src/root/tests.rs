@@ -5,6 +5,8 @@ mod losses;
 
 use super::{actor::Look, *};
 use crate::{
+    expr::Horizon,
+    query::Baseline,
     registry::{
         IdleAnswer, IfNotWatched,
         testing::{
@@ -12,6 +14,8 @@ use crate::{
             watched_paths,
         },
     },
+    rows::RenderContext,
+    search::Search,
     utf8::AcceptedStrings,
     value::Value,
 };
@@ -213,6 +217,30 @@ fn a_query_ends_when_its_client_leaves() {
         gone.cancel();
         assert_eq!(waiting.join().expect("the query doesn't panic"), left);
     });
+}
+
+#[test]
+fn a_search_checks_for_its_client_with_files_that_it_doesnt_want() {
+    const FILES: usize = 100;
+    let test = TestRoot::new();
+    let root = &test.root;
+    fs::create_dir_all(root.path().join("dir/sub")).expect("directories created");
+    for index in 0..FILES {
+        let file = root.path().join(format!("dir/sub/{index}"));
+        fs::write(file, "").expect("file written");
+    }
+    block(root.sync_fully(None)).expect("the root can be read");
+    let globs = Value::Array(vec![Value::text("dir/*/none")]);
+    let query = parse_query(&[("glob", globs)]);
+    let view = root.view_for_test();
+    let now = root.now(&view);
+    let horizon = Horizon { era: root.era, now, forgotten: view.forgotten() };
+    let context = RenderContext { era: root.era };
+    let caller = Caller::internal();
+    let baseline = Baseline::Fresh;
+    let search = Search::run(&query, view, baseline, horizon, &context, &caller);
+    let checks = search.expect("the query works").checks;
+    assert!(checks >= FILES, "{checks} checks");
 }
 
 #[test]
