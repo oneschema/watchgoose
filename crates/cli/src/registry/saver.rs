@@ -19,6 +19,9 @@ pub(super) fn answer<T: Send + 'static>(reply: Reply<T>, value: T) -> Answer {
     })
 }
 
+const NEVER_SAVED: &str = "The daemon doesn't save its watches and triggers, so they would be \
+                           lost if it restarted";
+
 pub(super) struct Saver {
     // <llm-prose>
     /// This is `None` if the daemon doesn't save its watches, hasn't read the state file
@@ -50,8 +53,35 @@ impl Saver {
 
     pub(super) fn note_change(&mut self) {
         if let Some(saving) = &mut self.saving {
-            saving.is_changed = true;
+            saving.is_changed = !saving.is_final;
         }
+    }
+
+    // <llm-prose>
+    /// Schedules a save even if nothing changed, because the state file can be gone. The
+    /// save fails if another program has changed the file.
+    // </llm-prose>
+    pub(super) fn check_and_save(&mut self) {
+        self.note_change();
+        if let Some(saving) = &mut self.saving {
+            saving.checks_file = true;
+        }
+    }
+
+    // <llm-prose>
+    /// Leaves the state file as it is from now on.
+    // </llm-prose>
+    pub(super) fn finish(&mut self) {
+        if let Some(saving) = &mut self.saving {
+            saving.is_final = true;
+        }
+    }
+
+    pub(super) fn why_unsaved(&self) -> Option<String> {
+        if self.saving.is_none() {
+            return Some(NEVER_SAVED.to_owned());
+        }
+        self.problem.borrow().as_ref().map(SaveProblem::warning)
     }
 
     pub(super) fn retry(&mut self) {
@@ -85,6 +115,9 @@ impl Saver {
         }
         let Some(mut file) = saving.file.take() else { return };
         saving.is_changed = false;
+        if mem::take(&mut saving.checks_file) {
+            file.expect_changes();
+        }
         saving.covered = mem::take(&mut saving.waiting);
         self.retry_at = None;
         let watches = watches();
@@ -147,6 +180,8 @@ struct Saving {
     // </llm-prose>
     file: Option<StateFile>,
     is_changed: bool,
+    checks_file: bool,
+    is_final: bool,
     waiting: Vec<Answer>,
     // <llm-prose>
     /// These answers wait for the save currently running.
@@ -161,6 +196,8 @@ impl Saving {
         Self {
             file: Some(file),
             is_changed: false,
+            checks_file: false,
+            is_final: false,
             waiting: Vec::new(),
             covered: Vec::new(),
             #[cfg(test)]

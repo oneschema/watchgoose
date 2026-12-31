@@ -183,7 +183,12 @@ impl TestSession {
 pub(super) fn session(test_root: &TestRoot, events: EventSender) -> Session {
     let (stop, _stop_requests) = StopRequest::new();
     let log = Log::start(&runtime(), Threshold::Off);
-    let host = test_root.host(Mode::Daemon { stop, log, clients: ClientList::new().0 });
+    let host = test_root.host(Mode::Daemon {
+        stop,
+        log,
+        clients: ClientList::new().0,
+        start: DaemonStart::now(),
+    });
     let peer = Peer { client: Client::Owner, pid: None };
     Session::new(ClientId(1), host, peer, Caller::internal(), events)
 }

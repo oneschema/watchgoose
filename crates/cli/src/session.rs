@@ -3,6 +3,7 @@
 pub mod subscription;
 
 use crate::{
+    build::program_modified,
     caller::Caller,
     commands::Command,
     environment::Environment,
@@ -12,6 +13,7 @@ use crate::{
     names::StateName,
     paths::LogTarget,
     peer::{Client, ClientId, Peer},
+    protocol,
     query::DEFAULT_SYNC_TIMEOUT,
     registry::{IfNotWatched, Project, Registry, Resolved, RootInUse},
     root::{AssertedState, SyncError, TimeLimit},
@@ -20,13 +22,16 @@ use crate::{
 };
 use iddqd::IdOrdMap;
 use std::{
+    hash::{BuildHasher, RandomState},
     path::Path,
     sync::Arc,
     time::{Duration, Instant},
 };
 use subscription::Subscription;
 use tokio::time;
+use tokio_util::sync::CancellationToken;
 use tracing::{debug, info};
+use watchy_types::{hello::InstanceId, stat::Timestamp, version::ProtocolVersion};
 
 // <llm-prose>
 /// Clients compare this against the Watchman release that introduced a feature to decide
@@ -40,9 +45,16 @@ pub struct Session {
     pub peer: Peer,
     pub caller: Caller,
     pub duplicate_key: Option<String>,
+    pub protocol_version: ProtocolVersion,
     events: EventSender,
     subscriptions: IdOrdMap<Subscription>,
     states: Vec<AssertedState>,
+    pub lease: Option<Lease>,
+    // <llm-prose>
+    /// Canceled when the daemon exits, ending any wait in watchy's own commands with an
+    /// error.
+    // </llm-prose>
+    pub daemon_exits: CancellationToken,
 }
 
 impl Session {
@@ -59,9 +71,12 @@ impl Session {
             peer,
             caller,
             duplicate_key: None,
+            protocol_version: ProtocolVersion::INITIAL,
             events,
             subscriptions: IdOrdMap::new(),
             states: Vec::new(),
+            lease: None,
+            daemon_exits: CancellationToken::new(),
         }
     }
 
@@ -73,6 +88,9 @@ impl Session {
     // </llm-prose>
     pub async fn answer(&mut self, request: &Value) -> Reply {
         self.caller.asked = Instant::now();
+        if let Some(refusal) = protocol::refuse_if_replaced(request, self) {
+            return refusal;
+        }
         let result = match Command::parse(request, self) {
             Ok((command, args)) => {
                 debug!("dispatch_command: {}", command.name);
@@ -270,21 +288,51 @@ pub struct Host {
     pub mode: Mode,
 }
 
+#[derive(Debug)]
+pub struct Lease {
+    pub root: RootInUse,
+    pub version: ProtocolVersion,
+}
+
 #[derive(Clone, Debug)]
 pub enum Mode {
-    Daemon { stop: StopRequest, log: Log, clients: ClientList },
+    Daemon { stop: StopRequest, log: Log, clients: ClientList, start: DaemonStart },
     CommandLine,
+}
+
+#[derive(Clone, Debug)]
+pub struct DaemonStart {
+    pub instance_id: InstanceId,
+    pub program_modified: Option<Timestamp>,
+}
+
+impl DaemonStart {
+    pub fn now() -> Self {
+        let at = Instant::now();
+        let random = [0_u8, 1].map(|half| RandomState::new().hash_one((at, half)));
+        let instance_id = InstanceId(random.map(|half| format!("{half:016x}")).concat());
+        Self { instance_id, program_modified: program_modified() }
+    }
 }
 
 #[derive(Debug)]
 pub enum Reply {
     Messages(Vec<Object>),
+    Encoded(Vec<u8>),
 }
 
 impl Reply {
+    pub fn messages_mut(&mut self) -> &mut [Object] {
+        match self {
+            Self::Messages(messages) => messages,
+            Self::Encoded(_) => &mut [],
+        }
+    }
+
     pub fn into_messages(self) -> Vec<Object> {
         match self {
             Self::Messages(messages) => messages,
+            Self::Encoded(_) => panic!("only a daemon runs the native commands"),
         }
     }
 }

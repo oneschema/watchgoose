@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::parse;
+use super::{own_build, parse};
 use crate::harness::{
     terminal::{in_terminal, terminal_tool, words},
     *,
 };
 use serde_json::{Value, json};
-use std::{ffi::OsStr, fs::File, os::unix::ffi::OsStrExt};
+use std::{
+    ffi::OsStr,
+    fs::{self, File},
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+};
+use watchy_types::version::ProtocolVersion;
 
 #[test]
 fn an_answer_that_cant_be_printed_is_an_error() {
@@ -43,12 +48,16 @@ fn the_version_names_the_build() {
     let dir = ToolDir::new();
     let run = |args: &[&str]| Outcome::of_success(watchy(dir.path()).args(args));
     let text = run(&["version"]);
-    assert_eq!(text, format!("watchy {}\n", env!("CARGO_PKG_VERSION")));
+    assert!(text.starts_with(&format!("watchy {}", own_build())), "{text}");
     assert_eq!(run(&["--version"]), text);
     let json = run(&["version", "--json"]);
     assert_eq!(run(&["--version", "--json"]), json);
     let json: Value = parse(&json);
+    let modified = fs::metadata(BINARY).expect("the program is there").mtime();
+    let is_released = ProtocolVersion::LATEST.fingerprint().is_none();
+    let modified = (!is_released).then_some(modified);
     assert_eq!(json["version"], json!(env!("CARGO_PKG_VERSION")));
+    assert_eq!(json["program_modified"].get("secs"), modified.map(Value::from).as_ref());
 }
 
 #[test]

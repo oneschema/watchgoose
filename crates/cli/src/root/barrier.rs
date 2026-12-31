@@ -65,7 +65,12 @@ impl BarrierFailures {
             // <llm-prose>
             // These syncs crawl anyway, so they don't show whether the barrier works.
             // </llm-prose>
-            Some(CrawlReason::FirstSync | CrawlReason::Requested | _) => None,
+            Some(
+                CrawlReason::FirstSync
+                | CrawlReason::Requested
+                | CrawlReason::Other(_)
+                | _,
+            ) => None,
         }
     }
 }
@@ -89,6 +94,7 @@ pub(super) fn describe_loss(reason: &LossReason) -> String {
         }
         LossReason::TimedOut => "events arrive too late".to_owned(),
         LossReason::SystemCall(error) => format!("events can't be read: {error}"),
+        LossReason::Other(name) => name.clone(),
         _ => "events may be missing".to_owned(),
     }
 }

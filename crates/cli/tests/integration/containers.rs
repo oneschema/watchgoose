@@ -109,6 +109,29 @@ fn a_daemon_that_isnt_watchy_still_works_but_the_tool_warns() {
     assert!(!stderr.contains("watchy stop"), "{stderr}");
 }
 
+// <llm-prose>
+// Like Watchman, `FakeDaemon` would accept `shutdown-server` even with unknown options.
+// </llm-prose>
+#[test]
+fn another_program_isnt_asked_to_stop_only_if_it_can_save() {
+    let request = json!(["shutdown-server", {"only_if_saved": true}]);
+    let daemon = FakeDaemon::start(json!({}));
+    let socket = socket(daemon.dir.path());
+    let (output, commands) = daemon.run_with_input(&["-j"], &request);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(commands, ["watchy-hello"]);
+    let answer: Value = serde_json::from_slice(&output.stdout).expect("it is JSON");
+    let error = answer["error"].as_str().expect("there is an error");
+    let expected = format!("listens on {} wasn't stopped", socket.display());
+    assert!(error.contains(&expected), "{error}");
+
+    let request = json!(["shutdown-server", {"only_if_saved": false}]);
+    let (output, commands) =
+        FakeDaemon::start(json!({})).run_with_input(&["-j"], &request);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(commands, ["shutdown-server"]);
+}
+
 #[test]
 fn a_daemon_that_sees_the_same_files_is_used_without_a_word() {
     let daemon = Daemon::start();

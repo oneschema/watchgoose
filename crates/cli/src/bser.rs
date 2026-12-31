@@ -10,8 +10,11 @@ use crate::{
     value::Value,
 };
 use anyhow::{anyhow, bail};
-use serde::{Serialize, Serializer, de::DeserializeSeed};
-use serde_bser::de::{DeRead, Deserializer, Reference};
+use serde::{
+    Serialize, Serializer,
+    de::{DeserializeOwned, DeserializeSeed},
+};
+use serde_bser::de::{DeRead, Deserializer, Reference, SliceRead};
 use std::error::Error as StdError;
 use thiserror::Error;
 use watchy_types::bser::{InvalidLen, MAGIC_V2, V2_PREFIX_LEN, decode_len};
@@ -155,6 +158,31 @@ pub fn to_value<T: Serialize>(value: &T) -> Result<Value, DecodeError> {
 
 pub fn encode_typed<T: Serialize>(message: &T) -> Result<Vec<u8>, DecodeError> {
     serde_bser::ser::serialize(Vec::new(), message).map_err(DecodeError::new)
+}
+
+pub fn from_value<T: DeserializeOwned>(value: &Value) -> Result<T, DecodeError> {
+    let message = encode(value, Version::V2 { capabilities: 0 });
+    serde_bser::from_slice(&message).map_err(DecodeError::new)
+}
+
+// <llm-prose>
+/// Rejects unknown fields so we don't silently ignore something the client asked for.
+// </llm-prose>
+pub fn from_request<T: DeserializeOwned>(value: &Value) -> Result<T, DecodeError> {
+    let message = encode(value, Version::V2 { capabilities: 0 });
+    let mut deserializer =
+        Deserializer::new(SliceRead::new(&message)).map_err(DecodeError::new)?;
+    let mut unknown = None;
+    let request = serde_ignored::deserialize(&mut deserializer, |path| {
+        unknown.get_or_insert_with(|| path.to_string());
+    });
+    let request = request.map_err(DecodeError::new)?;
+    match unknown {
+        None => Ok(request),
+        Some(field) => Err(DecodeError(format!(
+            "unknown field `{field}`. If it's spelled correctly, it needs a newer watchy"
+        ))),
+    }
 }
 
 struct ByteString<'a>(&'a [u8]);

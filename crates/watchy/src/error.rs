@@ -141,4 +141,17 @@ pub enum EndReason {
     // </llm-prose>
     #[error("it crashed, which is a bug in watchy or in the function that ignores paths")]
     Crashed,
+    // <llm-prose>
+    /// The directory is gone or can no longer be read.
+    ///
+    /// Only the daemon ends a watch for this reason. In this process, the watch stays
+    /// active and calls fail with [`Error::RootUnavailable`] instead.
+    // </llm-prose>
+    #[error("the directory can't be reached: {error}")]
+    RootUnavailable { error: Errno },
+    // <llm-prose>
+    /// The daemon ended the watch, for example because somebody ran `watchy unwatch`.
+    // </llm-prose>
+    #[error("the daemon ended it: {reason}")]
+    ByDaemon { reason: String },
 }

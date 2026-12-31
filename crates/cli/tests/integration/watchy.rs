@@ -10,6 +10,7 @@ use crate::harness::*;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::path::Path;
+use watchy_types::version::ProtocolVersion;
 
 pub fn text(bytes: &[u8]) -> &str {
     str::from_utf8(bytes).expect("it is UTF-8")
@@ -28,4 +29,12 @@ pub fn error(dir: &Path, args: &[&str]) -> String {
     let answer: Value =
         parse(&Outcome::of_failure(watchy(dir).arg("--json").args(args), 1));
     answer["error"].as_str().expect("there is an error").to_owned()
+}
+
+pub fn own_build() -> String {
+    let release = env!("CARGO_PKG_VERSION");
+    match ProtocolVersion::LATEST.fingerprint() {
+        Some(_) => format!("{release} (development build, program file modified 20"),
+        None => release.to_owned(),
+    }
 }

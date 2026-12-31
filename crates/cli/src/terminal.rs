@@ -6,9 +6,11 @@ use crate::{
         command_line::Shell,
         page::{Columns, Options},
         theme::{Styles, Symbols},
+        time::Clock,
     },
     system::terminal_width,
 };
+use jiff::tz::TimeZone;
 use std::{env, io::IsTerminal};
 use watchy_types::paths::PathBytes;
 
@@ -21,7 +23,11 @@ pub fn home() -> Option<PathBytes> {
 pub fn display_options(shell: Shell<'_>, styles: Styles) -> Options<'_> {
     let symbols = if shows_unicode() { Symbols::UNICODE } else { Symbols::ASCII };
     let width = terminal_width().unwrap_or(DEFAULT_WIDTH);
-    Options { styles, symbols, width: Columns(width), shell }
+    Options { styles, symbols, width: Columns(width), shell, clock: clock() }
+}
+
+pub fn clock() -> Clock {
+    Clock { zone: TimeZone::try_system().unwrap_or(TimeZone::UTC) }
 }
 
 fn variable(name: &str) -> Option<String> {

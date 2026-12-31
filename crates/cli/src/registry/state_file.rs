@@ -265,6 +265,14 @@ impl StateFile {
         written.map_or_else(Written::Failed, |()| Written::Yes)
     }
 
+    // <llm-prose>
+    /// Makes the next `write` fail if the file differs from how this daemon left it (a
+    /// missing file is allowed).
+    // </llm-prose>
+    pub(super) fn expect_changes(&mut self) {
+        self.may_have_changed = true;
+    }
+
     fn check_unchanged(&mut self) -> io::Result<()> {
         if !self.may_have_changed {
             return Ok(());

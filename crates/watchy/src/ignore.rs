@@ -216,6 +216,10 @@ pub enum IgnoreSource {
     /// The built-in `ignore_vcs` default, used when the project doesn't set one.
     // </llm-prose>
     DefaultIgnoreVcs,
+    // <llm-prose>
+    /// The name of a source sent by a newer daemon that this version doesn't recognize.
+    // </llm-prose>
+    Other(String),
 }
 
 #[cfg(test)]

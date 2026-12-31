@@ -6,6 +6,7 @@ use crate::{
     events::{EventReceiver, EventSender, SessionEvent},
     heap,
     json::Style,
+    native,
     pdu::{Encoding, Message, MessageDecoder, ReadError, encode_message},
     peer::{ClientId, Peer},
     session::{Host, Reply, Session, response},
@@ -61,7 +62,8 @@ impl Connection {
         let mut caller =
             Caller::client(disconnected.clone(), encoding.accepted_strings());
         caller.pid = peer.pid;
-        let session = Session::new(id, host, peer, caller, sender);
+        let mut session = Session::new(id, host, peer, caller, sender);
+        session.daemon_exits = leave.clone();
         Self {
             stream,
             decoder: MessageDecoder::new(Sender::Client),
@@ -107,6 +109,12 @@ impl Connection {
                 biased;
                 () = self.disconnected.cancelled() => return Ok(()),
                 () = self.leave.cancelled() => return self.handle_waiting_events().await,
+                end = native::lease_end(&self.session) => {
+                    return match end {
+                        Some(message) => self.write(message, false).await,
+                        None => Ok(()),
+                    };
+                }
                 request = read_request(&mut self.stream, &mut self.decoder) => request,
                 Some(event) = self.events.receive() => {
                     self.handle_event(event).await?;
@@ -151,6 +159,11 @@ impl Connection {
         }
         match reply {
             Reply::Messages(messages) => self.send_all(messages).await,
+            Reply::Encoded(message) => {
+                let is_large = message.len() >= heap::LARGE_LEN;
+                self.had_large_message |= is_large;
+                self.write(message, is_large).await
+            }
         }
     }
 

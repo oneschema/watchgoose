@@ -114,6 +114,7 @@ fn describe_uncovered(reason: Uncovered, paths: usize) -> Option<String> {
         | Uncovered::Unregistered
         | Uncovered::KeepsChanging
         | Uncovered::UnreportedDeletes
+        | Uncovered::Other(_)
         | _ => return None,
     };
     let affected = if paths == 1 {

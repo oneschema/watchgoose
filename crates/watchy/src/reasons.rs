@@ -67,11 +67,17 @@ pub enum Uncovered {
     /// Windows uses this reason, for every directory on a non-NTFS file system.
     // </llm-prose>
     UnreportedDeletes,
+    // <llm-prose>
+    /// A reason name from a newer daemon that this version doesn't recognize.
+    // </llm-prose>
+    Other(String),
 }
 
 impl Uncovered {
     // <llm-prose>
-    /// Returns whether queries and checks both look at this path, or only checks.
+    /// Returns whether queries and checks both look at this path, or only checks. For
+    /// [`Other`](Self::Other), we can't know, so this returns [`LookedAtBy::OnlyChecks`],
+    /// which promises less.
     // </llm-prose>
     pub fn looked_at_by(&self) -> LookedAtBy {
         match self {
@@ -81,9 +87,10 @@ impl Uncovered {
             | Self::SeveralLinks
             | Self::MountPoint
             | Self::KeepsChanging => LookedAtBy::QueriesAndChecks,
-            Self::Unsettled | Self::Unregistered | Self::UnreportedDeletes => {
-                LookedAtBy::OnlyChecks
-            }
+            Self::Unsettled
+            | Self::Unregistered
+            | Self::UnreportedDeletes
+            | Self::Other(_) => LookedAtBy::OnlyChecks,
         }
     }
 }
@@ -127,6 +134,10 @@ pub enum CrawlReason {
     /// ACL may have changed, which can affect which files below it watchy can read.
     // </llm-prose>
     RootChanged,
+    // <llm-prose>
+    /// A reason name from a newer daemon that this version doesn't recognize.
+    // </llm-prose>
+    Other(String),
 }
 
 impl From<engine::CrawlReason> for CrawlReason {
@@ -180,6 +191,10 @@ pub enum LossReason {
     /// Events named more paths than watchy keeps for one sync.
     // </llm-prose>
     TooManyPaths,
+    // <llm-prose>
+    /// A reason name from a newer daemon that this version doesn't recognize.
+    // </llm-prose>
+    Other(String),
 }
 
 impl From<platform::LossReason> for LossReason {

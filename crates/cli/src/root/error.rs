@@ -9,6 +9,7 @@ use watchy::{Errno, ErrnoKind, Error as LibraryError};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WatchEnd {
     pub reason: String,
+    pub cause: EndCause,
 }
 
 impl From<&str> for WatchEnd {
@@ -19,14 +20,27 @@ impl From<&str> for WatchEnd {
 
 impl From<String> for WatchEnd {
     fn from(reason: String) -> Self {
-        Self { reason }
+        Self { reason, cause: EndCause::Other }
     }
 }
 
 impl From<&SyncError> for WatchEnd {
     fn from(error: &SyncError) -> Self {
-        Self { reason: error.to_string() }
+        let cause = match error {
+            SyncError::RootUnreadable { error, .. } => EndCause::RootLost(*error),
+            SyncError::Library(_) | SyncError::TimedOut(_) | SyncError::Ended(_) => {
+                EndCause::Other
+            }
+        };
+        Self { reason: error.to_string(), cause }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndCause {
+    DaemonExits,
+    RootLost(Errno),
+    Other,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Error)]

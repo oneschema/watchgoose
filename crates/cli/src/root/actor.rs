@@ -10,7 +10,7 @@ mod hashes;
 mod states;
 
 use super::{
-    Root, Snapshot, SyncError, TimeLimit, WatchEnd,
+    EndCause, Root, Snapshot, SyncError, TimeLimit, WatchEnd,
     barrier::{BarrierFailures, Losses, describe_loss},
     comparisons::{ComparisonRequest, run_comparisons},
     cursors::Cursors,
@@ -708,7 +708,7 @@ impl RootActor {
             End::Watch(end) => (end, false),
             End::Daemon => {
                 let reason = "the daemon is exiting".to_owned();
-                (WatchEnd { reason }, true)
+                (WatchEnd { reason, cause: EndCause::DaemonExits }, true)
             }
         };
         let reason = end.reason.clone();

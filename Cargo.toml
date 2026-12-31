@@ -36,6 +36,7 @@ rustix = { version = "1.1.7", features = ["event", "fs", "pipe", "process", "tim
 schemars = "1.2.3"
 serde = { version = "1", features = ["derive"] }
 serde_bser = "0.4"
+serde_ignored = "0.1.14"
 # <llm-prose>
 # `float_roundtrip` makes parsing exact. Without it, a float can change in its last
 # digit.

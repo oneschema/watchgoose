@@ -43,7 +43,7 @@ use std::{
 };
 use tokio::{select, task::yield_now, time::timeout};
 use tokio_util::sync::CancellationToken;
-use watchy::{Errno, ErrnoKind, Error as LibraryError};
+use watchy::{Errno, ErrnoKind};
 
 #[test]
 fn a_timeout_covers_waiting_for_the_library() {

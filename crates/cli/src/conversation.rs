@@ -9,6 +9,7 @@ use crate::{
 };
 use std::io;
 use thiserror::Error;
+use watchy_types::hello::InstanceId;
 
 pub const JSON: Encoding = Encoding::Json(Style::Compact);
 pub const BSER: Encoding = Encoding::Bser(bser::Version::V2 { capabilities: 0 });
@@ -51,6 +52,21 @@ impl<'a> Conversation<'a> {
         write_message(&mut &*self.stream, request, encoding)
             .map_err(ConversationError::Send)?;
         self.receive()
+    }
+
+    // <llm-prose>
+    /// Returns `None` if the peer isn't a watchy daemon.
+    ///
+    /// Watchman ignores `shutdown-server` options, so check this on the same connection
+    /// before sending `only_if_saved`.
+    // </llm-prose>
+    pub fn instance_id(
+        &mut self,
+        encoding: Encoding,
+    ) -> Result<Option<InstanceId>, ConversationError> {
+        let hello = self.exchange(&request("watchy-hello", &[]), encoding)?;
+        let id = hello.get("instance_id").and_then(Value::as_str);
+        Ok(id.map(|id| InstanceId(id.to_owned())))
     }
 
     pub fn receive(&mut self) -> Result<Value, ConversationError> {

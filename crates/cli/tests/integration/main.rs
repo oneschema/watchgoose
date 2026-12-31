@@ -6,7 +6,11 @@
 // </llm-prose>
 
 #[cfg(target_os = "linux")]
+mod answers;
+#[cfg(target_os = "linux")]
 mod config;
+#[cfg(target_os = "linux")]
+mod connect;
 #[cfg(target_os = "linux")]
 mod connections;
 #[cfg(target_os = "linux")]

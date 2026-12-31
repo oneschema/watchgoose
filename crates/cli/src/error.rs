@@ -39,6 +39,10 @@ impl CommandError {
         Self::Failed(message.to_string())
     }
 
+    pub fn not_a_daemon() -> Self {
+        Self::failed("this isn't a daemon")
+    }
+
     pub fn validation<M: Display>(message: M) -> Self {
         Self::Validation(message.to_string())
     }

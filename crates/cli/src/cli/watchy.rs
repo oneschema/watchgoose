@@ -8,7 +8,7 @@ use super::{
     print_help, watchman,
 };
 use crate::{
-    build::VERSION,
+    build::{VERSION, program_modified},
     commands::Command as WatchmanCommand,
     conversions,
     display::{
@@ -229,7 +229,7 @@ fn values_of<'a>(option: &str, args: &'a [OsString]) -> impl Iterator<Item = &'a
 
 fn print_version(output: &Output) -> Result<(), Failure> {
     let version = VERSION.to_owned();
-    let answer = VersionAnswer { version };
+    let answer = VersionAnswer { version, program_modified: program_modified() };
     output.answer(&answer, write_version)
 }
 

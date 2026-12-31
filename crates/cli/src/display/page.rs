@@ -4,6 +4,7 @@ use super::{
     command_line::Shell,
     printable::Printable,
     theme::{Level, Styles, Symbols},
+    time::Clock,
 };
 use owo_colors::{OwoColorize, Style};
 use std::fmt;
@@ -21,6 +22,7 @@ pub struct Options<'a> {
     pub symbols: Symbols,
     pub width: Columns,
     pub shell: Shell<'a>,
+    pub clock: Clock,
 }
 
 pub type WriteText<T> = fn(&mut dyn fmt::Write, &T, &Options<'_>) -> fmt::Result;

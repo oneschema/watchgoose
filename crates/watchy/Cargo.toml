@@ -25,6 +25,8 @@ watchy-types = { workspace = true, optional = true }
 
 [dev-dependencies]
 hegeltest.workspace = true
+serde.workspace = true
+serde_bser.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 watchy-sim.workspace = true

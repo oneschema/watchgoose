@@ -28,7 +28,7 @@ use tokio::{
     task::{JoinSet, yield_now},
     time::timeout,
 };
-use watchy::{RelPath, SyncMode};
+use watchy::{EndReason, RelPath, SyncMode};
 
 pub(super) fn registry(state_file: &Path) -> Registry {
     let config = Arc::new(UserConfig::default());
@@ -96,6 +96,22 @@ impl SavedWatch {
     fn is_saved(&self) -> bool {
         read_state(&self.state_file).is_same_as(&self.contents)
     }
+}
+
+#[test]
+fn a_watch_that_ends_with_the_daemon_gives_no_reason() {
+    let dir = TempDir::new().expect("directory created");
+    let one = TempDir::new().expect("directory created");
+    let two = TempDir::new().expect("directory created");
+    let registry = registry(&dir.path().join("state"));
+    let watch = |path| block(registry.resolve(path, IfNotWatched::Watch));
+    let first = watch(one.path()).expect("the root is watched");
+    let second = watch(two.path()).expect("the root is watched");
+    block(registry.end_watch(&first, "watch-del")).expect("the registry is running");
+    let reason = "watch-del".to_owned();
+    assert_eq!(block(first.end_for_program()), Some(EndReason::ByDaemon { reason }));
+    block(registry.shut_down());
+    assert_eq!(block(second.end_for_program()), None);
 }
 
 #[test]
@@ -564,6 +580,8 @@ fn a_watch_that_takes_too_long_to_end_isnt_waited_for() {
     fs::write(root.path().join("file"), "").expect("file written");
     held.wait_for_sync();
     assert_eq!(block(registry.end_watch(&root, "watch-del")), Ok(true));
+    let reason = "watch-del".to_owned();
+    assert_eq!(block(root.end_for_program()), Some(EndReason::ByDaemon { reason }));
     block(registry.shut_down());
     assert!(block(registry.resolve(root.path(), IfNotWatched::Fail)).is_err());
     drop(held);

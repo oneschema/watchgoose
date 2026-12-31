@@ -81,3 +81,35 @@ fn a_doubt_that_a_change_replaces_is_sent_before_the_state_ends() {
         assert_files(&test.handle_events(), &[]);
     }
 }
+
+#[test]
+fn a_doubt_about_the_directory_is_announced_to_a_client_that_asks() {
+    let mut test = TestSession::new();
+    let dir = test.root.path().join("src");
+    fs::create_dir(&dir).expect("directory created");
+    block(test.root.sync_fully(None)).expect("the root can be read");
+    test.subscribe_below("src", true);
+    test.take_messages();
+    let library = test.root.library().clone();
+    let crawl = || {
+        block(library.sync(watchy::SyncMode::Crawl, None)).expect("the root can be read");
+    };
+    loop {
+        let file = dir.join("file.log");
+        fs::write(&file, "").expect("file written");
+        fs::remove_file(&file).expect("file removed");
+        crawl();
+        block(test.root.tell_subscribers());
+        test.handle_events();
+        crawl();
+        block(test.root.tell_subscribers());
+        let messages = test.handle_events();
+        if test.test_root.has_doubt("src") {
+            assert_eq!(messages, []);
+            break;
+        }
+    }
+    test.write_and_announce("other");
+    test.handle_events();
+    assert_eq!(test.take_messages().len(), 1);
+}

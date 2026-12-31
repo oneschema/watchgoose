@@ -20,7 +20,7 @@ use crate::{
     peer::ClientId,
     registry::{NewerState, ReadStateFile, Registry},
     runtime::{self, Workers, blocking, sleep_until_time},
-    session::{Host, Mode, WATCHMAN_VERSION},
+    session::{DaemonStart, Host, Mode, WATCHMAN_VERSION},
     system::{
         ListenError, Listener, StopSignal, StopSignals, Stream, lock_path, peer_of,
         prepare_signals,
@@ -152,7 +152,8 @@ impl Server {
         let (stop, stop_requests) = StopRequest::new();
         let log = Log::start(&runtime, log_level);
         let (clients, status_requests) = ClientList::new();
-        let mode = Mode::Daemon { stop, log: log.clone(), clients };
+        let mode =
+            Mode::Daemon { stop, log: log.clone(), clients, start: DaemonStart::now() };
         let service = Service {
             listener,
             host: Host { environment, registry, log: paths.log, mode },

@@ -8,11 +8,13 @@
 // </llm-prose>
 
 pub mod answers;
+pub mod build;
 pub mod command_line;
 pub mod human;
 pub mod page;
 pub mod printable;
 pub mod theme;
+pub mod time;
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests;

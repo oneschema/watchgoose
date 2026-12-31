@@ -38,6 +38,10 @@ impl Era {
             watch,
         }
     }
+
+    pub fn watch(self) -> WatchId {
+        self.watch
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

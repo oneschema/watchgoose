@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use crate::harness::*;
+use serde_json::{Value, json};
+use std::{cell::RefCell, collections::BTreeSet, fs};
+use watchy_types::version::ProtocolVersion;
+
+const TYPES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../types/versions");
+
+// --- The form of each answer ---
+
+struct VersionFiles {
+    version: ProtocolVersion,
+    schema: Value,
+    checked: RefCell<BTreeSet<String>>,
+}
+
+impl VersionFiles {
+    fn read(version: ProtocolVersion) -> Self {
+        let schema = fs::read_to_string(format!("{TYPES}/schemas/v{version}.json"));
+        let schema = schema.expect("the version has a schema");
+        let schema = serde_json::from_str(&schema).expect("it is JSON");
+        Self { version, schema, checked: RefCell::default() }
+    }
+
+    fn request(&self, command: &str) -> Value {
+        let name = format!("{command} request");
+        let requests = (1..=self.version.0).rev().filter_map(|version| {
+            let lines = fs::read_to_string(format!("{TYPES}/golden/v{version}.jsonl"));
+            let lines = lines.expect("the version has golden messages");
+            lines.lines().find_map(|line| {
+                let (found, request): (String, Value) =
+                    serde_json::from_str(line).expect("the line is JSON");
+                (found == name).then_some(request)
+            })
+        });
+        requests.into_iter().next().expect("the command has a golden request")
+    }
+
+    fn check(&self, command: &str, answer: Value) {
+        let error = answer.get("error").filter(|error| !error.is_null());
+        assert_eq!(error, None, "{command}: {answer}");
+        assert_eq!(answer["protocol_version"], json!(self.version), "{command}");
+        let schema = &self.schema["properties"][command];
+        assert!(schema.is_object(), "{command} is in the schema");
+        let found = self.differences(schema, &answer, "");
+        assert_eq!(found, [""; 0], "{command} in version {}", self.version);
+        self.checked.borrow_mut().insert(command.to_owned());
+    }
+
+    // <llm-prose>
+    /// We skip `watchy-hello` because its answer is the same in every version.
+    // </llm-prose>
+    fn finish(self) {
+        let names = self.schema["properties"].as_object().expect("it is an object");
+        let answers = names.keys().filter(|name| {
+            !name.ends_with("request")
+                && !name.ends_with("request options")
+                && !["watchy-hello", "watchy_error"].contains(&name.as_str())
+        });
+        assert_eq!(self.checked.into_inner(), answers.cloned().collect());
+    }
+
+    fn differences(&self, schema: &Value, value: &Value, at: &str) -> Vec<String> {
+        if let Some(name) = schema["$ref"].as_str() {
+            let schema = self.schema.pointer(name.trim_start_matches('#'));
+            return self.differences(schema.expect("it is defined"), value, at);
+        }
+        for key in ["anyOf", "oneOf"] {
+            let Some(choices) = schema[key].as_array() else { continue };
+            let found = choices.iter().map(|choice| self.differences(choice, value, at));
+            return found.min_by_key(Vec::len).expect("there is a choice");
+        }
+        let kind = match value {
+            Value::Null => "null",
+            Value::Bool(_) => "boolean",
+            Value::Number(_) => "integer",
+            Value::String(_) => "string",
+            Value::Array(_) => "array",
+            Value::Object(_) => "object",
+        };
+        let expected = &schema["type"];
+        let several = expected.as_array();
+        let has_type = expected.is_null()
+            || expected == kind
+            || several.is_some_and(|kinds| kinds.contains(&json!(kind)));
+        let names = schema["enum"].as_array();
+        let has_name = names.is_none_or(|names| names.contains(value))
+            && schema.get("const").is_none_or(|name| name == value);
+        if !has_type || !has_name {
+            return vec![format!("{at} is {value}")];
+        }
+        let mut found = Vec::new();
+        if let (Some(values), Some(items)) = (value.as_array(), schema.get("items")) {
+            for (index, value) in values.iter().enumerate() {
+                found.extend(self.differences(items, value, &format!("{at}/{index}")));
+            }
+        }
+        if let (Some(fields), Some(known)) =
+            (value.as_object(), schema["properties"].as_object())
+        {
+            for (name, value) in fields {
+                let at = format!("{at}/{name}");
+                match known.get(name) {
+                    Some(schema) => found.extend(self.differences(schema, value, &at)),
+                    None => found.push(format!("{at} isn't in this version")),
+                }
+            }
+            // <llm-prose>
+            // The daemon sends `null` fields too, so every field in the schema must be
+            // present, even ones not marked required.
+            // </llm-prose>
+            let missing = known.keys().filter(|name| !fields.contains_key(*name));
+            found.extend(missing.map(|name| format!("{at}/{name} is missing")));
+        }
+        found
+    }
+}
+
+#[test]
+fn each_answer_has_the_form_of_the_version_that_was_asked_for() {
+    let (daemon, mut client, root) = start_watching_files(&["a"]);
+    let instance = client.send(&json!(["watchy-hello"]))["instance_id"].clone();
+    for version in ProtocolVersion::ALL {
+        let files = VersionFiles::read(version);
+        let ask = |client: &mut Client, command: &str, change: &dyn Fn(&mut Value)| {
+            let mut request = files.request(command);
+            request[1]["protocol_version"] = json!(version);
+            request[1]["instance_id"] = instance.clone();
+            change(&mut request[1]["request"]);
+            let answer: Value = client.send_bser(&request);
+            files.check(command, answer.clone());
+            answer["answer"].clone()
+        };
+        let mut lease = daemon.connect();
+        let started =
+            ask(&mut lease, "watchy-watch", &|request| request["path"] = json!(&*root));
+        let ask_root = |command: &str, change: &dyn Fn(&mut Value)| {
+            ask(&mut daemon.connect(), command, &|request| {
+                request["target"] = started["target"].clone();
+                change(&mut request["question"]);
+            })
+        };
+        let result = ask_root("watchy-query", &|_| {});
+        ask_root("watchy-sync", &|_| {});
+        ask_root("watchy-look-again", &|_| {});
+        ask_root("watchy-wait", &|wait| {
+            wait["after"] = result["clock"].clone();
+            wait["timeout"] = json!(0);
+        });
+        client.send(&json!(["watch-del", &*root]));
+        files.check("watchy-watch, at the end", lease.receive_bser());
+        client.send(&json!(["watch", &*root]));
+
+        files.finish();
+    }
+}

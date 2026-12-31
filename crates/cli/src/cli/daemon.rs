@@ -150,7 +150,8 @@ pub fn run_daemon(
         match ready.write_all(READY).and_then(|()| ready.flush()) {
             Ok(()) => {}
             // <llm-prose>
-            // The tool exited early, but the daemon stays up for the next attempt.
+            // The tool exited early (for example, a dropped `Watchy::connect` future),
+            // but the daemon stays up for the next attempt.
             // </llm-prose>
             Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}
             Err(error) => {

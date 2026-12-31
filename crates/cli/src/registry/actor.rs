@@ -21,6 +21,7 @@ use crate::{
     names::TriggerName,
     root::{End, Root, RootActor, WatchEnd},
     runtime::sleep_until_time,
+    server::StopRequest,
     trigger::{Trigger, TriggerDefinition, TriggerSpec},
 };
 use iddqd::IdOrdMap;
@@ -105,11 +106,46 @@ pub(super) enum Message {
     WaitForSave {
         reply: Reply<()>,
     },
+    StopOnceSaved(StopOnceSaved),
     ShutDown {
         reply: Reply<()>,
     },
     #[cfg(test)]
     Inspect(Inspect<RegistryActor>),
+}
+
+impl Message {
+    fn is_change(&self) -> bool {
+        match self {
+            Self::Add { .. }
+            | Self::EndWatch { .. }
+            | Self::EndIfIdle { .. }
+            | Self::EndAll { .. }
+            | Self::Forget { .. }
+            | Self::SetTrigger { .. }
+            | Self::RemoveTrigger { .. }
+            | Self::Loaded { .. } => true,
+            Self::List { .. }
+            | Self::Find { .. }
+            | Self::CommandEnded { .. }
+            | Self::TriggerDefinitions { .. }
+            | Self::RetrySave { .. }
+            | Self::WaitForSave { .. }
+            | Self::StopOnceSaved(_)
+            | Self::ShutDown { .. } => false,
+            #[cfg(test)]
+            Self::Inspect(_) => false,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct StopOnceSaved {
+    pub(super) stop: StopRequest,
+    // <llm-prose>
+    /// If the caller stops waiting before a decision, the daemon keeps running.
+    // </llm-prose>
+    pub(super) reply: Reply<Result<(), String>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,6 +176,8 @@ pub(super) struct RegistryActor {
     // </llm-prose>
     ending: BTreeMap<(PathBuf, TriggerName), JoinHandle<()>>,
     pub(super) saver: Saver,
+    stops: Vec<StopOnceSaved>,
+    is_stopping: bool,
     jobs: JoinSet<Answer>,
     // <llm-prose>
     /// `shut_down` doesn't wait for these, because they can take forever.
@@ -161,6 +199,8 @@ impl RegistryActor {
             directories: BTreeMap::new(),
             ending: BTreeMap::new(),
             saver: Saver::new(save_problem, retry_after),
+            stops: Vec::new(),
+            is_stopping: false,
             jobs: JoinSet::new(),
             restores: JoinSet::new(),
             roots: JoinSet::new(),
@@ -181,6 +221,13 @@ impl RegistryActor {
                         let _ = reply.send(());
                         return;
                     }
+                    // <llm-prose>
+                    // The next daemon wouldn't see this change, so the caller must get an
+                    // error.
+                    // </llm-prose>
+                    Some(message) if self.is_stopping && message.is_change() => {
+                        drop(message);
+                    }
                     Some(message) => self.handle(message),
                     None => return,
                 },
@@ -199,6 +246,7 @@ impl RegistryActor {
                 }
             }
             self.start_save_if_needed();
+            self.decide_on_stops();
         }
     }
 
@@ -284,6 +332,10 @@ impl RegistryActor {
             }
             Message::WaitForSave { reply } => {
                 self.saver.answer_once_saved(answer(reply, ()))
+            }
+            Message::StopOnceSaved(stop) => {
+                self.saver.check_and_save();
+                self.stops.push(stop);
             }
             Message::ShutDown { .. } => unreachable!("`run` handles this message"),
             #[cfg(test)]
@@ -422,6 +474,22 @@ impl RegistryActor {
     }
 
     // --- Shutdown ---
+
+    fn decide_on_stops(&mut self) {
+        if self.stops.is_empty() || self.saver.is_saving() {
+            return;
+        }
+        let unsaved = self.saver.why_unsaved();
+        for StopOnceSaved { stop, reply } in mem::take(&mut self.stops) {
+            let decision = unsaved.clone().map_or(Ok(()), Err);
+            let is_stop = decision.is_ok();
+            if reply.send(decision).is_ok() && is_stop {
+                self.saver.finish();
+                self.is_stopping = true;
+                stop.send();
+            }
+        }
+    }
 
     // <llm-prose>
     /// Ends every watch on daemon exit while leaving them in the state file for the next

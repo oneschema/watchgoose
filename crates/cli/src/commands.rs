@@ -11,7 +11,9 @@ pub mod watches;
 
 use crate::{
     error::CommandError,
+    native,
     peer::Client,
+    protocol,
     query::Freshness,
     root::SyncError,
     session::{Mode, Reply, Session},
@@ -39,6 +41,7 @@ pub struct Command {
     permission: Permission,
     availability: Availability,
     path_argument: PathArgument,
+    pub protocol: Protocol,
 }
 
 impl Command {
@@ -49,11 +52,16 @@ impl Command {
             permission: Permission::Owner,
             availability: Availability::Daemon,
             path_argument: path,
+            protocol: Protocol::Watchman,
         }
     }
 
     const fn anyone(name: &'static str, path: PathArgument, run: Handler) -> Self {
         Self { permission: Permission::Anyone, ..Self::owner(name, path, run) }
+    }
+
+    const fn native(name: &'static str, run: Handler) -> Self {
+        Self { protocol: Protocol::Native, ..Self::owner(name, PathArgument::None, run) }
     }
 
     const fn or_command_line(self) -> Self {
@@ -65,7 +73,10 @@ impl Command {
         session: &mut Session,
         args: &[Value],
     ) -> Result<Reply, CommandError> {
-        (self.run)(session, args).await
+        match self.protocol {
+            Protocol::Watchman => (self.run)(session, args).await,
+            Protocol::Native => Ok(protocol::answer(self, session, args).await),
+        }
     }
 
     fn all() -> impl Iterator<Item = &'static Self> {
@@ -74,6 +85,20 @@ impl Command {
 
     pub fn find(name: &str) -> Option<&'static Self> {
         Self::all().find(|command| command.name == name)
+    }
+
+    pub fn is_versioned(&self) -> bool {
+        match self.protocol {
+            Protocol::Native => true,
+            Protocol::Watchman => false,
+        }
+    }
+
+    pub fn has_path(&self) -> bool {
+        match self.path_argument {
+            PathArgument::None => false,
+            PathArgument::Required | PathArgument::RequiredAsGiven => true,
+        }
     }
 
     pub fn parse<'a>(
@@ -130,6 +155,12 @@ enum Availability {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Protocol {
+    Watchman,
+    Native,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PathArgument {
     None,
     Required,
@@ -149,6 +180,12 @@ macro_rules! run {
 }
 use run;
 
+macro_rules! run_native {
+    ($command:path) => {
+        |session, args| Box::pin(native::reply($command(session, args)))
+    };
+}
+
 const COMMANDS: &[&[Command]] = &[
     watches::COMMANDS,
     queries::COMMANDS,
@@ -158,6 +195,16 @@ const COMMANDS: &[&[Command]] = &[
     log::COMMANDS,
     server::COMMANDS,
     debug::COMMANDS,
+    WATCHY_COMMANDS,
+];
+
+const WATCHY_COMMANDS: &[Command] = &[
+    Command::anyone("watchy-hello", PathArgument::None, run!(protocol::hello)),
+    Command::native("watchy-look-again", run_native!(native::look_again)),
+    Command::native("watchy-query", run_native!(native::query)),
+    Command::native("watchy-sync", run_native!(native::sync)),
+    Command::native("watchy-wait", run_native!(native::wait)),
+    Command::native("watchy-watch", run_native!(native::watch)),
 ];
 
 fn check_count(args: &[Value], count: usize) -> Result<(), CommandError> {
@@ -208,6 +255,18 @@ pub fn resolve_path_argument(args: &mut [Value]) -> Result<(), CommandError> {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_commands_can_be_recognized_by_their_names() {
+        for command in Command::all() {
+            let is_native = command.protocol == Protocol::Native;
+            assert!(
+                !is_native || command.name.starts_with("watchy-"),
+                "{}",
+                command.name
+            );
+        }
+    }
 
     #[test]
     fn the_tool_doesnt_look_at_a_root_that_may_be_stuck() {

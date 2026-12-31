@@ -16,7 +16,7 @@ mod time_limit;
 mod warning;
 
 pub use actor::{End, RootActor};
-pub use error::{SyncError, WatchEnd};
+pub use error::{EndCause, SyncError, WatchEnd};
 pub use evaluation::Unsent;
 pub use guards::{AssertedState, Registration};
 pub use snapshot::Snapshot;
@@ -65,12 +65,14 @@ use tokio::sync::Notify;
 use tokio::sync::{Semaphore, mpsc, oneshot, watch};
 use tracing::{debug, info, warn};
 use watchy::{
-    LocalRoot, RelPath, SyncMode, UnreadablePath, Wait,
+    Changes, EndReason, Error as LibraryError, LocalRoot, Query as LibraryQuery,
+    QueryResult, RelPath, SyncMode, UnreadablePath, Wait,
     mailbox::mailbox,
-    view::{Tick, View},
+    view::{Doubts, Tick, View},
     wire::Wire,
 };
 use watchy_sys::CaseSensitivity;
+use watchy_types::request::WatchId;
 
 const RECRAWL_REASON: &str = "debug-recrawl";
 const RETIRED_SETTING: &str = "watchy_trust_fsevents";
@@ -183,6 +185,14 @@ impl Root {
 
     pub fn on_disk(&self) -> DiskRoot<'_> {
         DiskRoot::new(&self.watched)
+    }
+
+    pub fn watch_id(&self) -> WatchId {
+        self.era.watch()
+    }
+
+    pub fn library(&self) -> &LocalRoot {
+        &self.watched
     }
 
     pub fn config(&self) -> &RootConfig {
@@ -457,6 +467,28 @@ impl Root {
         }
         progress.succeed(output.files.len());
         Ok(output)
+    }
+
+    pub async fn query_for_program(
+        &self,
+        query: LibraryQuery,
+        doubts: Doubts,
+        caller: &Caller,
+    ) -> Result<QueryResult, LibraryError> {
+        let since = Instant::now();
+        let progress =
+            self.started_queries.add(caller, since, Step::WaitingForSync { since });
+        let query = LibraryQuery { sync: self.mode_for_program(query.sync), ..query };
+        let result = self.watched.query_with(query, doubts).await?;
+        progress.succeed(count_paths(&result.changes));
+        Ok(result)
+    }
+
+    pub fn mode_for_program(&self, mode: SyncMode) -> SyncMode {
+        match mode {
+            SyncMode::Normal => self.sync_mode(),
+            SyncMode::Events | SyncMode::Crawl | SyncMode::None => mode,
+        }
     }
 
     // <llm-prose>
@@ -769,6 +801,18 @@ impl Root {
         status.wait_for(|status| status.ended.is_some()).await.ok()?.ended.clone()
     }
 
+    // <llm-prose>
+    /// Waits until the watch ends, returning `None` when the whole daemon is exiting.
+    // </llm-prose>
+    pub async fn end_for_program(&self) -> Option<EndReason> {
+        let WatchEnd { reason, cause } = self.wait_for_end().await?;
+        match cause {
+            EndCause::DaemonExits => None,
+            EndCause::RootLost(error) => Some(EndReason::RootUnavailable { error }),
+            EndCause::Other => Some(EndReason::ByDaemon { reason }),
+        }
+    }
+
     fn send(&self, message: Message) {
         // <llm-prose>
         // Sending fails if the watch has ended, and callers that need an answer notice
@@ -875,6 +919,14 @@ pub fn is_vcs_busy(view: &View) -> bool {
         let lock = RelPath::new(lock.as_bytes()).expect("lock paths are valid");
         view.file(&lock).is_some_and(|file| file.exists())
     })
+}
+
+pub fn count_paths(changes: &Changes) -> usize {
+    match changes {
+        Changes::Fresh { files } => files.len(),
+        Changes::FreshWithoutFiles => 0,
+        Changes::Delta { changed, removed } => changed.len() + removed.len(),
+    }
 }
 
 #[cfg(test)]

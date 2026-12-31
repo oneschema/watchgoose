@@ -9,7 +9,10 @@ use super::{
 use crate::{
     bser,
     caller::Caller,
-    commands::resolve_path_argument,
+    commands::{
+        Command, resolve_path_argument,
+        server::{ONLY_IF_SAVED, parse_only_if_saved},
+    },
     conversation::{BSER, Conversation, JSON},
     environment::{Environment, Limits},
     error::CommandError,
@@ -298,14 +301,20 @@ fn run_client(args: Args) -> Result<(), CliError> {
         Some(Message { duplicate_key: Some(key), .. }) => {
             Err(CommandError::duplicate_key(key))
         }
-        Some(Message { value: Value::Array(words), .. }) if !words.is_empty() => {
-            resolve_path_argument(words)
+        Some(Message { value: Value::Array(words), .. })
+            if output.command == "shutdown-server" =>
+        {
+            parse_only_if_saved(words)
         }
-        Some(_) | None => Ok(()),
+        Some(Message { value: Value::Array(words), .. }) if !words.is_empty() => {
+            resolve_path_argument(words).map(|()| false)
+        }
+        Some(_) | None => Ok(false),
     };
-    if let Err(error) = checked {
-        return output.refuse(&error);
-    }
+    let only_if_saved = match checked {
+        Ok(only_if_saved) => only_if_saved,
+        Err(error) => return output.refuse(&error),
+    };
     let request = message.map(|message| message.value);
 
     let site_spawner = if args.no_site_spawner {
@@ -322,6 +331,13 @@ fn run_client(args: Args) -> Result<(), CliError> {
     let may_spawn = !args.no_spawn && env::var_os("WATCHMAN_NO_SPAWN").is_none();
     let stream = match launcher.connect()? {
         Connection::Running(stream) => stream,
+        Connection::NotRunning(_)
+            if Command::find(&output.command).is_some_and(Command::is_versioned) =>
+        {
+            let error = Value::text("the daemon isn't running");
+            output.print(&Value::Object(response([("error", error)])))?;
+            return Err(CliError::AlreadyPrinted);
+        }
         Connection::NotRunning(_) if may_spawn => launcher.start()?.stream,
         Connection::NotRunning(error) if args.no_local => {
             return Err(launcher.cannot_connect(error, None).into());
@@ -343,6 +359,16 @@ fn run_client(args: Args) -> Result<(), CliError> {
         launcher.check(&stream)?;
     }
     let mut conversation = Conversation::new(&stream);
+    if only_if_saved
+        && conversation.instance_id(server_encoding).map_err(String::from)?.is_none()
+    {
+        return output.refuse(&CommandError::failed(format!(
+            "the program that listens on {} wasn't stopped. It doesn't know watchy's protocol, so \
+             it would probably ignore '{ONLY_IF_SAVED}', and stop even if its watches aren't \
+             saved. Check which program it is",
+            launcher.paths.socket.display()
+        )));
+    }
     match request {
         Some(request) => {
             Ok(output.converse(&mut conversation, &request, server_encoding)?)
@@ -466,7 +492,6 @@ fn run_without_daemon(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::Command;
 
     #[test]
     fn the_help_only_names_commands_that_exist() {

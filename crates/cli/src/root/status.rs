@@ -105,6 +105,7 @@ fn syncs(stats: &RootStats) -> Value {
             CrawlReason::RootChanged => {
                 "the root was replaced, or access to it may have changed".to_owned()
             }
+            CrawlReason::Other(name) => name.clone(),
             _ => "another reason".to_owned(),
         };
         (reason, *crawls)
@@ -209,6 +210,7 @@ fn name_of(reason: &Uncovered) -> &str {
         Uncovered::Unregistered => "unregistered",
         Uncovered::KeepsChanging => "keeps_changing",
         Uncovered::UnreportedDeletes => "unreported_deletes",
+        Uncovered::Other(name) => name,
         _ => "other",
     }
 }

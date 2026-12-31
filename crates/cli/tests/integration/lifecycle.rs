@@ -778,6 +778,7 @@ fn other_users_can_look_but_not_change_anything() {
         "watch",
         "watch-list",
         "watch-project",
+        "watchy-hello",
     ];
     assert_eq!(commands, for_everybody);
     for command in ["watch", "watch-project"] {

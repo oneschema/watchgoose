@@ -20,12 +20,15 @@ use crate::{
     names::TriggerName,
     root::{Root, RootActor, WatchEnd},
     runtime::blocking,
+    server::StopRequest,
     system::{self, is_known_to_be_canonical, plain_path},
     trigger::{TriggerDefinition, TriggerSpec},
     user_config::UserConfig,
     value::{Object, add_warning},
 };
-use actor::{EndedWatches, Message, RegistryActor, Reply, restoring::Restored};
+use actor::{
+    EndedWatches, Message, RegistryActor, Reply, StopOnceSaved, restoring::Restored,
+};
 use state_file::SaveProblem;
 pub use state_file::{NewerState, ReadStateFile, StateFile, StateLock};
 use std::{
@@ -607,6 +610,32 @@ impl Registry {
         self.save_problem.borrow().as_ref().map(SaveProblem::warning_at_exit)
     }
 
+    // <llm-prose>
+    /// Stops the daemon only if all watches and triggers are saved for the next daemon,
+    /// and otherwise returns an error while leaving the daemon running.
+    ///
+    /// The registry's task sends `stop` itself and rejects further changes afterward, so
+    /// no change can arrive between the last save and shutdown.
+    // </llm-prose>
+    pub async fn stop_once_saved(&self, stop: StopRequest) -> Result<(), CommandError> {
+        let (reply, mut decision) = oneshot::channel();
+        let message = Message::StopOnceSaved(StopOnceSaved { stop, reply });
+        self.messages.send(message).map_err(|_| DaemonExiting)?;
+        let decided = timeout(self.environment.limits.unwatch, &mut decision).await;
+        let decided = match decided {
+            Ok(decided) => decided.map_err(|_| DaemonExiting)?,
+            Err(_) => {
+                // <llm-prose>
+                // Closing `decision` makes the registry keep running if it hasn't decided
+                // yet, and `try_recv` catches a decision that just arrived.
+                // </llm-prose>
+                decision.close();
+                decision.try_recv().unwrap_or_else(|_| Err(NOT_SAVED_YET.to_owned()))
+            }
+        };
+        decided.map_err(CommandError::failed)
+    }
+
     pub async fn shut_down(&self) {
         let _ = self.ask(|reply| Message::ShutDown { reply }).await;
     }
@@ -664,6 +693,8 @@ fn wait_while_stuck(root: &Path) {
 const SAVE_IS_SLOW: &str = "Saving the watches and triggers takes long. The daemon stops anyway. \
                             If it can't finish within a few seconds, the latest changes to them \
                             are lost";
+const NOT_SAVED_YET: &str = "Saving the watches and triggers takes long, and the latest changes to \
+                             them aren't saved yet";
 const PROJECT_FILES: [&str; 5] = [".watchmanconfig", ".hg", ".git", ".jj", ".svn"];
 
 fn check_allowed(config: &UserConfig, path: &Path) -> Result<(), CommandError> {

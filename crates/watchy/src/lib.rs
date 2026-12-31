@@ -164,6 +164,9 @@ mod ignore;
 mod local;
 #[doc(hidden)]
 pub mod mailbox;
+#[cfg(feature = "daemon")]
+#[doc(hidden)]
+pub mod mounts;
 mod options;
 mod path_state;
 mod project_config;

@@ -291,6 +291,10 @@ impl Round {
             }
             Error::TimedOut { .. } | Error::WatchedWithOtherRules { .. } => true,
             Error::CantWatch { .. }
+            | Error::WatchEnded {
+                reason: EndReason::RootUnavailable { .. } | EndReason::ByDaemon { .. },
+                ..
+            }
             | Error::RootUnavailable { .. }
             | Error::InvalidFilter { .. }
             | Error::Ignored { .. }

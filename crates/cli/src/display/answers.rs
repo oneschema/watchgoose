@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
+    build::build,
     page::{Lead, Options, Page, Text},
     printable::Printable,
     theme::Level,
@@ -10,8 +11,12 @@ use owo_colors::Style;
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::fmt;
-use watchy_types::paths::PathBytes;
+use watchy_types::{paths::PathBytes, stat::Timestamp};
 
+// <llm-prose>
+/// Another version of the `watchy` library can run `watchy start --json` and
+/// `watchy socket --json`, so both answers must keep `socket`.
+// </llm-prose>
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(JsonSchema))]
 pub struct StartAnswer {
@@ -78,12 +83,13 @@ pub fn write_socket(
 #[cfg_attr(test, derive(JsonSchema))]
 pub struct VersionAnswer {
     pub version: String,
+    pub program_modified: Option<Timestamp>,
 }
 
 pub fn write_version(
     out: &mut dyn fmt::Write,
-    VersionAnswer { version }: &VersionAnswer,
-    _: &Options<'_>,
+    VersionAnswer { version, program_modified }: &VersionAnswer,
+    options: &Options<'_>,
 ) -> fmt::Result {
-    writeln!(out, "watchy {version}")
+    writeln!(out, "watchy {}", build(version, *program_modified, &options.clock))
 }
