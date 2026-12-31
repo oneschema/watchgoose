@@ -12,6 +12,11 @@ publish.workspace = true
 [dependencies]
 schemars.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+hegeltest.workspace = true
+serde_bser.workspace = true
 
 [lints]
 workspace = true

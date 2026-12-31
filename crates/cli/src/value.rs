@@ -34,6 +34,11 @@ impl Value {
         Self::Object(object(entries))
     }
 
+    pub fn as_int(&self) -> Option<i64> {
+        let Self::Int(value) = self else { return None };
+        Some(*value)
+    }
+
     // <llm-prose>
     /// Accepts both `Bytes` and `Text` because UTF-8 strings arrive as `Text` in JSON and
     /// as `Bytes` in BSER version 1.
@@ -67,6 +72,10 @@ impl Value {
     pub fn as_object(&self) -> Option<&Object> {
         let Self::Object(entries) = self else { return None };
         Some(entries)
+    }
+
+    pub fn as_unsigned(&self) -> Option<u64> {
+        self.as_int().and_then(|value| u64::try_from(value).ok())
     }
 
     pub fn as_str_list(&self) -> Option<Vec<&str>> {

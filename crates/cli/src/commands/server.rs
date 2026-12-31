@@ -5,7 +5,7 @@ use crate::{
     build::VERSION,
     error::CommandError,
     session::{Mode, Reply, Session, response},
-    system::{ADDRESS_FIELD, WATCHER},
+    system::{ADDRESS_FIELD, WATCHER, vantage_fields},
     value::Value,
 };
 use tracing::info;
@@ -78,7 +78,8 @@ fn capabilities() -> Vec<String> {
 
 async fn get_sockname(session: &mut Session, _: &[Value]) -> Result<Reply, CommandError> {
     let socket = Value::path(&session.host.environment.socket);
-    let answer = response([("sockname", socket.clone()), (ADDRESS_FIELD, socket)]);
+    let mut answer = response([("sockname", socket.clone()), (ADDRESS_FIELD, socket)]);
+    answer.extend(vantage_fields());
     Ok(answer.into())
 }
 

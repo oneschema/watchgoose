@@ -5,4 +5,5 @@
 // </llm-prose>
 
 pub mod daemon_status;
+pub mod paths;
 pub mod units;

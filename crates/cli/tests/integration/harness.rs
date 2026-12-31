@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 
+#[cfg(target_os = "linux")]
+pub mod terminal;
+
 #[cfg(unix)]
 use rustix::process::{Pid, Signal, kill_process};
+use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
-#[cfg(windows)]
-use std::fs;
 #[cfg(unix)]
-use std::os::unix::net::UnixStream;
+use std::os::unix::{fs::PermissionsExt, net::UnixStream};
 use std::{
-    env,
+    env, fs,
     io::{self, BufRead, BufReader, Write},
     mem,
+    ops::Deref,
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Output},
     thread,
@@ -22,6 +25,14 @@ pub const BINARY: &str = env!("CARGO_BIN_EXE_watchy");
 
 pub const RECEIVE_TIMEOUT: Duration = Duration::from_secs(60);
 const EXIT_TIMEOUT: Duration = Duration::from_secs(60);
+
+pub fn wait_until<F: FnMut() -> bool>(limit: Duration, what: &str, mut is_done: F) {
+    let deadline = Instant::now() + limit;
+    while !is_done() {
+        assert!(Instant::now() < deadline, "{what}");
+        thread::yield_now();
+    }
+}
 
 pub struct Daemon {
     pub dir: TempDir,
@@ -43,6 +54,11 @@ impl Daemon {
         Self::spawn(dir, command)
     }
 
+    // <llm-prose>
+    /// We omit `--spawned` so the daemon stays in the test's process group. Nextest
+    /// signals that group if a test runs too long, and a daemon outside it would be left
+    /// running.
+    // </llm-prose>
     fn spawn(dir: TempDir, mut command: Command) -> Self {
         let child = command.arg("--foreground").spawn().expect("daemon started");
         let mut daemon = Self { dir, child, is_killed: false };
@@ -62,6 +78,16 @@ impl Daemon {
 
     pub fn connect(&self) -> Client {
         Client::connect(&socket(self.dir.path()))
+    }
+
+    // <llm-prose>
+    /// Nothing would stop a replacement daemon if this one crashed, so we pass
+    /// `--no-spawn`.
+    // </llm-prose>
+    pub fn tool(&self) -> Command {
+        let mut command = command(self.dir.path());
+        command.args(["--no-spawn", "--no-local"]);
+        command
     }
 
     fn end(&mut self) -> ExitStatus {
@@ -90,6 +116,13 @@ impl Daemon {
         if let Ok(mut stream) = open(&socket(self.dir.path())) {
             let _ = stream.write_all(b"[\"shutdown-server\"]\n");
         }
+    }
+
+    pub fn kill(mut self) -> TempDir {
+        self.is_killed = true;
+        self.child.kill().expect("daemon killed");
+        self.child.wait().expect("daemon exited");
+        self.take_dir()
     }
 
     pub fn stop(mut self) -> TempDir {
@@ -128,13 +161,21 @@ impl ToolDir {
 
 impl Drop for ToolDir {
     fn drop(&mut self) {
-        let _ = command(self.path()).args(["shutdown-server"]).output();
+        let _ = command(self.path()).args(["--no-spawn", "shutdown-server"]).output();
     }
 }
 
 #[cfg(unix)]
 pub fn state_dir(dir: &Path) -> PathBuf {
     dir.join("tester-state")
+}
+
+#[cfg(unix)]
+pub fn create_state_dir(dir: &Path) -> PathBuf {
+    let state_dir = state_dir(dir);
+    fs::create_dir(&state_dir).expect("directory created");
+    set_mode(&state_dir, 0o700);
+    state_dir
 }
 
 #[cfg(windows)]
@@ -173,17 +214,61 @@ pub fn run_with(mut wrapper: Command, command: &Command) -> Command {
     wrapper
 }
 
+pub fn watchy(dir: &Path) -> Command {
+    let mut command = Command::new(BINARY);
+    use_directory(&mut command, dir);
+    command
+}
+
 #[cfg(unix)]
 pub fn use_directory(command: &mut Command, dir: &Path) {
     command
         .arg(format!("--test-state-dir={}", dir.display()))
         .env("USER", "tester")
-        .env("HOME", dir);
+        .env("HOME", dir)
+        .env_remove("WATCHMAN_NO_SPAWN");
 }
 
 #[cfg(windows)]
 pub fn use_directory(command: &mut Command, dir: &Path) {
-    command.arg(format!("--test-state-dir={}", state_dir(dir).display()));
+    command
+        .arg(format!("--test-state-dir={}", state_dir(dir).display()))
+        .env_remove("WATCHMAN_NO_SPAWN");
+}
+
+pub fn daemon_pid(dir: &Path) -> u64 {
+    let answer = output(command(dir).arg("get-pid")).stdout;
+    let answer: Value = serde_json::from_slice(&answer).expect("the answer is JSON");
+    answer["pid"].as_u64().expect("the process ID is a number")
+}
+
+pub struct Outcome {
+    pub code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl Outcome {
+    pub fn new(Output { status, stdout, stderr }: Output) -> Self {
+        let text = |bytes| String::from_utf8(bytes).expect("it is UTF-8");
+        Self { code: status.code(), stdout: text(stdout), stderr: text(stderr) }
+    }
+
+    pub fn of(command: &mut Command) -> Self {
+        Self::new(command.output().expect("command ran"))
+    }
+
+    pub fn of_success(command: &mut Command) -> String {
+        let Self { code, stdout, stderr } = Self::of(command);
+        assert_eq!((code, stderr.as_str()), (Some(0), ""), "{stdout}");
+        stdout
+    }
+
+    pub fn of_failure(command: &mut Command, expected: i32) -> String {
+        let Self { code, stdout, stderr } = Self::of(command);
+        assert_eq!((code, stdout.as_str()), (Some(expected), ""), "{stderr}");
+        stderr
+    }
 }
 
 pub fn output(command: &mut Command) -> Output {
@@ -258,4 +343,77 @@ impl Client {
         self.stream.read_line(&mut line).expect("message received");
         serde_json::from_str(&line).expect("message is JSON")
     }
+}
+
+pub fn read_message<R: BufRead>(stream: &mut R) -> Option<Vec<u8>> {
+    let mut message = Vec::new();
+    match *stream.fill_buf().expect("the message can be read") {
+        [] => return None,
+        [0, ..] => {
+            let mut read = |len: usize| {
+                let start = message.len();
+                message.resize(start + len, 0);
+                stream.read_exact(&mut message[start..]).expect("the message is whole");
+                message[start..].to_vec()
+            };
+            // <llm-prose>
+            // The BSER header has the magic bytes, capabilities, and length type.
+            // </llm-prose>
+            let head = read(2 + 4 + 1);
+            let size_of_len = 1 << (head[6] - 3);
+            let mut len = [0; 8];
+            len[..size_of_len].copy_from_slice(&read(size_of_len));
+            read(u64::from_le_bytes(len) as usize);
+        }
+        [_, ..] => {
+            stream.read_until(b'\n', &mut message).expect("the message can be read");
+        }
+    }
+    Some(message)
+}
+
+#[must_use = "dropping it deletes the directory"]
+pub struct TempPath {
+    pub path: PathBuf,
+    _dir: TempDir,
+}
+
+impl Deref for TempPath {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl AsRef<Path> for TempPath {
+    fn as_ref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Serialize for TempPath {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.path.serialize(serializer)
+    }
+}
+
+pub fn temp_root() -> TempPath {
+    let dir = TempDir::new().expect("directory created");
+    let path = dir.path().canonicalize().expect("directory exists");
+    TempPath { path: as_shown(&path), _dir: dir }
+}
+
+pub fn as_shown(path: &Path) -> PathBuf {
+    if cfg!(windows) {
+        let path = path.to_str().expect("it is UTF-8");
+        path.trim_start_matches(r"\\?\").replace('\\', "/").into()
+    } else {
+        path.to_owned()
+    }
+}
+
+#[cfg(unix)]
+pub fn set_mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("mode set");
 }

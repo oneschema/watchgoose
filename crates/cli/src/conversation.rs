@@ -13,6 +13,10 @@ use thiserror::Error;
 pub const JSON: Encoding = Encoding::Json(Style::Compact);
 pub const BSER: Encoding = Encoding::Bser(bser::Version::V2 { capabilities: 0 });
 
+pub fn request(command: &str, args: &[Value]) -> Value {
+    Value::Array([&[Value::text(command)], args].concat())
+}
+
 #[derive(Debug, Error)]
 pub enum ConversationError {
     #[error("can't send the command to the daemon: {0}")]

@@ -19,6 +19,7 @@ mod codec;
 mod commands;
 mod connection;
 mod conversation;
+mod conversions;
 mod display;
 mod environment;
 mod error;
@@ -35,6 +36,7 @@ mod runtime;
 mod server;
 mod session;
 mod system;
+mod terminal;
 mod utf8;
 mod value;
 

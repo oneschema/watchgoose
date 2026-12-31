@@ -5,10 +5,16 @@
 //! daemon's socket) with the host, but have their own `/usr`. A daemon on one side would
 //! give wrong answers to a client on the other.
 //!
-//! Each container therefore has its own state directory.
+//! Each container therefore has its own state directory, and the command-line tool
+//! compares its `/` with the daemon's, which also catches sandboxes we don't recognize.
 // </llm-prose>
 
-use std::{env, fs, os::unix::fs::MetadataExt, path::Path};
+use crate::{
+    display::command_line::{Arg, Shell},
+    system::Warn,
+    value::{Object, Value, object},
+};
+use std::{env, fmt, fs, os::unix::fs::MetadataExt, path::Path};
 
 const SHORT_ID: usize = 12;
 
@@ -140,6 +146,80 @@ impl RootId {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Vantage {
+    root: RootId,
+    container: Option<String>,
+}
+
+impl Vantage {
+    const ROOT: &str = "watchy_root";
+    const CONTAINER: &str = "watchy_container";
+
+    fn current() -> Self {
+        let container = Container::current().map(|container| container.name);
+        Self { root: RootId::of(Path::new("/")), container }
+    }
+
+    fn to_fields(&self) -> [(&'static str, Value); 2] {
+        let container = self.container.as_ref().map_or(Value::Null, Value::text);
+        [(Self::ROOT, Value::text(&self.root.0)), (Self::CONTAINER, container)]
+    }
+
+    fn from_answer(answer: &Value) -> Option<Self> {
+        let answer = answer.as_object()?;
+        let root = RootId(answer.get(Self::ROOT)?.as_str()?.to_owned());
+        let container = answer.get(Self::CONTAINER).and_then(Value::as_str);
+        Some(Self { root, container: container.map(str::to_owned) })
+    }
+
+    fn sees_the_same_files_as(&self, other: &Self) -> bool {
+        self.root == other.root
+    }
+}
+
+impl fmt::Display for Vantage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} ", self.root.0)?;
+        match &self.container {
+            Some(container) => write!(f, "in the container {container}"),
+            None => f.write_str("outside of any container that watchy recognizes"),
+        }
+    }
+}
+
+pub fn check_vantage(answer: &Value, socket: &Path, warn: Warn) -> Result<(), String> {
+    let ours = Vantage::current();
+    let shell = Shell { socket: None, home: None };
+    match Vantage::from_answer(answer) {
+        Some(theirs) if theirs.sees_the_same_files_as(&ours) => Ok(()),
+        Some(theirs) => Err(format!(
+            "the daemon on {} sees a different file system than this command, so its answers \
+             would be about other files. The device and inode of / are:\n\
+             - for the daemon: {theirs}\n\
+             - for this command: {ours}\n\
+             If this command runs in a sandbox, run it outside. If the daemon was started in one \
+             by mistake, stop it with `{}`, and try again. To use this \
+             daemon anyway, name its socket with --unix-listener-path",
+            socket.display(),
+            shell.watchy(&[Arg::Is("stop")]),
+        )),
+        None => {
+            warn(&format!(
+                "the program that listens on {} doesn't say which file system it sees, as a \
+                 daemon of watchy does. It may be another program, or see other files than this \
+                 command. Check which program it is",
+                socket.display()
+            ));
+            Ok(())
+        }
+    }
+}
+
+pub fn vantage_fields() -> Object {
+    object(Vantage::current().to_fields())
+}
+
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
@@ -225,5 +305,16 @@ mod tests {
         });
         assert_ne!(unknown[0].1, unknown[1].1);
         assert!(is_file_name(&unknown[0].1.name), "{:?}", unknown[0].1);
+    }
+
+    #[test]
+    fn a_vantage_survives_the_trip_to_the_tool() {
+        for container in [None, Some("podman-dev".to_owned())] {
+            let sent = Vantage { root: RootId("44:36".to_owned()), container };
+            let answer = Value::object(sent.to_fields());
+            assert_eq!(Vantage::from_answer(&answer), Some(sent));
+        }
+        let old = Value::object([("sockname", Value::text("/sock"))]);
+        assert_eq!(Vantage::from_answer(&old), None);
     }
 }

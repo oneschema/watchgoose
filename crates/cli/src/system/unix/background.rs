@@ -6,7 +6,7 @@ use nix::unistd::{alarm, close};
 use rustix::{
     fs::{Mode, OFlags, open},
     io::Errno,
-    process::{Resource, Rlimit, getrlimit, nice, setrlimit},
+    process::{Resource, Rlimit, getrlimit, nice, setrlimit, setsid},
     stdio::{dup2_stderr, dup2_stdin, dup2_stdout},
 };
 use std::{
@@ -16,9 +16,22 @@ use std::{
         fd::{AsFd, OwnedFd},
         unix::fs::OpenOptionsExt,
     },
+    process::{Child, Command},
     time::Duration,
 };
 use watchy_sys::max_files_per_process;
+
+// <llm-prose>
+/// On Unix, the daemon closes inherited file descriptors itself in
+/// `give_up_inherited_files`.
+// </llm-prose>
+pub fn stop_sharing_handles() -> io::Result<()> {
+    Ok(())
+}
+
+pub fn spawn_in_background(command: &mut Command) -> io::Result<Child> {
+    command.spawn()
+}
 
 // <llm-prose>
 /// Closes open file descriptors above stderr so a lock on an inherited file, such as from
@@ -39,6 +52,14 @@ pub fn give_up_inherited_files() -> io::Result<()> {
         let _ = close(fd);
     }
     Ok(())
+}
+
+pub fn leave_terminal() {
+    // <llm-prose>
+    // `setsid` fails only for a process group leader, which a daemon started by the tool
+    // isn't.
+    // </llm-prose>
+    let _ = setsid();
 }
 
 pub fn raise_file_limit() -> io::Result<()> {
@@ -91,12 +112,17 @@ pub fn open_null() -> Result<OwnedFd, String> {
         .map_err(|error| format!("can't open /dev/null: {error}"))
 }
 
-pub fn redirect_output(null: OwnedFd, log: Option<File>) -> Result<(), String> {
+pub fn redirect_output(
+    null: OwnedFd,
+    log: Option<File>,
+    is_spawned: bool,
+) -> Result<(), String> {
     let failed =
         |error: Errno| format!("can't redirect stdin, stdout and stderr: {error}");
     dup2_stdin(&null).map_err(failed)?;
     let output = match &log {
         Some(log) => log.as_fd(),
+        None if is_spawned => null.as_fd(),
         None => return dup2_stdout(io::stderr()).map_err(failed),
     };
     dup2_stdout(output).map_err(failed)?;

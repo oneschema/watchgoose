@@ -2,7 +2,7 @@
 
 use super::{
     DAEMON_LABEL,
-    daemon::{DaemonOptions, run_daemon},
+    daemon::{DaemonOptions, StartedBy, run_daemon},
     launch::{Connection, LaunchError, Launcher, Location},
     print_help,
 };
@@ -14,7 +14,7 @@ use crate::{
     events::EventSender,
     json::Style,
     logging::{LogOutput, Threshold, print_line},
-    paths::Paths,
+    paths::{DefaultFiles, Paths},
     pdu::{Encoding, Message, read_command, write_message},
     peer::{Client, ClientId, Peer},
     runtime::{self, Workers},
@@ -24,6 +24,7 @@ use crate::{
 };
 use clap::{CommandFactory, FromArgMatches, Parser};
 use std::{
+    env,
     ffi::OsString,
     io::{self, IsTerminal, Write},
     path::PathBuf,
@@ -38,7 +39,9 @@ const COMMON_COMMANDS: &str = "\
 Common commands:
   shutdown-server            Stop the daemon
 
-The command `list-capabilities` lists every command, each with `cmd-` before its name.";
+`watchy watchman list-capabilities` prints all capabilities, including the commands.
+Each command appears with the prefix `cmd-`, which isn't part of its name.
+watchy also has commands of its own. To see them, run `watchy --help`.";
 
 /// Watches files and tells you when they change, using Watchman's commands
 #[derive(Debug, Parser)]
@@ -104,9 +107,17 @@ struct Args {
     #[arg(long, overrides_with = "pretty")]
     no_pretty: bool,
 
-    /// Fail if the daemon isn't running, instead of running the command without it
+    /// If the daemon isn't running, don't start it. Try running the command without it, which fails
+    /// for some commands
+    #[arg(long)]
+    no_spawn: bool,
+
+    /// With --no-spawn, fail if the daemon isn't running, instead of running the command without it
     #[arg(long)]
     no_local: bool,
+
+    #[arg(long, hide = true)]
+    spawned: bool,
 
     /// The command to run, followed by its arguments
     #[arg(value_name = "COMMAND")]
@@ -125,6 +136,7 @@ impl Args {
         Location {
             socket: self.socket.clone(),
             test_state_dir: self.test_state_dir.clone(),
+            default_files: DefaultFiles::OfUser,
         }
     }
 }
@@ -136,6 +148,27 @@ fn parse_encoding(name: &str) -> Result<Encoding, String> {
         "bser-v2" => Ok(BSER),
         _ => Err("use one of json, bser or bser-v2".to_owned()),
     }
+}
+
+pub fn runs_the_daemon(args: &[OsString]) -> bool {
+    let mut options = args.iter().take_while(|arg| *arg != "--");
+    match Args::parse_as("watchman", args) {
+        Ok(args) => args.foreground && args.command.is_empty(),
+        // <llm-prose>
+        // When parsing fails, we let Watchman's parser report the mistake only if the
+        // first argument is an option and `-f` or `--foreground` appears before any `--`.
+        // In all other cases, `runs_the_daemon` returns false and watchy's parser handles
+        // the arguments.
+        // </llm-prose>
+        Err(_) => {
+            args.first().is_some_and(|arg| arg.as_encoded_bytes().starts_with(b"-"))
+                && options.any(|arg| arg == "--foreground" || arg == "-f")
+        }
+    }
+}
+
+pub fn accepts(args: &[OsString]) -> bool {
+    Args::parse_as("watchman", args).is_ok()
 }
 
 pub fn main(name: &str, args: &[OsString]) -> ExitCode {
@@ -157,7 +190,12 @@ pub fn main(name: &str, args: &[OsString]) -> ExitCode {
         let written = writeln!(io::stdout(), "{WATCHMAN_VERSION}");
         (TOOL_LABEL, written.map_err(|error| CliError::Failed(cant_write(&error))))
     } else if args.foreground {
-        let result = run_daemon(&args.location(), &args.daemon);
+        let started_by = if args.spawned {
+            StartedBy::CommandLineTool
+        } else {
+            StartedBy::SomethingElse
+        };
+        let result = run_daemon(&args.location(), &args.daemon, started_by);
         (DAEMON_LABEL, result.map_err(CliError::Failed))
     } else {
         (TOOL_LABEL, run_client(args))
@@ -204,6 +242,13 @@ impl From<LaunchError> for CliError {
     }
 }
 
+fn warn(message: &str) {
+    // <llm-prose>
+    // `warn!` would print nothing because the client logs only errors.
+    // </llm-prose>
+    print_line(TOOL_LABEL, &format!("warning: {message}"));
+}
+
 fn run_client(args: Args) -> Result<(), CliError> {
     LogOutput::install(Threshold::Errors);
     let _span = info_span!("cli", label = %TOOL_LABEL).entered();
@@ -242,9 +287,15 @@ fn run_client(args: Args) -> Result<(), CliError> {
     }
     let request = message.map(|message| message.value);
 
-    let launcher = Launcher::new(args.location(), args.daemon.clone())?;
+    let launcher = Launcher::new(args.location(), args.daemon.clone(), warn)?;
+    // <llm-prose>
+    // Watchman honors `WATCHMAN_NO_SPAWN` like `--no-spawn`, and its tests set it so
+    // commands can't start a daemon by mistake.
+    // </llm-prose>
+    let may_spawn = !args.no_spawn && env::var_os("WATCHMAN_NO_SPAWN").is_none();
     let stream = match launcher.connect()? {
         Connection::Running(stream) => stream,
+        Connection::NotRunning(_) if may_spawn => launcher.start()?.stream,
         Connection::NotRunning(error) if args.no_local => {
             return Err(launcher.cannot_connect(error, None).into());
         }
@@ -252,6 +303,13 @@ fn run_client(args: Args) -> Result<(), CliError> {
             return run_without_daemon(launcher.paths, request, &output);
         }
     };
+    // <llm-prose>
+    // `check` rejects a daemon in another container, and `shutdown-server` is how the
+    // user stops one.
+    // </llm-prose>
+    if output.command != "shutdown-server" {
+        launcher.check(&stream)?;
+    }
     let mut conversation = Conversation::new(&stream);
     match request {
         Some(request) => {

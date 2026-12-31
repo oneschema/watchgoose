@@ -32,3 +32,5 @@ pub fn is_not_running(error: &io::Error) -> bool {
 pub fn is_missing(error: &io::Error) -> bool {
     [io::ErrorKind::NotFound, io::ErrorKind::NotADirectory].contains(&error.kind())
 }
+
+pub type Warn = fn(&str);

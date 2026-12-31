@@ -117,6 +117,20 @@ fn to_bser<T: Serialize>(value: &T) -> Vec<u8> {
     message
 }
 
+// <llm-prose>
+/// Like `from_value`, this encodes and decodes a BSER message, which is fine for small
+/// messages.
+// </llm-prose>
+pub fn to_value<T: Serialize>(value: &T) -> Result<Value, DecodeError> {
+    let message = encode_typed(value)?;
+    let len = decode_len(&message[V2_PREFIX_LEN..])?.expect("the message is complete");
+    decode(&message[V2_PREFIX_LEN + len.prefix..], Sender::Daemon)
+}
+
+pub fn encode_typed<T: Serialize>(message: &T) -> Result<Vec<u8>, DecodeError> {
+    serde_bser::ser::serialize(Vec::new(), message).map_err(DecodeError::new)
+}
+
 struct ByteString<'a>(&'a [u8]);
 
 impl Serialize for ByteString<'_> {
@@ -169,7 +183,6 @@ impl Sender {
     }
 }
 
-#[cfg(test)]
 pub fn decode(body: &[u8], sender: Sender) -> Result<Value, DecodeError> {
     decode_with(body, sender, &ReadProgress::new(sender.max_values()))
 }

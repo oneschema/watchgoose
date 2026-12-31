@@ -71,6 +71,19 @@ pub fn check_state_file(
     }
 }
 
+// <llm-prose>
+/// Named pipes don't live in a file system directory, so a pipe's files go in a
+/// subdirectory of `state_dir` named after the pipe.
+// </llm-prose>
+pub fn dir_for_socket(
+    socket: &Path,
+    state_dir: Result<PathBuf, StateDirError>,
+) -> Result<PathBuf, StateDirError> {
+    let name = socket.to_string_lossy();
+    let name = name.rsplit('\\').next().unwrap_or_default();
+    Ok(state_dir?.join(format!("pipe-{name}")))
+}
+
 fn default_state_dir() -> io::Result<PathBuf> {
     if is_administrator()? {
         administrator_dir()

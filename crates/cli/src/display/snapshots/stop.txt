@@ -1,0 +1,4 @@
+✓ watchy has stopped
+
+
+• watchy wasn't running

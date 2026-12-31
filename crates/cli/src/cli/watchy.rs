@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: MPL-2.0
+mod commands;
+mod output;
+
+use super::{
+    daemon::{DaemonOptions, StartedBy, run_daemon},
+    launch::Location,
+    print_help, watchman,
+};
+use crate::{
+    build::VERSION,
+    commands::Command as WatchmanCommand,
+    conversions,
+    display::{
+        answers::{VersionAnswer, write_version},
+        command_line::{Arg, Shell},
+        printable::Printable,
+        theme::Styles,
+    },
+    paths::DefaultFiles,
+};
+use clap::{
+    ColorChoice, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum,
+    builder::styling::{AnsiColor, Effects},
+    error::{ContextKind, ContextValue, ErrorKind},
+};
+use commands::Tool;
+use output::{Failure, Format, Output, cannot_print, styled_text};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+use watchy_sys::absolute;
+use watchy_types::paths::PathBytes;
+
+const STYLES: clap::builder::Styles = clap::builder::Styles::styled()
+    .header(AnsiColor::Green.on_default().effects(Effects::BOLD))
+    .usage(AnsiColor::Green.on_default().effects(Effects::BOLD))
+    .literal(AnsiColor::Cyan.on_default().effects(Effects::BOLD))
+    .placeholder(AnsiColor::Cyan.on_default())
+    .error(AnsiColor::Red.on_default().effects(Effects::BOLD))
+    .valid(AnsiColor::Cyan.on_default().effects(Effects::BOLD))
+    .invalid(AnsiColor::Yellow.on_default().effects(Effects::BOLD));
+
+const AFTER_HELP: &str = "\
+Human-readable output can change in any release, so scripts should use `--json`.
+New fields can appear in the JSON, so ignore those that you don't know.
+
+Exit codes:
+  0  The command worked
+  1  The command failed
+  2  The command line has a mistake";
+
+/// Watches directories and tells programs what changed in them
+#[derive(Debug, Parser)]
+#[command(
+    name = "watchy",
+    bin_name = "watchy",
+    no_binary_name = true,
+    version,
+    after_help = AFTER_HELP,
+    styles = STYLES
+)]
+struct Cli {
+    #[command(flatten, next_help_heading = "Global options")]
+    globals: Globals,
+
+    #[command(subcommand)]
+    command: Command,
+}
+
+const SOCKET_OPTIONS: [&str; 3] = ["--socket", "--sockname", "--unix-listener-path"];
+
+#[derive(Debug, clap::Args)]
+struct Globals {
+    /// Print JSON
+    #[arg(long, global = true)]
+    json: bool,
+
+    /// When to use colors
+    #[arg(long, global = true, value_name = "WHEN", default_value = "auto")]
+    color: ColorChoice,
+
+    /// Path to the daemon's socket. Another path means another daemon, with its own log in
+    /// `PATH.files`
+    #[arg(
+        long,
+        global = true,
+        aliases = ["sockname", "unix-listener-path"],
+        value_name = "PATH"
+    )]
+    socket: Option<PathBuf>,
+
+    #[arg(long, global = true, value_name = "DIR", hide = true)]
+    test_state_dir: Option<PathBuf>,
+}
+
+impl Globals {
+    fn output(&self) -> Output {
+        let format = if self.json { Format::Json } else { Format::Text };
+        let socket = self.socket.as_deref().and_then(absolute_socket);
+        Output { format, color: self.color, socket }
+    }
+
+    fn location(self) -> Result<Location, String> {
+        let Self { json: _, color: _, socket, test_state_dir } = self;
+        let socket = socket.map(|socket| {
+            absolute(&socket).map_err(|error| {
+                format!("--socket={} can't be used: {error}", socket.display())
+            })
+        });
+        Ok(Location {
+            socket: socket.transpose()?,
+            test_state_dir,
+            default_files: DefaultFiles::OfSocket,
+        })
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Start the daemon if it isn't running, and say where its socket is
+    Start,
+
+    /// Stop the daemon, and wait until it has ended
+    Stop,
+
+    /// Print the path of the daemon's socket, without starting the daemon
+    Socket,
+
+    /// Print the version of this program
+    Version,
+
+    /// Run the daemon in this process, for service managers
+    Daemon(DaemonOptions),
+
+    /// Use Watchman's command line, as in `watchy watchman watch-list`
+    #[command(disable_help_flag = true, override_usage = "watchy watchman [ARGS]...")]
+    Watchman {
+        /// What you would write after `watchman`
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<OsString>,
+    },
+}
+
+pub fn main(args: &[OsString]) -> ExitCode {
+    // <llm-prose>
+    // Clap returns help as an error without the parsed `--color` value, so we extract it
+    // ourselves.
+    // </llm-prose>
+    let mut parser = Cli::command().color(color_in(args));
+    let matches = parser.try_get_matches_from_mut(args);
+    let parsed = matches.and_then(|matches| Cli::from_arg_matches(&matches));
+    let Cli { globals, command } = match parsed {
+        Ok(cli) => cli,
+        Err(error) if error.use_stderr() => {
+            return report_mistake(&harmless_error(error, args), args);
+        }
+        Err(error) if error.kind() == ErrorKind::DisplayVersion => {
+            let output = output_for(args);
+            return finish(&output, print_version(&output));
+        }
+        Err(help) => {
+            let printed = print_help(&help).map_err(cannot_print);
+            return finish(&output_for(args), printed);
+        }
+    };
+    let output = globals.output();
+    let result = match command {
+        Command::Watchman { args: _ } => {
+            let message =
+                "`watchman` has to be the first argument. Its options come after it";
+            let error = Cli::command().error(ErrorKind::ArgumentConflict, message);
+            return report_mistake(&error, args);
+        }
+        Command::Daemon(options) => globals
+            .location()
+            .and_then(|location| {
+                run_daemon(&location, &options, StartedBy::SomethingElse)
+            })
+            .map_err(Failure::Failed),
+        Command::Version => print_version(&output),
+        Command::Start => with_tool(globals, &output, Tool::start),
+        Command::Stop => with_tool(globals, &output, Tool::stop),
+        Command::Socket => with_tool(globals, &output, Tool::socket),
+    };
+    finish(&output, result)
+}
+
+fn finish(output: &Output, result: Result<(), Failure>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(failure) => output.fail(&failure),
+    }
+}
+
+fn with_tool<F>(globals: Globals, output: &Output, run: F) -> Result<(), Failure>
+where
+    F: FnOnce(&Tool) -> Result<(), Failure>,
+{
+    run(&Tool::new(globals.location()?, output.clone())?)
+}
+
+fn absolute_socket<P: AsRef<Path>>(socket: P) -> Option<PathBytes> {
+    absolute(socket.as_ref()).ok().as_deref().map(conversions::path)
+}
+
+fn color_in(args: &[OsString]) -> ColorChoice {
+    let color = values_of("--color", args)
+        .find_map(|value| ColorChoice::from_str(value, false).ok());
+    color.unwrap_or_default()
+}
+
+fn values_of<'a>(option: &str, args: &'a [OsString]) -> impl Iterator<Item = &'a str> {
+    let options = args.iter().take_while(|arg| *arg != "--");
+    options.enumerate().filter_map(move |(index, arg)| {
+        match arg.to_str()?.strip_prefix(option)? {
+            "" => args.get(index + 1)?.to_str(),
+            value => value.strip_prefix('='),
+        }
+    })
+}
+
+fn print_version(output: &Output) -> Result<(), Failure> {
+    let version = VERSION.to_owned();
+    let answer = VersionAnswer { version };
+    output.answer(&answer, write_version)
+}
+
+fn output_for(args: &[OsString]) -> Output {
+    let mut options = args.iter().take_while(|arg| *arg != "--");
+    let format =
+        if options.any(|arg| arg == "--json") { Format::Json } else { Format::Text };
+    let socket = SOCKET_OPTIONS.iter().find_map(|name| values_of(name, args).next());
+    Output { format, color: color_in(args), socket: socket.and_then(absolute_socket) }
+}
+
+fn report_mistake(error: &clap::Error, args: &[OsString]) -> ExitCode {
+    let output = output_for(args);
+    let shell = Shell { socket: output.socket.as_ref(), home: None };
+    let failure = describe_mistake(error, args, shell);
+    output.fail(&failure)
+}
+
+// <llm-prose>
+/// Clap's errors echo arguments that may contain control characters. Escaping the
+/// rendered error would break its colors, so we escape the arguments and re-parse.
+// </llm-prose>
+fn harmless_error(error: clap::Error, args: &[OsString]) -> clap::Error {
+    let harmless = args.iter().map(|arg| {
+        let arg = Printable::path(&conversions::path(Path::new(arg)), None);
+        OsString::from(arg.as_str())
+    });
+    let harmless: Vec<OsString> = harmless.collect();
+    if harmless == args {
+        return error;
+    }
+    Cli::try_parse_from(harmless).err().unwrap_or(error)
+}
+
+fn describe_mistake(error: &clap::Error, args: &[OsString], shell: Shell<'_>) -> Failure {
+    let context = |kind| {
+        #[cfg_attr(watchy_nightly, expect(non_exhaustive_omitted_patterns))]
+        match error.get(kind) {
+            Some(ContextValue::String(text)) => Some(text.as_str()),
+            Some(_) | None => None,
+        }
+    };
+    let of_watchman =
+        context(ContextKind::InvalidSubcommand).and_then(WatchmanCommand::find);
+    if let Some(WatchmanCommand { name, .. }) = of_watchman {
+        let command = shell.watchman(&[Arg::Is(name)]);
+        return Failure::Mistake(format!(
+            "`{name}` is a command of Watchman. To use it, run:\n\n  \
+             {command}\n\n\
+             To see watchy's own commands, run `watchy --help`."
+        ));
+    }
+    let hint = "Watchman's command line has this option. To use it, start with `watchy watchman`.";
+    let has_hint = error.kind() == ErrorKind::UnknownArgument && watchman::accepts(args);
+    let message = error.to_string();
+    let mut text =
+        message.strip_prefix("error: ").unwrap_or(&message).trim_end().to_owned();
+    let mut colored = error.render().ansi().to_string().trim_end().to_owned();
+    if has_hint {
+        text = format!("{text}\n\n{hint}");
+        colored = format!("{colored}\n\n{}", styled_text(hint, &Styles::colored()));
+    }
+    Failure::Usage { text, colored }
+}

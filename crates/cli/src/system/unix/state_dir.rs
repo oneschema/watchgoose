@@ -20,6 +20,17 @@ pub fn prepare_state_dir(base: Option<PathBuf>) -> Result<PathBuf, StateDirError
 }
 
 // <llm-prose>
+/// A socket's files go into a dedicated directory that only we can access. The socket's
+/// own directory (for example, `/tmp`) is often writable by others.
+// </llm-prose>
+pub fn dir_for_socket(
+    socket: &Path,
+    _state_dir: Result<PathBuf, StateDirError>,
+) -> Result<PathBuf, StateDirError> {
+    Ok(socket.with_added_extension("files"))
+}
+
+// <llm-prose>
 /// The user chose this path, so we don't check who else can modify it.
 // </llm-prose>
 pub fn check_state_file(

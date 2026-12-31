@@ -5,6 +5,10 @@
 // exact file lists.
 // </llm-prose>
 
+#[cfg(target_os = "linux")]
+mod connections;
+#[cfg(target_os = "linux")]
+mod containers;
 #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
 mod harness;
 #[cfg(unix)]
@@ -13,5 +17,7 @@ mod lifecycle;
 mod protocol;
 #[cfg(target_os = "linux")]
 mod threads;
+#[cfg(target_os = "linux")]
+mod watchy;
 #[cfg(windows)]
 mod windows;

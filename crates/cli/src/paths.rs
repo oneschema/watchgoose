@@ -2,7 +2,7 @@
 
 use crate::system::{
     AddressError, StateDirError, canonicalize, check_address, check_state_file,
-    default_address, lock_path, prepare_state_dir,
+    default_address, dir_for_socket, lock_path, prepare_private_dir, prepare_state_dir,
 };
 use std::{
     collections::BTreeMap,
@@ -19,6 +19,7 @@ pub struct PathOptions {
     pub log_file: Option<PathBuf>,
     pub pid_file: Option<PathBuf>,
     pub test_state_dir: Option<PathBuf>,
+    pub default_files: DefaultFiles,
 }
 
 impl PathOptions {
@@ -27,7 +28,14 @@ impl PathOptions {
     }
 
     fn resolve_in(self, state_dir: FindStateDir) -> Result<Paths, PathError> {
-        let Self { socket, state_file, log_file, pid_file, test_state_dir } = self;
+        let Self {
+            socket,
+            state_file,
+            log_file,
+            pid_file,
+            test_state_dir,
+            default_files,
+        } = self;
         for (what, path) in
             [("sockname", &socket), ("statefile", &state_file), ("pidfile", &pid_file)]
         {
@@ -37,11 +45,31 @@ impl PathOptions {
         if let Some(state_file) = &state_file {
             check_state_file(state_file, test_state_dir.as_deref())?;
         }
+        if default_files == DefaultFiles::OfSocket
+            && let Some(socket) = &socket
+        {
+            let user_dir = state_dir(test_state_dir.clone());
+            let is_default =
+                user_dir.as_ref().is_ok_and(|dir| is_default_socket(socket, dir));
+            if !is_default {
+                check_address(socket)?;
+                let dir = dir_for_socket(socket, user_dir)?;
+                let needs_dir = state_file.is_none() || log.is_none();
+                return Ok(Paths {
+                    socket: socket.clone(),
+                    state_file: state_file.unwrap_or_else(|| dir.join("state")),
+                    log: log.unwrap_or_else(|| LogTarget::File(dir.join("log"))),
+                    pid_file,
+                    dir_to_create: needs_dir.then_some(dir),
+                });
+            }
+        }
         if let (Some(socket), Some(state_file), Some(log)) = (&socket, &state_file, &log)
         {
             // <llm-prose>
             // When all three paths are supplied, we don't create or check the state
-            // directory.
+            // directory. The command-line tool passes all three when starting the daemon
+            // and has already prepared the directory if any path is a default.
             // </llm-prose>
             check_address(socket)?;
             return Ok(Paths {
@@ -49,6 +77,7 @@ impl PathOptions {
                 state_file: state_file.clone(),
                 log: log.clone(),
                 pid_file,
+                dir_to_create: None,
             });
         }
         let dir = state_dir(test_state_dir)?;
@@ -59,8 +88,30 @@ impl PathOptions {
             state_file: state_file.unwrap_or_else(|| dir.join("state")),
             log: log.unwrap_or_else(|| LogTarget::File(dir.join("log"))),
             pid_file,
+            dir_to_create: None,
         })
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DefaultFiles {
+    // <llm-prose>
+    /// Matches Watchman: default files stay in the user's state directory even with
+    /// another socket.
+    // </llm-prose>
+    #[default]
+    OfUser,
+    OfSocket,
+}
+
+fn is_default_socket(socket: &Path, state_dir: &Path) -> bool {
+    let default = default_address(state_dir);
+    let resolved = |path: &Path| {
+        let dir = canonicalize(path.parent()?).ok()?;
+        Some(dir.join(path.file_name()?))
+    };
+    socket == default
+        || resolved(socket).is_some_and(|path| Some(path) == resolved(&default))
 }
 
 fn check_absolute(what: &'static str, path: Option<&Path>) -> Result<(), PathError> {
@@ -78,9 +129,21 @@ pub struct Paths {
     pub state_file: PathBuf,
     pub log: LogTarget,
     pub pid_file: Option<PathBuf>,
+    dir_to_create: Option<PathBuf>,
 }
 
 impl Paths {
+    // <llm-prose>
+    /// Call this only when starting a daemon, so other commands don't leave a directory
+    /// behind.
+    // </llm-prose>
+    pub fn create_dir(&self) -> Result<(), StateDirError> {
+        match &self.dir_to_create {
+            Some(dir) => Ok(prepare_private_dir(dir)?),
+            None => Ok(()),
+        }
+    }
+
     // <llm-prose>
     /// Call this before opening any of these files.
     ///

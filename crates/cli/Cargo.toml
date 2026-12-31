@@ -24,6 +24,7 @@ doc = false
 anyhow.workspace = true
 clap.workspace = true
 jiff.workspace = true
+owo-colors.workspace = true
 serde.workspace = true
 serde_bser.workspace = true
 serde_json.workspace = true
@@ -32,6 +33,7 @@ tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "sig
 tokio-util.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+unicode-width.workspace = true
 watchy.workspace = true
 watchy-sys.workspace = true
 watchy-types.workspace = true
@@ -39,7 +41,7 @@ watchy-types.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 nix = { workspace = true, features = ["signal", "socket"] }
-rustix = { workspace = true, features = ["net", "stdio"] }
+rustix = { workspace = true, features = ["net", "stdio", "termios"] }
 
 [target.'cfg(windows)'.dependencies]
 dunce.workspace = true
@@ -48,11 +50,13 @@ windows-sys = { workspace = true, features = ["Wdk_System_Threading", "Win32_Sys
 
 [dev-dependencies]
 hegeltest.workspace = true
+schemars.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "test-util"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-rustix = { workspace = true, features = ["mm", "thread"] }
+expectorate.workspace = true
+rustix = { workspace = true, features = ["mm", "pty", "thread"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 watchy-sys = { workspace = true, features = ["testing"] }

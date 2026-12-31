@@ -13,6 +13,8 @@ use std::{
     os::unix::{fs::PermissionsExt, net::UnixStream},
     path::Path,
     process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
 };
 use tempfile::TempDir;
 
@@ -27,6 +29,27 @@ fn a_test_that_is_ended_takes_its_daemon_along() {
 }
 
 #[test]
+fn a_daemon_that_cant_start_is_reported_at_once() {
+    for log_level in ["--log-level=0", "--log-level=1"] {
+        let dir = ToolDir::new();
+        let started = Instant::now();
+        let output = command(dir.path())
+            .args([log_level, "--logfile=/nonexistent/log", "version"])
+            .output()
+            .expect("command ran");
+        // <llm-prose>
+        // `watchy` retries for 20 seconds after a transient startup failure, and a log
+        // file that can't be opened isn't one.
+        // </llm-prose>
+        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(!output.status.success(), "{log_level}: {}", output.status);
+        let stderr = String::from_utf8(output.stderr).expect("the output is UTF-8");
+        let count = stderr.matches("/nonexistent/log").count();
+        assert_eq!(count, 1, "{log_level}: {stderr}");
+    }
+}
+
+#[test]
 fn each_stop_signal_ends_the_daemon_cleanly() {
     for signal in [Signal::HUP, Signal::INT, Signal::TERM] {
         let mut daemon = Daemon::start();
@@ -35,6 +58,32 @@ fn each_stop_signal_ends_the_daemon_cleanly() {
         assert!(status.success(), "{signal:?}: {status}");
         assert!(!socket(daemon.dir.path()).exists(), "{signal:?} removes the socket");
     }
+}
+
+#[test]
+fn a_client_waits_until_the_last_daemon_has_released_its_lock() {
+    let dir = ToolDir::new();
+    output(command(dir.path()).arg("version"));
+    output(command(dir.path()).arg("shutdown-server"));
+    let log = state_dir(dir.path()).join("log");
+    let lock = File::open(socket(dir.path()).with_added_extension("lock"));
+    let lock = lock.expect("the daemon created this file");
+    lock.lock().expect("the lock can be taken");
+    thread::scope(|scope| {
+        let client = scope.spawn(|| output(command(dir.path()).arg("version")));
+        wait_until(RECEIVE_TIMEOUT, "the new daemon finds the lock", || {
+            fs::read_to_string(&log).expect("log read").contains("another daemon")
+        });
+        lock.unlock().expect("the lock can be released");
+        client.join().expect("the client gets an answer");
+    });
+}
+
+#[test]
+fn a_daemon_that_was_killed_is_replaced() {
+    let dir = ToolDir(Daemon::start().kill());
+    assert!(socket(dir.path()).exists(), "a killed daemon leaves its socket behind");
+    output(command(dir.path()).arg("version"));
 }
 
 #[test]
@@ -179,12 +228,12 @@ fn the_global_log_level_applies_to_the_log_file() {
 #[test]
 fn an_explicit_encoding_applies_to_the_version_too() {
     let dir = TempDir::new().expect("directory created");
-    let args = ["--pretty", "--output-encoding=json", "version"];
+    let args = ["--no-spawn", "--pretty", "--output-encoding=json", "version"];
     let answer = output(command(dir.path()).args(args)).stdout;
     let answer: Value = serde_json::from_slice(&answer).expect("answer is JSON");
     assert!(answer["version"].is_string(), "{answer}");
 
-    let answer = output(command(dir.path()).args(["--pretty", "version"]));
+    let answer = output(command(dir.path()).args(["--no-spawn", "--pretty", "version"]));
     let answer = String::from_utf8(answer.stdout).expect("answer is UTF-8");
     assert!(answer.starts_with("version: "), "{answer}");
 }
@@ -226,6 +275,16 @@ fn a_new_command_never_reaches_a_daemon_that_was_told_to_stop() {
     let error = UnixStream::connect(socket(daemon.dir.path()));
     let error = error.expect_err("the socket is gone when the answer arrives");
     assert_eq!(error.kind(), io::ErrorKind::NotFound);
+}
+
+#[test]
+fn a_daemon_starts_although_the_tool_is_gone() {
+    let dir = TempDir::new().expect("directory created");
+    let (reader, writer) = io::pipe().expect("pipe created");
+    drop(reader);
+    let mut command = command(dir.path());
+    command.arg("--spawned").stdout(writer);
+    Daemon::start_with(dir, command).stop();
 }
 
 // <llm-prose>

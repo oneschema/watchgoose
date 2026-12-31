@@ -5,9 +5,11 @@ use std::{
     collections::BTreeSet,
     fs::{File, OpenOptions},
     io,
-    os::windows::io::{
-        AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle, RawHandle,
+    os::windows::{
+        io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle, RawHandle},
+        process::CommandExt,
     },
+    process::{Child, Command},
     ptr, slice,
     time::Duration,
 };
@@ -15,7 +17,7 @@ use windows_sys::{
     Wdk::System::Threading::{NtQueryInformationProcess, ProcessHandleInformation},
     Win32::{
         Foundation::{
-            HANDLE_FLAG_INHERIT, OBJ_INHERIT, RtlNtStatusToDosError,
+            ERROR_ACCESS_DENIED, HANDLE_FLAG_INHERIT, OBJ_INHERIT, RtlNtStatusToDosError,
             STATUS_INFO_LENGTH_MISMATCH, SetHandleInformation,
         },
         System::{
@@ -23,7 +25,7 @@ use windows_sys::{
                 STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
                 SetStdHandle,
             },
-            Threading::GetCurrentProcess,
+            Threading::{CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW, GetCurrentProcess},
         },
     },
 };
@@ -136,6 +138,25 @@ fn inheritable_handles() -> io::Result<Vec<RawHandle>> {
 }
 
 // <llm-prose>
+/// Spawns a process that outlives us and our terminal.
+///
+/// - `CREATE_NO_WINDOW` gives it its own hidden console, so Ctrl-C or closing our
+///   terminal won't reach it, and Windows won't pop up a window for each `git` it runs.
+/// - `CREATE_BREAKAWAY_FROM_JOB` detaches it from our Windows job object (a process group
+///   an editor or build system may have put us in so they can end together). Not every
+///   job object allows breakaway, in which case the process stays in it and ends with it.
+// </llm-prose>
+pub fn spawn_in_background(command: &mut Command) -> io::Result<Child> {
+    command.creation_flags(CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB);
+    match command.spawn() {
+        Err(error) if error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) => {
+            command.creation_flags(CREATE_NO_WINDOW).spawn()
+        }
+        result => result,
+    }
+}
+
+// <llm-prose>
 /// Prevents commands the daemon runs from inheriting handles it inherited from another
 /// program, since a command could keep them open after the daemon exits.
 ///
@@ -144,6 +165,8 @@ fn inheritable_handles() -> io::Result<Vec<RawHandle>> {
 pub fn give_up_inherited_files() -> io::Result<()> {
     stop_sharing_handles()
 }
+
+pub fn leave_terminal() {}
 
 pub fn raise_file_limit() -> io::Result<()> {
     Ok(())
@@ -176,9 +199,14 @@ pub fn open_null() -> Result<File, String> {
 
 // <llm-prose>
 /// The new handles stay open until the process exits. We close the old ones because
-/// whoever started the daemon may read its output until EOF.
+/// whoever started the daemon may read its output until EOF, as the tool does to tell
+/// that the daemon has started.
 // </llm-prose>
-pub fn redirect_output(null: File, log: Option<File>) -> Result<(), String> {
+pub fn redirect_output(
+    null: File,
+    log: Option<File>,
+    is_spawned: bool,
+) -> Result<(), String> {
     let failed =
         |error: io::Error| format!("can't redirect stdin, stdout and stderr: {error}");
     // <llm-prose>
@@ -201,6 +229,7 @@ pub fn redirect_output(null: File, log: Option<File>) -> Result<(), String> {
     let input = null.into_raw_handle();
     let output = match log {
         Some(log) => log.into_raw_handle(),
+        None if is_spawned => input,
         None => stderr.as_raw_handle(),
     };
     for (which, handle) in [

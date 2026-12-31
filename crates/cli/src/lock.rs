@@ -94,6 +94,12 @@ pub fn owner_in(path: &Path) -> Option<ProcessId> {
     fs::read_to_string(path).ok()?.parse().ok().map(ProcessId)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LockOwner {
+    Nobody,
+    Daemon(Option<ProcessId>),
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;

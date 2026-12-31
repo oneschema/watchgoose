@@ -346,7 +346,7 @@ impl Service {
 mod tests {
     use super::*;
     use crate::{
-        paths::PathOptions,
+        paths::{DefaultFiles, PathOptions},
         system::{ToolStream, connect, default_address, prepare_state_dir},
     };
     use std::{
@@ -386,6 +386,7 @@ mod tests {
                 log_file: Some(dir.path().join("log")),
                 pid_file: None,
                 test_state_dir: Some(state_dir),
+                default_files: DefaultFiles::OfUser,
             };
             let paths = paths.resolve().expect("the paths are valid");
             let socket = paths.socket.clone();

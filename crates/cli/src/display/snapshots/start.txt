@@ -1,0 +1,6 @@
+✓ watchy is running now
+  Its socket is /run/user/1000/watchy/sock
+
+
+✓ watchy is running already
+  Its socket is /run/user/1000/watchy/sock
