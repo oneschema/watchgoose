@@ -2059,7 +2059,8 @@ a new NTFS volume and a new Dev Drive have none at first.
   way.** Gander requests version 3 records, which have 128-bit IDs and are returned by both NTFS and
   ReFS. A record of any other version counts as a journal failure. The parent ID is the directory
   that a name is or was in. For a change to a file's contents or attributes, it is the directory of
-  the file's first name, whichever name the program used (measured on both file systems).
+  one of the file's names, which isn't always the name the program used (measured on both file
+  systems).
 
   For each record whose parent ID matches a directory in the view, the engine lists that directory
   to find names that are new or gone. On NTFS and ReFS, a directory listing also includes each

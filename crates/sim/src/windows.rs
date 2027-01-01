@@ -470,10 +470,10 @@ impl WindowsKernel {
         };
         let name = |entry: &Dirent| record(entry.ino, entry.dir);
         // <llm-prose>
-        // Content and attribute records use the directory of the file's first name,
-        // whichever name the program used.
+        // Content and attribute records use the directory of one of the file's names,
+        // which isn't always the name the program used.
         // </llm-prose>
-        let first_name = |ino: Ino| fs.first_parent(ino).map(|dir| record(ino, dir));
+        let any_name = |ino: Ino| fs.first_parent(ino).map(|dir| record(ino, dir));
         let records: Vec<JournalRecord> = match effect {
             Effect::Created(entry)
             | Effect::Linked(entry)
@@ -484,7 +484,7 @@ impl WindowsKernel {
             }
             Effect::Exchanged { a, b } => vec![name(a), name(b)],
             Effect::Written(entry) | Effect::AttributesChanged(entry) => {
-                first_name(entry.ino).into_iter().collect()
+                any_name(entry.ino).into_iter().collect()
             }
             // <llm-prose>
             // Only the first write through an open handle and the close get journal
@@ -493,11 +493,11 @@ impl WindowsKernel {
             Effect::WrittenWhileOpen(Dirent { ino, .. })
             | Effect::WrittenWithoutName(ino) => {
                 let is_first = self.written_while_open.insert(*ino);
-                first_name(*ino).filter(|_| is_first).into_iter().collect()
+                any_name(*ino).filter(|_| is_first).into_iter().collect()
             }
             Effect::ClosedAfterWrite(ino) => {
                 self.written_while_open.remove(ino);
-                first_name(*ino).into_iter().collect()
+                any_name(*ino).into_iter().collect()
             }
             // <llm-prose>
             // For `ClosedAfterDelete`, ReFS writes a record without a parent, which

@@ -148,26 +148,31 @@ fn a_record_of_a_file_with_two_names_has_the_right_parent() {
     let (mut sys, _late) = native(&root);
     sys.open_handles().expect("the root opens");
     let [a, b, file] = ["a", "b", "a/x"].map(|path| id_at(&mut sys, path));
-    let mut expect_parent = |what: &str, parent: ListedId, change: &dyn Fn()| {
+    // <llm-prose>
+    // On NTFS, a write records the directory with the lower file number. Because NTFS
+    // reuses file numbers, either `a` or `b` can have the lower one.
+    // </llm-prose>
+    let either = [a, b];
+    let mut expect_parent = |what: &str, allowed: &[ListedId], change: &dyn Fn()| {
         let before = sys.journal_state().expect("the volume has a journal");
         change();
         let mut records = records_since(&mut sys, before);
         records.retain(|record| record.file == file);
         assert!(!records.is_empty(), "{what}: the change has a record");
         assert!(
-            records.iter().all(|record| record.parent == parent),
-            "{what}: {records:?} only has the parent {parent:?}"
+            records.iter().all(|record| allowed.contains(&record.parent)),
+            "{what}: {records:?} only has parents from {allowed:?}"
         );
     };
     let write = |path: &Path| fs::write(path, "more").expect("the file is written");
-    expect_parent("a write through the first name", a, &|| write(&first));
-    expect_parent("a write through the second name", a, &|| write(&second));
-    expect_parent("a rename of the second name", b, &|| {
+    expect_parent("a write through the first name", &either, &|| write(&first));
+    expect_parent("a write through the second name", &either, &|| write(&second));
+    expect_parent("a rename of the second name", &[b], &|| {
         fs::rename(&second, &renamed).expect("the name is renamed");
     });
-    expect_parent("a removal of the first name", a, &|| {
+    expect_parent("a removal of the first name", &[a], &|| {
         fs::remove_file(&first).expect("the name is removed");
     });
-    expect_parent("a write through the name that is left", b, &|| write(&renamed));
+    expect_parent("a write through the name that is left", &[b], &|| write(&renamed));
     sys.close_handles();
 }
