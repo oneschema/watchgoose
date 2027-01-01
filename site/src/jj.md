@@ -1,3 +1,7 @@
+---
+description: "Start the daemon, put watchgoose on PATH as watchman, enable jj's fsmonitor, verify it works, measure performance, and undo the change"
+---
+
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
 # Use watchgoose with jj

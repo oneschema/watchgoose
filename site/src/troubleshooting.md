@@ -1,3 +1,7 @@
+---
+description: "Save diagnostics, run watchgoose doctor, and investigate stale files in builds, late or missing changes, slow queries, and daemon problems"
+---
+
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
 # Troubleshooting

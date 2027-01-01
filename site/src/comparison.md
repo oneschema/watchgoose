@@ -1,3 +1,7 @@
+---
+description: "Differences from Watchman on hard links and the Windows change journal, and when to use Git's built-in monitor, watchexec, or notify"
+---
+
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
 # Comparison with other tools

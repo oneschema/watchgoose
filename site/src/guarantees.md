@@ -1,3 +1,7 @@
+---
+description: "How watchgoose treats OS events as hints for syncs and crawls, plus uncovered paths, disk-reading clients, known limits, and performance"
+---
+
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
 # Architecture and guarantees

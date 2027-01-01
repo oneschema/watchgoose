@@ -1,3 +1,7 @@
+---
+description: "Setup steps and known issues for Buck2, jj, Git, and other Watchman clients, including macOS directory limits and watchman.exe on Windows"
+---
+
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
 # Compatibility notes

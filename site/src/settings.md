@@ -1,3 +1,7 @@
+---
+description: "User config.toml and project .watchmanconfig options, ignored directories, full-tree crawls, permissions, and migrating from Watchman"
+---
+
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
 # Settings

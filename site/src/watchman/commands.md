@@ -1,3 +1,7 @@
+---
+description: "Send Watchman JSON or BSER requests via watchgoose watchman or the socket for watch-project, clocks, states and checkouts, and triggers"
+---
+
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
 # Commands and subscriptions

@@ -1,3 +1,7 @@
+---
+description: "Use the gander crate with Tokio in-process or via the daemon to query changes, subscribe, and reload files, plus a comparison with notify"
+---
+
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
 # Watch files from Rust

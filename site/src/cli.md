@@ -1,3 +1,7 @@
+---
+description: "Manage watched directories, install the daemon as a service or run it directly, inspect status, and check exit codes and JSON output"
+---
+
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
 # The `watchgoose` command line

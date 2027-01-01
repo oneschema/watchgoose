@@ -1,3 +1,7 @@
+---
+description: "Use clocks, generators, and Git or jj merge bases to list changed files, and handle is_fresh_instance and files that stop matching"
+---
+
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
 # Queries, expressions, and fields

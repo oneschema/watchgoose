@@ -1,3 +1,7 @@
+---
+description: "Update docs/design.md before changing behavior, refresh saved snapshot tests, and run the test suite with cargo nextest run"
+---
+
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
 --8<-- "docs/development.md"

@@ -1,3 +1,7 @@
+---
+description: "Linux inotify limits, macOS FSEvents and kqueue, illumos event ports, the Windows change journal, and file systems that need full crawls"
+---
+
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
 # Platforms and containers

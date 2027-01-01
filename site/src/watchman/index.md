@@ -1,3 +1,7 @@
+---
+description: "Check tested clients and unsupported features like saved states and EdenFS, try watchgoose alongside Watchman, or switch back"
+---
+
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
 # Can I replace Watchman?

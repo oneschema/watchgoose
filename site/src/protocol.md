@@ -1,3 +1,7 @@
+---
+description: "Negotiate versions with watchgoose-hello, send status and native commands using JSON lines or BSER, and read schemas and example messages"
+---
+
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
 # Watchgoose's daemon protocol

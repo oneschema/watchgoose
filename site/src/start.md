@@ -1,3 +1,7 @@
+---
+description: "Build with Cargo on Rust 1.95 or later, start the daemon, check root and path status, see reported changes, and stop or remove watchgoose"
+---
+
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
 # Install watchgoose and watch a directory
