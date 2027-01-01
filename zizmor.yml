@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MPL-2.0
+
+rules:
+  # <llm-prose>
+  # dtolnay/rust-toolchain handles component installation, target addition, and
+  # override configuration beyond what a bare `rustup` invocation provides.
+  # </llm-prose>
+  superfluous-actions:
+    disable: true

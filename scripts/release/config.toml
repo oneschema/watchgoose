@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MPL-2.0
+
+# <llm-prose>
+# What the release and site workflows need to know. An empty value isn't decided yet, and the
+# workflows stop and name it. Two more values are elsewhere:
+#
+# - The repository's address is `repository` in the root Cargo.toml, because crates.io shows it.
+# - The site's address is `site_url` in site/mkdocs.yml.
+# </llm-prose>
+
+[release-meta]
+repository = "" # OWNER/NAME
+base-url = "https://get.watchgoose.dev"
+
+# The author of the commits in the release-meta repository.
+[bot]
+name = ""
+email = ""
+
+[windows]
+signing = "" # "signpath" or "none"
+# Only for "signpath".
+signpath-organization-id = ""
+signpath-project = ""
+
+[site]
+cloudflare-project = ""

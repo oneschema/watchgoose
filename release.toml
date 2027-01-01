@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MPL-2.0
+
+# <llm-prose>
+# All crates have the same version, so a release is one commit and one tag. The workflow
+# publishes the crates once the tag is pushed.
+# </llm-prose>
+shared-version = true
+consolidate-commits = true
+sign-tag = true
+pre-release-commit-message = "Version {{version}}"
+tag-message = "watchy {{version}}"
+tag-name = "watchy-{{version}}"
+publish = false
+dependent-version = "upgrade"

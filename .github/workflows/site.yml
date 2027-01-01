@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: MPL-2.0
+
+name: Site
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+        with:
+          # The published site shouldn't depend on what a cache has.
+          enable-cache: false
+      - name: Build
+        working-directory: site
+        run: uv run --locked zensical build --strict --clean
+      - name: Check the links
+        working-directory: site
+        run: uv run --locked python scripts/check-output.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: site/output
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy
+    if: github.event_name == 'push'
+    needs: build
+    environment: site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the configuration
+        id: config
+        run: python3 scripts/release/config.py site >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.config.outputs.official == 'true'
+        with:
+          name: site
+          path: target/site
+      - name: Deploy to Cloudflare Pages
+        if: steps.config.outputs.official == 'true'
+        uses: cloudflare/wrangler-action@ebbaa1584979971c8614a24965b4405ff95890e0 # v4.0.0
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy target/site --project-name=${{ steps.config.outputs.cloudflare-project }}

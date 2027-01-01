@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
+
+[build.env]
+passthrough = ["CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "CARGO_PROFILE_RELEASE_LTO", "PCRE2_SYS_STATIC"]

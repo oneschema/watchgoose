@@ -1,0 +1,320 @@
+# SPDX-License-Identifier: MPL-2.0
+
+name: Release
+
+# <llm-prose>
+# The order of the jobs matters if one of them fails:
+#
+# 1. The libraries go to crates.io first, because `watchy-cli` depends on them.
+# 2. The GitHub release stays a draft until all archives are in it, because a public release can't
+#    be changed.
+# 3. `watchy-cli` goes to crates.io last, because `cargo binstall` then looks for the archives.
+#
+# Each job can run again after a failure.
+# </llm-prose>
+on:
+  push:
+    tags: ["watchy-*"]
+  # <llm-prose>
+  # GitHub sometimes drops the event of a tag. To start the workflow by hand, run
+  # `gh workflow run release.yml --ref TAG`.
+  # </llm-prose>
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  MUKTI_VERSION: "0.8.1"
+
+jobs:
+  config:
+    name: Check the configuration
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: config
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python3 scripts/release/config.py release "$TAG" >> "$GITHUB_OUTPUT"
+    outputs:
+      official: ${{ steps.config.outputs.official }}
+      version: ${{ steps.config.outputs.version }}
+      docs-url: ${{ steps.config.outputs.docs-url }}
+      release-meta-repository: ${{ steps.config.outputs.release-meta-repository }}
+      release-meta-owner: ${{ steps.config.outputs.release-meta-owner }}
+      release-meta-name: ${{ steps.config.outputs.release-meta-name }}
+      release-meta-base-url: ${{ steps.config.outputs.release-meta-base-url }}
+      bot-name: ${{ steps.config.outputs.bot-name }}
+      bot-email: ${{ steps.config.outputs.bot-email }}
+      windows-signing: ${{ steps.config.outputs.windows-signing }}
+      signpath-organization-id: ${{ steps.config.outputs.signpath-organization-id }}
+      signpath-project: ${{ steps.config.outputs.signpath-project }}
+      signpath-policy: ${{ steps.config.outputs.signpath-policy }}
+
+  libraries:
+    name: Publish the libraries and draft the release
+    needs: config
+    if: needs.config.outputs.official == 'true'
+    permissions:
+      id-token: write # for trusted publishing
+      contents: write # for the GitHub release
+    environment: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-release@0.25.0
+      - uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+        id: auth
+      - name: Publish the libraries
+        run: ./scripts/release/publish.sh libraries
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+      - name: Check whether the GitHub release exists
+        id: check-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --json name > /dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: taiki-e/create-gh-release-action@eba8ea96c86cca8a37f1b56e94b4d13301fba651 # v1.11.0
+        if: steps.check-release.outputs.exists != 'true'
+        with:
+          prefix: watchy
+          changelog: CHANGELOG.md
+          title: $prefix $version
+          branch: main
+          draft: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  archives:
+    name: Build for ${{ matrix.target }}
+    needs: [config, libraries]
+    permissions:
+      contents: write # for uploads to the GitHub release
+    environment: release-binaries
+    strategy:
+      # <llm-prose>
+      # scripts/release/update-release-meta.sh has the same targets.
+      # </llm-prose>
+      matrix:
+        include:
+          # <llm-prose>
+          # cargo-zigbuild links against glibc 2.27, so that the programs run on old distributions.
+          # </llm-prose>
+          - target: x86_64-unknown-linux-gnu
+            build-target: x86_64-unknown-linux-gnu.2.27
+            build-tool: cargo-zigbuild
+            os: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            build-target: aarch64-unknown-linux-gnu.2.27
+            build-tool: cargo-zigbuild
+            os: ubuntu-22.04
+          - target: x86_64-unknown-linux-musl
+            build-target: x86_64-unknown-linux-musl
+            build-tool: cross
+            os: ubuntu-22.04
+          - target: aarch64-unknown-linux-musl
+            build-target: aarch64-unknown-linux-musl
+            build-tool: cross
+            os: ubuntu-22.04
+          - target: x86_64-unknown-illumos
+            build-target: x86_64-unknown-illumos
+            build-tool: cross
+            os: ubuntu-22.04
+          - target: universal-apple-darwin
+            build-target: universal-apple-darwin
+            build-tool: cargo
+            os: macos-15
+          - target: x86_64-pc-windows-msvc
+            build-target: x86_64-pc-windows-msvc
+            build-tool: cargo
+            os: windows-latest
+          - target: aarch64-pc-windows-msvc
+            build-target: aarch64-pc-windows-msvc
+            build-tool: cargo
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    env:
+      SIGN: ${{ endsWith(matrix.target, '-windows-msvc') && needs.config.outputs.windows-signing == 'signpath' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+      - name: Install b2sum on macOS
+        if: runner.os == 'macOS'
+        run: brew install b2sum
+      - uses: taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6 # v1.30.2
+        with:
+          bin: watchy
+          archive: $tag-$target
+          build-tool: ${{ matrix.build-tool }}
+          target: ${{ matrix.build-target }}
+          locked: true
+          tar: all
+          zip: windows
+          checksum: b2,sha256
+          # The steps below upload the signed program instead.
+          dry-run: ${{ env.SIGN }}
+          dry-run-intended: ${{ env.SIGN }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CARGO_PROFILE_RELEASE_LTO: true
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
+          # <llm-prose>
+          # Without this, the program needs the runner's libpcre2 if there is one.
+          # </llm-prose>
+          PCRE2_SYS_STATIC: 1
+
+      - name: Download verpatch
+        if: env.SIGN == 'true'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir -p target/unsigned target/signed
+          cd target/unsigned
+          cp "../$TARGET/release/watchy.exe" .
+          curl -LsSfO "https://github.com/nextest-rs/mukti/releases/download/verpatch-1.0.10/verpatch-bin-1.0.10.zip"
+          7z x verpatch-bin-1.0.10.zip
+      - name: Add the version to the program
+        if: env.SIGN == 'true'
+        # verpatch doesn't get its arguments right from bash.
+        shell: powershell
+        env:
+          VERSION: ${{ needs.config.outputs.version }}
+        run: |
+          cd target/unsigned
+          .\verpatch.exe /va .\watchy.exe $env:VERSION /high /pv $env:VERSION `
+            /s product "watchy" /s "(c)" "(c) The watchy Contributors. License: MPL-2.0"
+      - name: Upload the unsigned program
+        id: unsigned
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.target }}-unsigned
+          path: target/unsigned/watchy.exe
+      - name: Sign the program
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@b9d91eadd323de506c0c81cf0c7fe7438f3360fd # v2.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ needs.config.outputs.signpath-organization-id }}
+          project-slug: ${{ needs.config.outputs.signpath-project }}
+          signing-policy-slug: ${{ needs.config.outputs.signpath-policy }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: target/signed
+      - name: Archive and upload the signed program
+        if: env.SIGN == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          TARGET: ${{ matrix.target }}
+        run: ./scripts/release/archive-windows.sh
+
+  publish:
+    name: Publish the release, its metadata, and watchy-cli
+    needs: [config, archives]
+    permissions:
+      id-token: write # for trusted publishing
+      contents: write # for the GitHub release
+    environment: release-binaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: watchy
+      # <llm-prose>
+      # These come before the release is public, so that a missing token stops the job while the
+      # release is still a draft.
+      # </llm-prose>
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        id: release-meta-token
+        with:
+          client-id: ${{ vars.RELEASE_META_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_META_APP_PRIVATE_KEY }}
+          owner: ${{ needs.config.outputs.release-meta-owner }}
+          repositories: ${{ needs.config.outputs.release-meta-name }}
+          permission-contents: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The last step of the metadata pushes to this repository.
+          persist-credentials: true
+          repository: ${{ needs.config.outputs.release-meta-repository }}
+          ref: main
+          token: ${{ steps.release-meta-token.outputs.token }}
+          path: release-meta
+      - uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+        id: auth
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-release@0.25.0
+      - name: Download mukti
+        run: |
+          mkdir -p ~/bin
+          curl -LsSf "https://github.com/nextest-rs/mukti/releases/download/mukti-bin-${MUKTI_VERSION}/mukti-bin-${MUKTI_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+            | tar xzf - -C ~/bin
+      - name: Make the GitHub release public
+        working-directory: watchy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "$TAG" --draft=false
+      - name: Update the release metadata
+        working-directory: release-meta
+        env:
+          VERSION: ${{ needs.config.outputs.version }}
+          RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/${{ github.ref_name }}
+          ARCHIVE_PREFIX: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
+          BASE_URL: ${{ needs.config.outputs.release-meta-base-url }}
+          DOCS_URL: ${{ needs.config.outputs.docs-url }}
+        run: MUKTI=~/bin/mukti-bin ../watchy/scripts/release/update-release-meta.sh
+      - name: Push the release metadata
+        working-directory: release-meta
+        env:
+          BOT_NAME: ${{ needs.config.outputs.bot-name }}
+          BOT_EMAIL: ${{ needs.config.outputs.bot-email }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          git config user.name "$BOT_NAME"
+          git config user.email "$BOT_EMAIL"
+          git add .
+          if git diff --cached --quiet; then
+            echo "The release metadata hasn't changed."
+          else
+            git commit -m "Update release metadata for $TAG"
+            git push origin HEAD:main
+          fi
+      - name: Publish watchy-cli
+        working-directory: watchy
+        run: ./scripts/release/publish.sh program
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

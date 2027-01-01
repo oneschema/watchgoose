@@ -57,13 +57,17 @@ tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["registry", "std"] }
 unicode-normalization = "0.1"
 unicode-width = "0.2.3"
-watchy = { path = "crates/watchy", default-features = false }
-watchy-core = { path = "crates/core" }
-watchy-scm = { path = "crates/scm" }
+# <llm-prose>
+# crates.io needs these versions, and `cargo release` updates them. `watchy-sim` isn't published,
+# and has none, so Cargo leaves it out of the published crates' dev-dependencies.
+# </llm-prose>
+watchy = { version = "=0.1.0", path = "crates/watchy", default-features = false }
+watchy-core = { version = "=0.1.0", path = "crates/core" }
+watchy-scm = { version = "=0.1.0", path = "crates/scm" }
 watchy-sim = { path = "crates/sim" }
-watchy-sys = { path = "crates/sys" }
-watchy-types = { path = "crates/types" }
-watchy-types-versions = { path = "crates/types/versions" }
+watchy-sys = { version = "=0.1.0", path = "crates/sys" }
+watchy-types = { version = "=0.1.0", path = "crates/types" }
+watchy-types-versions = { version = "=0.1.0", path = "crates/types/versions" }
 windows-sys = { version = "0.61.2", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_WindowsProgramming"] }
 
 [workspace.lints.rust]
