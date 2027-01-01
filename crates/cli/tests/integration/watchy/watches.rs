@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use std::{
     ffi::OsStr,
     fs::{self, OpenOptions},
+    io::Write,
     os::unix::ffi::OsStrExt,
     path::Path,
     thread,
@@ -83,10 +84,17 @@ fn watch_while_stuck<const N: usize>(
             wait_for_log(&mut log, "dispatch_command: watch\n");
         }
         let stuck = stuck.join(".watchy-test-stuck");
-        let release = OpenOptions::new().write(true).open(&stuck).expect("FIFO opened");
+        let mut release =
+            OpenOptions::new().write(true).open(&stuck).expect("FIFO opened");
         fs::remove_file(&stuck).expect("FIFO removed");
+        release.write_all(&[0; 100]).expect("written");
+        let answers = tools.map(|tool| tool.join().expect("the tool ends"));
+        // <llm-prose>
+        // Without a writer, opening the FIFO blocks. The daemon may have found it just before we
+        // deleted it, and open it only now.
+        // </llm-prose>
         drop(release);
-        tools.map(|tool| tool.join().expect("the tool ends"))
+        answers
     })
 }
 

@@ -29,6 +29,8 @@ use std::{
     sync::{Arc, Weak},
     time::{Instant, SystemTime},
 };
+#[cfg(feature = "testing")]
+use std::{fs::File, io::Read};
 use thiserror::Error;
 use tokio::{
     runtime::Handle,
@@ -647,11 +649,13 @@ impl From<DaemonExiting> for WatchError {
 }
 
 // <llm-prose>
-/// Tests create a FIFO with this name to make a root block.
+/// Tests create a FIFO with this name to make a root block. It blocks until the test writes a byte
+/// for it or closes the FIFO.
 // </llm-prose>
 #[cfg(feature = "testing")]
 fn wait_while_stuck(root: &Path) {
-    let _ = std::fs::read(root.join(".watchy-test-stuck"));
+    let fifo = File::open(root.join(".watchy-test-stuck"));
+    let _ = fifo.and_then(|mut fifo| fifo.read_exact(&mut [0]));
 }
 
 pub(super) const SAVE_IS_SLOW: &str = "Saving the watches and triggers takes long. The daemon stops anyway. \
