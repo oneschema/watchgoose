@@ -944,6 +944,47 @@ where
 }
 
 // <llm-prose>
+// The write's event has the directory's old path, which is outside the root, and the
+// journal loses the write's record. Watchy looks at every file, but `d/f` has the same
+// size and timestamps as before, so nothing shows the write. That is a known limit.
+// </llm-prose>
+#[test]
+fn on_windows_a_gap_in_the_journal_can_hide_a_write_that_keeps_the_times() {
+    let world = World::new(CaseRule::Insensitive, NANOSECOND);
+    world.borrow_mut().windows.overtaking = Overtaking::OldPath;
+    world.borrow_mut().windows.journal =
+        Some(SimJournal::new(JournalLimits { capacity: 1, ..JournalLimits::default() }));
+    let made = [Op::Mkdir("out/d".into()), Op::Create("out/d/f".into())];
+    world.borrow_mut().apply_all(&made);
+    let mut checker = Checker::new(&world, windows);
+    checker.expect_round(Vec::new(), SyncMode::Normal);
+    apply_and_settle(&world, &[Op::Rename("out/d".into(), "root/d".into())]);
+    for _ in 0..2 {
+        checker.expect_round(Vec::new(), SyncMode::Normal);
+    }
+    // <llm-prose>
+    // The journal only has room for one record, so the new file's record pushes out the
+    // write's.
+    // </llm-prose>
+    let write = || Op::WriteKeepingTimes("root/d/f".into());
+    apply_and_settle(&world, &[write(), Op::Create("out/a".into())]);
+    for _ in 0..2 {
+        checker.expect_round(Vec::new(), SyncMode::Normal);
+    }
+    checker.resume_clients();
+    checker.expect_round(Vec::new(), SyncMode::Normal);
+    let outcome = checker.check_clients();
+    checker.expect(outcome);
+    // <llm-prose>
+    // The next write has an event with the right path, so watchy has to report it.
+    // </llm-prose>
+    let before = checker.store.now();
+    apply_and_settle(&world, &[write()]);
+    checker.expect_round(Vec::new(), SyncMode::Normal);
+    assert_eq!(changed_since(&checker.store, before), [rel("d/f")].into());
+}
+
+// <llm-prose>
 // Missing an overtaken write while the journal can't be read is a known limit. This test
 // follows the failure and recovery:
 //

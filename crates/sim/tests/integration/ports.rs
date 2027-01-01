@@ -606,6 +606,35 @@ fn a_mount_without_an_event_is_noticed() {
 }
 
 // <llm-prose>
+// `root/remote` is on a network file system, and a local volume is mounted on the
+// directory `d` in it. Creating a file in `d` generates no event because its mtime is
+// ahead, so only the event for the new mtime tells watchy to look.
+// </llm-prose>
+#[test]
+fn a_local_volume_in_a_remote_directory_has_events() {
+    let world = World::new(CaseRule::Sensitive, NANOSECOND);
+    // <llm-prose>
+    // `SimFs::has_remote_dirs` makes the first created directory remote.
+    // </llm-prose>
+    world.borrow_mut().fs.has_remote_dirs = true;
+    let made = [
+        Op::Mkdir("root/remote".into()),
+        Op::Mkdir("root/remote/d".into()),
+        Op::Mount("root/remote/d".into()),
+    ];
+    world.borrow_mut().apply_all(&made);
+    let mut checker = Checker::new(&world, ports);
+    check_and_settle(&world, &mut checker, 3);
+    let uncovered = checker.engine.uncovered();
+    assert_eq!(uncovered.get(&rel("remote")), Some(Uncovered::NoEvents));
+    assert_eq!(uncovered.get(&rel("remote/d")), None, "the local volume is covered");
+    let ahead = Op::SetMtimeAhead("root/remote/d".into(), Duration::from_secs(1));
+    let changes = [ahead, Op::Create("root/remote/d/f".into())];
+    world.borrow_mut().apply_all(&changes);
+    checker.expect_round(Vec::new(), SyncMode::Events);
+}
+
+// <llm-prose>
 // With `pending_paths: Some(0)`, watchy crawls and finds no difference, so everything
 // still has to get a new tick.
 // </llm-prose>

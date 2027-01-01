@@ -437,8 +437,12 @@ impl PortKernel {
         }
     }
 
+    // <llm-prose>
+    /// A local volume can be mounted in a remote directory, and changes to its root
+    /// generate events.
+    // </llm-prose>
     fn inode_changed(&mut self, fs: &SimFs, entry: &Dirent, kind: PortEventKind) {
-        if !fs.is_remote(entry.dir) {
+        if !(fs.is_remote(entry.dir) && fs.is_remote(entry.ino)) {
             self.changed(entry.ino, kind);
         }
     }

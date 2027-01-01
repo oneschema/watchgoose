@@ -431,6 +431,18 @@ impl<P: SimPlatform> Checker<P> {
         let mut world = self.world.borrow_mut();
         let undelivered = world.fsevents.unread().collect();
         self.owed.events_collected(world.take_reports(), undelivered);
+        // <llm-prose>
+        // If a write keeps a file's size and timestamps, watchy misses it if its record is
+        // lost and no event names the file, which is a known limit. P1 still covers every
+        // file whose metadata changed.
+        // </llm-prose>
+        if self.engine.platform().changed_dirs.contains(&ChangedDirs::All) {
+            for path in self.owed.forget_journal() {
+                let entry = world.fs.dirent(&SimPath::in_root(&path)).ok();
+                let file = entry.and_then(|entry| world.fs.object(entry.ino));
+                world.look_alikes.extend(file);
+            }
+        }
         self.unheard = world.take_heard();
         world.unheard.len()
     }

@@ -194,9 +194,9 @@ pub struct World {
     pub(crate) linked: BTreeSet<Object>,
     pub(crate) ever_linked: BTreeSet<Object>,
     // <llm-prose>
-    /// Files whose contents changed in a `zfs rollback` with identical `stat` metadata,
-    /// which watchy can't detect. A file with one hard link is removed once a caller
-    /// reads it.
+    /// Files whose contents may have changed with identical `stat` metadata, which watchy
+    /// can't detect after a `zfs rollback` or a gap in the Windows change journal. A file
+    /// with one hard link is removed once a caller reads it.
     // </llm-prose>
     pub(crate) look_alikes: BTreeSet<Object>,
     // <llm-prose>

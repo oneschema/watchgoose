@@ -3,6 +3,7 @@
 use crate::{
     check::Checker,
     client::{Client, Doubt, Duties, Found, Plan, Saved, Source},
+    fs::Object,
     hidden::Hidden,
     platform::SimPlatform,
     world::{System, World},
@@ -151,6 +152,13 @@ impl<P: SimPlatform> Checker<P> {
         if is_unheard_copy && saved.reported.contains(path) {
             return true;
         }
+        // <llm-prose>
+        // On illumos, `add_doubts` decides which clients a rollback excuses.
+        // </llm-prose>
+        let is_lost_write = |file: &Object| match world.system {
+            System::Windows => world.look_alikes.contains(file),
+            System::Linux | System::MacOs | System::Illumos => false,
+        };
         match (on_disk, actual) {
             (
                 Some(Found::Leaf { object, .. }),
@@ -158,7 +166,8 @@ impl<P: SimPlatform> Checker<P> {
             ) => {
                 let has_unknown_change = object == seen
                     && (self.hidden_links.contains(object)
-                        || self.held_writes.contains(object));
+                        || self.held_writes.contains(object)
+                        || is_lost_write(object));
                 (object.ino == seen.ino && is_unheard_copy) || has_unknown_change
             }
             (None, Some(_)) => match client.duties {

@@ -154,6 +154,19 @@ impl Owed {
         new
     }
 
+    // <llm-prose>
+    /// Drops every `InJournal` report and returns their paths.
+    ///
+    /// Call this if watchy lost track of the journal. It then looks at every file, and only
+    /// reports those whose metadata changed.
+    // </llm-prose>
+    pub(crate) fn forget_journal(&mut self) -> Vec<RelPath> {
+        let is_in_journal = |report: &mut Report| report.sign == Sign::InJournal;
+        let due = self.due.extract_if(.., is_in_journal);
+        let due_later = self.due_later.extract_if(.., is_in_journal);
+        due.chain(due_later).map(|report| report.path).collect()
+    }
+
     pub(crate) fn clear(&mut self) {
         self.due.clear();
         self.due_later.clear();
