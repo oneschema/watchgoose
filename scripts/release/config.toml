@@ -24,4 +24,4 @@ signpath-organization-id = ""
 signpath-project = ""
 
 [site]
-cloudflare-project = ""
+cloudflare-project = "watchgoose-dev"

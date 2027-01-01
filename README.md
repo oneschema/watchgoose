@@ -10,14 +10,15 @@ Why not use Watchman?
 
 - **You can use watchy as a library.** It then needs no daemon, and keeps all of its state in your
   process.
-- **Queries make up for some changes that the system doesn't report.** On Linux, once watchy has seen
-  that a file has several hard links, it checks the names that it knows before it answers a normal
-  query. This catches writes through other names that Linux doesn't report to the watched directory.
+- **Queries make up for some changes that the system doesn't report.** On Linux, once watchy has
+  seen that a file has several hard links, it checks the names that it knows before it responds to a
+  normal query. This catches writes through other names that Linux doesn't report to the watched
+  directory.
 
-  If a file later gets another name outside the watch, or in a directory that watchy skips, watchy can
-  miss writes through that name indefinitely. This can leave `jj status` clean, or a build out of
-  date. [Hard links that watchy hasn't
-  seen](docs/watchman-compatibility.md#hard-links-that-watchy-hasnt-seen) says what to do then.
+  If a file later gets another name outside the watch, or in a directory that watchy skips, watchy
+  can miss writes through that name indefinitely. This can leave `jj status` clean, or a build out
+  of date. [Unseen hard links](docs/watchman-compatibility.md#unseen-hard-links) says what to do
+  then.
 
 On the other hand, watchy is new, and Watchman has been used on very large repositories for years.
 watchy also lacks some of its features, such as saved states and queries relative to a Mercurial
@@ -25,14 +26,30 @@ commit.
 
 ## Installing
 
-There is no release yet. With Rust 1.95 or later, you can install the program `watchy` from a
-checkout of this repository:
+There is no release yet. With Rust 1.95 or later, you can install the program `watchy` from this
+repository:
 
 ```bash
-cargo install --locked --path crates/cli
+cargo install --locked --git https://github.com/watchgoose-dev/watchgoose watchy-cli
 ```
 
 ## First steps
+
+Start the daemon first. Install it as a service, and let programs that use Watchman
+find it:
+
+```bash
+watchy install
+```
+
+Inside a container, on Linux without systemd, or if you only want to try watchy, start it in the
+background instead:
+
+```bash
+watchy start
+```
+
+Then watch a directory and list what watchy is watching:
 
 ```console
 $ watchy watch ~/dev/project
@@ -41,14 +58,13 @@ $ watchy list
 ✓ ~/dev/project  1,204 files  up to date
 ```
 
-The first command also starts the daemon. `watchy` alone shows how the current directory is doing,
-and `watchy --help` lists all commands. If something doesn't work well, `watchy doctor` says why,
-and `watchy doctor --fix` fixes what it can.
+`watchy` alone shows how the current directory is doing, and `watchy --help` lists all commands. If
+something doesn't work well, `watchy doctor` says why, and `watchy doctor --fix` fixes what it can.
 
 The text is for people, and can change in any release. Scripts should use `--json`. New fields can
 appear there, and the existing ones stay as they are.
 
-### With `jj` and other clients of Watchman
+### `jj` and other Watchman clients
 
 **Don't use Git's `fsmonitor-watchman.sample` hook with watchy.** `git status` can miss changes
 after the daemon has restarted, or if a file's name isn't valid UTF-8. If you have enabled the hook,
@@ -58,22 +74,25 @@ turn it off in that repository, and run `git status` again:
 git config --local core.fsmonitor false
 ```
 
-If the program is called `watchman`, it has Watchman's options and commands. So to let clients use
-watchy, create a symlink in a directory that is in your `PATH`, before the one of a real Watchman:
+If the program is called `watchman`, it has Watchman's options and commands. `watchy install`
+creates `watchman` next to `watchy` (to do that without installing a service, run
+`watchy install --no-service`). Then tell `jj` to use it:
 
 ```bash
-ln -s "$(command -v watchy)" ~/.local/bin/watchman
 jj config set --user fsmonitor.backend watchman
 ```
 
-`jj` and Buck2 are tested with watchy. Other clients are untested. watchy isn't the same as Watchman in every detail.
-[Watchman compatibility](docs/watchman-compatibility.md) lists the differences and what isn't
-supported, and says what to do on Windows and in containers.
+Unlike Watchman, watchy doesn't start the daemon when a client connects, so start it first with
+`watchy install` or `watchy start`.
+
+`jj` and Buck2 are tested with watchy. Other clients are untested. watchy isn't the same as Watchman
+in every detail. [Watchman compatibility](docs/watchman-compatibility.md) lists the differences and
+what isn't supported, and says what to do on Windows and in containers.
 
 ## The library
 
 Add the crate from your checkout with `cargo add --path ../watchy/crates/watchy`, and Tokio with
-`cargo add tokio --features full`.
+`cargo add tokio --features macros,rt-multi-thread,time`.
 
 ```rust
 use watchy::{Error, Query, Watchy};
@@ -89,25 +108,25 @@ async fn main() -> Result<(), Error> {
 }
 ```
 
-With `Watchy::connect().await?` instead of `Watchy::new()`, your program uses the daemon's watches
-through the same API, and shares them with other programs. To read the documentation, run
-`cargo doc --open -p watchy` in the checkout.
+With `Watchy::connect().await?` instead of `Watchy::new()`, your program uses a running daemon's
+watches through the same API, and shares them with other programs. `connect` doesn't start the
+daemon, so start it first with `watchy install` or `watchy start`. To read the documentation,
+run `cargo doc --open -p watchy` in the checkout.
 
 ## Platforms and limits
 
-watchy works on Linux, macOS and illumos. Windows support isn't finished: all commands work, but it
-hasn't been used much yet.
+watchy works on Linux, macOS, illumos and Windows.
 
 A query has every change that finished before the query started, apart from the
 [known limits](docs/design.md#known-limits). For example, a write through `mmap` causes no event on
 any system.
 
-**On macOS, a query can miss a change, and nothing says so.** These are the two cases that you are
-most likely to run into:
+**On macOS, due to platform bugs, a query can miss a change.** This limitation is not indicated in
+query responses. These cases are the most common:
 
-- The event for a change can be late, and watchy only reports the change when it arrives. After a
-  short burst of changes, this took less than a millisecond in our tests. When one very busy process
-  has put the system far behind with its events, it can take minutes.
+- The event for a change can be late, and watchy only reports the change when it arrives. Events
+  usually arrive almost immediately, but under heavy file system load they can be delayed by several
+  minutes.
 - A write to a file that is held open is seen when the file is closed.
 
 If you would rather have slower queries that find these changes too, use `SyncMode::Crawl` in the
@@ -118,8 +137,10 @@ Every query then reads the metadata of the whole tree.
 
 - [Design](docs/design.md): what watchy promises, how it keeps those promises, and where it can't.
 - [Platform defects](docs/platform-defects.md): the defects that we found in the systems underneath.
-- [Working on watchy's code](docs/development.md): the crates, and how to run the tests.
+- [Development](docs/development.md): the crates, and how to run the tests.
 
 ## License
 
-watchy is licensed under the [Mozilla Public License 2.0](LICENSE).
+watchy is licensed under the [Mozilla Public License 2.0](LICENSE). The
+[examples](crates/watchy/examples) and the code snippets in the documentation are licensed under
+[0BSD](crates/watchy/examples/LICENSE), so you can copy them freely.

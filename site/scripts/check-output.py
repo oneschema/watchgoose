@@ -2,7 +2,7 @@
 
 """
 <llm-prose>
-Checks the built site: links and anchors, and that it loads nothing from other hosts.
+Checks the built site: links, anchors and lists, and that it loads nothing from other hosts.
 
 `zensical build --strict` already checks the links in Markdown. This also covers the
 templates, the front matter, and the style sheets.
@@ -19,6 +19,11 @@ import yaml
 
 SITE = Path(__file__).resolve().parent.parent
 OUTPUT = SITE / "output"
+LITERAL = {"pre", "script", "style"}
+# <llm-prose>
+# A list whose indentation is wrong ends up as text, with its dashes.
+# </llm-prose>
+BROKEN_LIST = re.compile(r"(?:^|\n)\s*- \S.*")
 CSS_URL = re.compile(r"""url\(\s*["']?([^"')]+)""")
 
 # <llm-prose>
@@ -33,10 +38,13 @@ class Page(HTMLParser):
         self.ids: set[str] = set()
         self.links: list[str] = []
         self.loaded: list[str] = []
+        self.broken_lists: list[str] = []
+        self.literal = 0
         self.feed(text)
 
     def handle_starttag(self, tag: str, attributes: list[tuple[str, str | None]]) -> None:
         attrs = {name: value or "" for name, value in attributes}
+        self.literal += tag in LITERAL
         if "id" in attrs:
             self.ids.add(attrs["id"])
         if tag == "a" and "href" in attrs:
@@ -45,6 +53,13 @@ class Page(HTMLParser):
             self.loaded.append(attrs.get("href", ""))
         elif "src" in attrs:
             self.loaded.append(attrs["src"])
+
+    def handle_endtag(self, tag: str) -> None:
+        self.literal -= tag in LITERAL
+
+    def handle_data(self, data: str) -> None:
+        if not self.literal:
+            self.broken_lists += [line.strip() for line in BROKEN_LIST.findall(data)]
 
 
 def site_url() -> str:
@@ -85,6 +100,8 @@ def main() -> None:
             problems.append(f"{where}: {target} has no such anchor")
 
     for file, page in pages.items():
+        for line in page.broken_lists:
+            problems.append(f"{file.relative_to(OUTPUT)}: this should be a list: {line}")
         for target in page.links:
             check(file, target, loaded=False)
         for target in page.loaded:

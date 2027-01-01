@@ -4,45 +4,51 @@
 
 Use Watchman's protocol to watch directories, subscribe to changes, and run triggers with watchy.
 
-## Send a command
+## Sending commands
 
-`watchy watchman -j` reads one command from stdin until its end, prints one answer, and exits. Pass
-`-p` to keep printing messages.
+To send a JSON command from the shell, pipe it to `watchy watchman -j`. To keep printing messages
+after the first response, pass `-p`.
 
-```console
+```messages
 $ echo '["watch-project", "/home/alex/project/src"]' | watchy watchman -j
 {"relative_path":"src","version":"2026.12.14.00","watch":"/home/alex/project","watcher":"inotify"}
 ```
 
-A client connects to the socket (`watchy --json start` or `watchy watchman get-sockname` prints its
-path, which is a named pipe on Windows), keeps the connection open, and sends each command as one
-JSON array per line. An answer or a message is always one line. BSER v1 and v2, Watchman's binary
-format, also work. An error returns an answer with `error`, and the command-line tool still exits
-with `0`, so scripts must check for `error`.
+If the daemon returns an `error`, `watchy watchman` still exits with `0`, so scripts need to
+check the response for `error`. If no daemon is running, `watchy watchman` prints a response with
+`version` and `error` and exits with `1`.
 
-JSON can't hold non-UTF-8 file names, so watchy leaves them out and counts them in a `warning`. Use
-BSER from the start if you need every name, because switching later won't bring omitted files back
-unless you query without `since`.
+To talk to the daemon directly, connect to its socket (named pipe on Windows). To find
+the socket path, run `watchy --json start` or `watchy watchman get-sockname`. Send one JSON array
+per line, and watchy sends one JSON object per line. Watchy also supports BSER v1 and v2.
 
-## Find a project
+JSON has no way to represent non-UTF-8 file names, so watchy omits them and reports the count in a
+`warning` field. If you need non-UTF-8 names, use BSER. (Rust's `watchman_client`, Python's
+`pywatchman`, and Node.js's `fb-watchman` use BSER underneath.)
 
-In the answer above, use `watch` as the root in all later commands and pass `relative_path` as
-`relative_root` in queries. `watch-project` searches upward for `.watchmanconfig`, `.hg`, `.git`,
-`.jj`, and `.svn`, checking one name across all parent directories before trying the next, so a
-distant `.watchmanconfig` wins over a close `.git`. It prefers an existing watch, and the outermost
-of several, and it can start a watch only if no `.nowatchman` file is in the project directory.
+## Project discovery
 
-`watch` watches the exact directory you pass, while `watchy watch` reuses an existing watch above it
-instead of starting a second one. If both `/work` and `/work/app` are watched, `watch-project` for
-`/work/app` works with `/work` while `watchy path-status` shows `/work/app`, so keep the `watch` you
-received.
+In the `watch-project` response above, `watch` is the watched directory, called the _root_. Use it
+as the root in all later commands, and pass `relative_path` as `relative_root` in queries.
+
+When you run `watch-project`, watchy chooses the root using these rules:
+
+- Watchy searches upward for `.watchmanconfig`, `.hg`, `.git`, `.jj`, and `.svn`. It checks each
+  name across all ancestor directories before trying the next, so a higher `.watchmanconfig` wins
+  over a closer `.git`.
+- If the directory is already inside an existing watch, watchy reuses it. If several existing
+  watches contain the directory, watchy picks the outermost one.
+- If the project directory has a `.nowatchman` file, watchy won't start a new watch.
+
+Unlike `watch-project` and `watchy watch`, the protocol's `watch` command watches the exact
+directory you pass.
 
 ## Command reference
 
-Commands marked **Owner** require the user who started the daemon. Commands marked **Local** can run
-without a daemon with `--no-spawn`, and fail instead if you also pass `--no-local`. For watchy's own
-`daemon-status`, `root-status`, `path-status`, and `watchy-hello` commands, see [watchy's daemon
-protocol](../protocol.md).
+Every command needs a running daemon, including `version`, `list-capabilities`, and
+`shutdown-server`. Commands marked **Owner** can only be run by the user who started the daemon.
+For watchy's own `daemon-status`, `root-status`, `path-status`, and `watchy-hello` commands, see
+[watchy's daemon protocol](../protocol.md).
 
 | Group | Command | Purpose | Access |
 | --- | --- | --- | --- |
@@ -50,33 +56,33 @@ protocol](../protocol.md).
 | Watches | `["watch-project", DIR]` | Find and watch the project root for `DIR` | |
 | Watches | `["watch-list"]` | List watched roots | |
 | Watches | `["watch-del", DIR]` | Stop watching `DIR` and delete its triggers | Owner |
-| Watches | `["watch-del-all"]` | Stop watching all roots | Owner |
+| Watches | `["watch-del-all"]` | Stop watching all roots and delete their triggers | Owner |
 | Watches | `["get-config", DIR]` | Return the project's `.watchmanconfig`, not user settings | Owner |
-| Queries | `["query", ROOT, {...}]` | Run a query (see [Queries, expressions, and fields](queries.md)) | Local |
-| Queries | `["clock", ROOT, {"sync_timeout": MS}]` | Return the clock; options are optional, and omitting them skips bringing watchy up to date first | |
+| Queries | `["query", ROOT, {...}]` | Run a query (see [Queries, expressions, and fields](queries.md)) | |
+| Queries | `["clock", ROOT, {"sync_timeout": MS}]` | Return the current logical clock. If you omit the options object, watchy skips syncing with the file system first. | |
 | Queries | `["since", ROOT, CLOCK, PATTERN...]` | Older query form with fixed fields for changes since `CLOCK` | |
 | Queries | `["find", ROOT, PATTERN...]` | Older query form with fixed fields for matching files | |
 | Subscriptions | `["subscribe", ROOT, NAME, {...}]` | Start a subscription on this connection | |
 | Subscriptions | `["unsubscribe", ROOT, NAME]` | Stop a subscription on this connection | |
-| Subscriptions | `["flush-subscriptions", ROOT, {"sync_timeout": MS, "subscriptions": [NAME...]}]` | Flush pending messages; `sync_timeout` is required, and omitting `subscriptions` flushes all of this connection's subscriptions to `ROOT` | |
-| States | `["state-enter", ROOT, NAME]` or `["state-enter", ROOT, {"name": NAME, "metadata": ..., "sync_timeout": MS}]` | Enter an asserted state | Owner |
-| States | `["state-leave", ...]` | Leave an asserted state (same argument forms as `state-enter`) | Owner |
+| Subscriptions | `["flush-subscriptions", ROOT, {"sync_timeout": MS, "subscriptions": [NAME...]}]` | Flush pending messages. You must pass `sync_timeout`. Omit `subscriptions` to flush all of this connection's subscriptions to `ROOT`. | |
+| States | `["state-enter", ROOT, NAME]` or `["state-enter", ROOT, {"name": NAME, "metadata": ..., "sync_timeout": MS}]` | Enter an [asserted state](#states) | Owner |
+| States | `["state-leave", ...]` | Leave an asserted state, with the same arguments as `state-enter` | Owner |
 | Triggers | `["trigger", ROOT, {...}]` | Define a trigger | Owner |
 | Triggers | `["trigger-list", ROOT]` | List triggers on `ROOT` | Owner |
 | Triggers | `["trigger-del", ROOT, NAME]` | Delete a trigger | Owner |
 | Logging | `["get-log"]` | Return the path of the log file | |
-| Logging | `["log", LEVEL, TEXT]` | Write a log line | |
+| Logging | `["log", LEVEL, TEXT]` | Write a line to the daemon's log | |
 | Logging | `["log-level", LEVEL]` | Send daemon log lines to this connection | Owner |
 | Logging | `["global-log-level", LEVEL]` | Change what the daemon writes to its log | Owner |
-| Server | `["version", {"required": [...], "optional": [...]}]` | Return the version and check capabilities | Local |
-| Server | `["list-capabilities"]` | List supported capabilities | Local |
-| Server | `["get-sockname"]` | Return the socket path | Local |
+| Server | `["version", {"required": [...], "optional": [...]}]` | Return the version and check capabilities | |
+| Server | `["list-capabilities"]` | List supported capabilities | |
+| Server | `["get-sockname"]` | Return the socket path | |
 | Server | `["get-pid"]` | Return the daemon's process ID | Owner |
-| Server | `["shutdown-server"]` or `["shutdown-server", {"only_if_saved": true}]` | Stop the daemon, or stop it only if it can save its watches | Owner |
-| Debugging | `["debug-status"]` | Debug status | |
-| Debugging | `["debug-root-status", ROOT]` | Detailed statistics for `ROOT` | Owner |
-| Debugging | `["debug-watcher-info", ROOT]` | Watcher details for `ROOT` | Owner |
-| Debugging | `["debug-recrawl", ROOT]` | Read the whole tree again while keeping clocks valid | Owner |
+| Server | `["shutdown-server"]` | Stop the daemon | Owner |
+| Debugging | `["debug-status"]` | Show daemon debug status | |
+| Debugging | `["debug-root-status", ROOT]` | Show detailed statistics for `ROOT` | Owner |
+| Debugging | `["debug-watcher-info", ROOT]` | Show watcher details for `ROOT` | Owner |
+| Debugging | `["debug-recrawl", ROOT]` | Read the whole directory tree again while keeping clocks valid | Owner |
 | Debugging | `["debug-ageout", ROOT, SECONDS]` | Forget deletions older than `SECONDS` | Owner |
 | Debugging | `["debug-show-cursors", ROOT]` | Show named cursors for `ROOT` | Owner |
 | Debugging | `["debug-contenthash", ROOT]` | Show the content hash cache for `ROOT` | Owner |
@@ -87,108 +93,120 @@ protocol](../protocol.md).
 
 ## Subscriptions and clocks { #subscriptions }
 
-Below, `>` marks the client and `<` marks the daemon. Subscribing returns an acknowledgment,
-followed by a complete list of matching files:
+To receive file change notifications over an open connection as they happen, start a
+_subscription_. In the examples below, `>` marks client messages and `<` marks daemon messages.
+When you subscribe, watchy sends an acknowledgment followed by a complete list of matching files:
 
-``` { .text .messages }
+```messages
 > ["subscribe", "/home/alex/project", "rust", {"expression": ["allof", ["type", "f"], ["suffix", "rs"]], "fields": ["name", "exists"]}]
 < {"asserted-states":[],"clock":"c:1798716539:10:16391535007970390780:5","subscribe":"rust","version":"2026.12.14.00"}
 < {"clock":"c:1798716539:10:16391535007970390780:5","files":[{"name":"src/lib.rs","exists":true},{"name":"src/main.rs","exists":true}],"is_fresh_instance":true,"root":"/home/alex/project","subscription":"rust","unilateral":true,"version":"2026.12.14.00"}
 ```
 
-Changing `src/lib.rs` sends an update:
+When `src/lib.rs` changes, watchy sends an update:
 
-``` { .text .messages }
+```messages
 < {"clock":"c:1798716539:10:16391535007970390780:7","files":[{"name":"src/lib.rs","exists":true}],"is_fresh_instance":false,"root":"/home/alex/project","since":"c:1798716539:10:16391535007970390780:5","subscription":"rust","unilateral":true,"version":"2026.12.14.00"}
 ```
 
-Changing `README.md` sends no message because it doesn't match. Replacing `src/lib.rs` with a
-directory reports `exists` as `false`:
+If `src/lib.rs` is replaced with a directory, it doesn't match the expression anymore, so watchy
+reports `exists` as `false`:
 
-``` { .text .messages }
+```messages
 < {"clock":"c:1798716539:10:16391535007970390780:10","files":[{"name":"src/lib.rs","exists":false}],"is_fresh_instance":false,"root":"/home/alex/project","since":"c:1798716539:10:16391535007970390780:8","subscription":"rust","unilateral":true,"version":"2026.12.14.00"}
 ```
 
-If you disconnect and subscribe again with that clock when nothing changed, only the acknowledgment
-arrives:
+If you disconnect and subscribe again with that clock as `since` when nothing has changed, watchy
+sends only the acknowledgment:
 
-``` { .text .messages }
+```messages
 > ["subscribe", "/home/alex/project", "rust", {"since": "c:1798716539:10:16391535007970390780:10", "expression": ["allof", ["type", "f"], ["suffix", "rs"]], "fields": ["name", "exists"]}]
 < {"asserted-states":[],"clock":"c:1798716539:10:16391535007970390780:11","subscribe":"rust","version":"2026.12.14.00"}
 ```
 
-If `src/main.rs` changed meanwhile, the acknowledgment (with clock `...:14`) is followed by:
+If `src/main.rs` changed in the meantime, watchy sends the acknowledgment with clock `...:14` and
+an update:
 
-``` { .text .messages }
+```messages
 < {"clock":"c:1798716539:10:16391535007970390780:14","files":[{"name":"src/main.rs","exists":true}],"is_fresh_instance":false,"root":"/home/alex/project","since":"c:1798716539:10:16391535007970390780:10","subscription":"rust","unilateral":true,"version":"2026.12.14.00"}
 ```
 
-When another client deletes the watch, watchy cancels the subscription:
+If another client deletes the watch, watchy cancels the subscription:
 
-``` { .text .messages }
+```messages
 < {"canceled":true,"reason":"watch-del","root":"/home/alex/project","subscription":"rust","unilateral":true,"version":"2026.12.14.00"}
 ```
 
 Follow these rules in your client:
 
-1. Never save the clock from the acknowledgment, because it already matches the first `files`
-   message, and crashing before handling those files would lose them.
-2. For each `files` message, replace your list when `is_fresh_instance` is `true`, and otherwise
-   update it (`exists: false` removes a name, so ask for `exists`). Save your list and the message's
+1. Never save the `clock` from the acknowledgment. It already matches the first `files` message, so
+   if your client crashes before handling those files, you would miss them when you reconnect.
+2. When a `files` message arrives, replace your file list if `is_fresh_instance` is `true`, or
+   update your existing list otherwise. Include `exists` in `fields` so you can remove entries
+   where `exists` is `false`. After processing the message, save your updated file list and its
    `clock` together.
-3. After a disconnection, subscribe again with your saved clock as `since`. After a daemon restart,
-   that clock is unknown and watchy sends a complete list.
-4. After `canceled`, watch and subscribe again using your last saved clock, because `canceled` has
-   no clock. The new watch doesn't know the old clock, so watchy sends a complete list.
-5. Show or log `warning`. A message with a `warning`, or a later message without one, can have empty
-   `files` (for example, when a directory becomes unreadable or readable again).
+3. After a disconnection, subscribe again with your saved clock as `since`. If the daemon
+   restarted, watchy sends a complete list.
+4. If you receive a `canceled` message, watch the directory and subscribe again using your last
+   saved clock.
+5. If a message includes a `warning`, show or log it. Handle messages with an empty `files` list,
+   with or without a `warning`.
 
 Some notes on subscriptions:
 
-- Messages arrive once nothing in the whole root changes for the settle time (20 milliseconds by
-  default), so a log file that changes constantly can hold them back forever.
-- Put patterns in `expression`, because `glob`, `path`, and `suffix` do nothing in a subscription.
+- Watchy waits until nothing in the root has changed for the _settle time_, which defaults to 20
+  milliseconds. As a result, a constantly changing file such as a log can hold messages back
+  indefinitely.
+- Put patterns in `expression`, because subscriptions ignore `glob`, `path`, and `suffix`.
 - Don't pass a Unix timestamp as `since`.
-- A second subscription with the same name on one connection replaces the first with a warning.
-- Watchy disconnects a client that doesn't read its messages once 64 MiB are waiting.
+- If you reuse a subscription name on the same connection, watchy replaces the first subscription
+  and returns a warning.
+- If a client doesn't read its messages, watchy disconnects it once 64 MiB of messages are waiting.
 
-[Clients that read the disk themselves](../guarantees.md#disk-clients) have extra duties,
-including `"watchy_directory_changes": true`.
+If your client reads files from disk, see [disk-reading clients](../guarantees.md#disk-clients) for
+extra requirements, including passing `"watchy_directory_changes": true`.
 
 ## States and checkouts { #states }
 
-When a tool announces a busy period with `state-enter` and ends it with `state-leave`, it holds an
-_asserted state_. A subscription can set `"defer": [NAMES]` to receive changes after those states or
-`"drop": [NAMES]` to skip changes during them. Here a subscriber with `"defer": ["build"]` waits
-while another client enters `build`, changes `src/main.rs`, and leaves:
+When a tool brackets a busy period with `state-enter` and `state-leave`, it holds an _asserted
+state_. To delay updates until those states end, pass `"defer": [NAMES]` in your subscription. To
+skip changes made during them, pass `"drop": [NAMES]`.
 
-``` { .text .messages }
+In this example, a subscriber with `"defer": ["build"]` waits while another client enters `build`,
+changes `src/main.rs`, and leaves:
+
+```messages
 < {"clock":"c:1798716539:10:16391535007970390780:15","metadata":{"id":7},"root":"/home/alex/project","state-enter":"build","subscription":"rust","unilateral":true,"version":"2026.12.14.00"}
 < {"clock":"c:1798716539:10:16391535007970390780:15","root":"/home/alex/project","state-leave":"build","subscription":"rust","unilateral":true,"version":"2026.12.14.00"}
 < {"clock":"c:1798716539:10:16391535007970390780:18","files":[{"name":"src/main.rs","exists":true}],"is_fresh_instance":false,"root":"/home/alex/project","since":"c:1798716539:10:16391535007970390780:15","subscription":"rust","unilateral":true,"version":"2026.12.14.00"}
 ```
 
-If the client that entered a state disconnects, the state ends and `state-leave` includes
-`"abandoned": true`. Even without an asserted state, subscriptions and triggers wait while
-`.git/index.lock` or `.hg/wlock` exists directly in the watched root's own `.git` or `.hg`, and
-`"defer_vcs": false` turns that off for a subscription. This automatic waiting doesn't work in a Git
-worktree, for a root below the top of the repository, or with jj, so updates can arrive in the
-middle of a checkout. The first answer to `subscribe` and `flush-subscriptions` don't wait.
+If the client that entered a state disconnects, the state ends and the `state-leave` message
+includes `"abandoned": true`.
+
+Watchy also holds subscriptions and triggers while `.git/index.lock` or `.hg/wlock` exists directly
+inside the watched root. To turn this off in a subscription, pass `"defer_vcs": false`. Watchy
+doesn't hold updates in Git worktrees, for roots below the top of a repository, or for jj, so
+updates can arrive in the middle of a checkout.
+
+Watchy doesn't wait for asserted states or lock files on the initial `subscribe` response or
+`flush-subscriptions`.
 
 ## Triggers { #triggers }
 
-You can have the daemon run a command whenever matching files change by setting up a _trigger_. For
-example, this runs `./build.sh` for Rust files:
+To run a command whenever matching files change, define a _trigger_. For example, this runs
+`./build.sh` for Rust files:
 
 ```bash
 watchy watchman watch .
 watchy watchman -- trigger . build '**/*.rs' -- ./build.sh
 ```
 
-The pattern matches the whole path from the watched directory, so `*.rs` matches only files directly
-inside it while `**/*.rs` matches subdirectories too. In this form, the command runs once if files
-already match, and each run receives changed file names as arguments and a JSON list on stdin.
-Inspect and remove triggers with:
+Patterns match paths relative to the watched directory, so `*.rs` matches only the top directory
+while `**/*.rs` matches subdirectories too. In this form, each run receives the changed file names
+as arguments and JSON file details on stdin.
+
+To inspect or remove triggers, run:
 
 ```bash
 watchy root-status
@@ -197,7 +215,7 @@ watchy watchman trigger-del . build
 ```
 
 **A trigger can start itself again by writing a matching file.** Keep its outputs outside matched
-paths, or write only when the contents differ.
+paths, or avoid rewriting a file if its contents haven't changed.
 
 You can also define a trigger as a JSON object:
 
@@ -212,21 +230,21 @@ You can also define a trigger as a JSON object:
 }]
 ```
 
-In this form, the command receives no file names unless you set `append_files` or `stdin`. Any other
-field, including `since`, `glob`, and `suffix`, is an error. Output that isn't redirected goes into
-the daemon's log, which is never rotated.
+In this form, watchy passes no file names unless you set `append_files` or `stdin`. Unredirected
+output goes to the daemon's log, which is never rotated. Passing an unsupported field such as
+`since`, `glob`, or `suffix` returns an error.
 
 | Field | Purpose |
 | --- | --- |
 | `name` | Trigger name (required) |
 | `command` | Command to run (required) |
-| `expression` | Match expression; without it, the trigger runs for all files |
+| `expression` | Match expression. Omit to run for all files. |
 | `relative_root` | Relative directory inside the root |
 | `chdir` | Working directory for the command |
-| `append_files` | Pass changed file names as arguments when `true` |
+| `append_files` | If `true`, pass changed file names as arguments |
 | `stdin` | `"NAME_PER_LINE"`, or a list of fields to send as JSON |
-| `max_files_stdin` | Limit on files sent on stdin |
-| `stdout`, `stderr` | Redirect output (`>` truncates, `>>` appends) |
+| `max_files_stdin` | Maximum number of files to send on stdin |
+| `stdout`, `stderr` | Redirect output (`>` to truncate, `>>` to append) |
 
 Each run receives these environment variables:
 
@@ -238,41 +256,54 @@ Each run receives these environment variables:
 | `WATCHMAN_TRIGGER` | Trigger name |
 | `WATCHMAN_CLOCK` | Current clock |
 | `WATCHMAN_SINCE` | Previous clock, if available |
-| `WATCHMAN_FILES_OVERFLOW` | `true` if some names were left out |
-| `WATCHY_WARNING` | Set when the file list can be incomplete |
+| `WATCHMAN_FILES_OVERFLOW` | `true` if some file names were left out |
+| `WATCHY_WARNING` | Set if the file list may be incomplete |
 
-Keep these rules in mind when writing trigger commands:
+Triggers inherit the daemon's environment (see [daemon commands](../cli.md#daemon)). Watchy always
+removes Git repository variables such as `GIT_DIR` and `GIT_INDEX_FILE`.
 
-- Triggers combine changes, never run without a matching file, and may pass the same file twice.
-- When `WATCHMAN_SINCE` isn't set (first run of a restored trigger, after a restart, or after
-  forgotten deletions), the command gets all matching files, so a command with its own state must
-  compare everything.
-- If more files change during a run, watchy stops the command and all its processes (`SIGTERM`, then
-  `SIGKILL` after at most five seconds, or immediately on Windows) and runs it again with the
-  stopped run's files included. The new run has ten seconds before it can be stopped. See [Platforms
-  and containers](../platforms.md#windows) for Windows process rules.
-- Watchy isn't a job queue and doesn't record whether a run succeeded. If a command exits on its own
-  with an error, it doesn't get those files again, and `watchy root-status` and `watchy list` show
-  the failure.
-- Triggers live as long as the watch (`watchy unwatch`, `watch-del`, deleting, or moving the watched
-  directory removes them). No trigger runs while the daemon is stopped, including after a computer
-  restart, and file changes don't start the daemon. Keep definitions in your own script, and start
-  `watchy daemon` with a service manager if triggers must always run.
+Trigger behavior:
+
+- Watchy combines multiple changes into one run and skips runs with no matching files, though a
+  trigger can receive the same file twice.
+- If `WATCHMAN_SINCE` isn't set, the command receives all matching files. This happens if files
+  already match when you define a trigger, after a daemon restart, or if watchy can't tell what
+  changed, so a command that keeps state for each file has to compare all of it with this list.
+- If files change while a trigger is running, watchy stops the command and its child processes,
+  then restarts it with the stopped run's files included. On Unix, watchy sends `SIGTERM` and then
+  `SIGKILL` after up to five seconds, and on Windows it stops them immediately (see
+  [Platforms and containers](../platforms.md#windows)). If more files change during the new run,
+  watchy waits ten seconds before stopping it.
+- If a trigger exits with an error, watchy doesn't retry it with those files. Failed runs appear in
+  `watchy root-status` and `watchy list`.
+- Watchy deletes a trigger when its watch ends, whether from `watchy unwatch`, `watch-del`, or
+  deleting or moving the watched directory. Keep your trigger definitions in a script.
+- Triggers don't run while the daemon is stopped, and file changes won't start it. To start watchy
+  automatically after a restart, run `watchy install` or run `watchy start --foreground` under your
+  own service manager.
 
 ## Debugging and logging { #debug }
 
-Start with `watchy root-status`, then run `watchy watchman debug-root-status .` for detailed
-numbers. See `docs/watchman-compatibility.md` in the repository for the full output and rare edge
-cases.
+To inspect a watched root, start with `watchy root-status`, or run
+`watchy watchman debug-root-status .` for detailed statistics. The `debug-root-status` response
+includes the following fields. See
+[`docs/watchman-compatibility.md`](https://github.com/watchgoose-dev/watchgoose/blob/main/docs/watchman-compatibility.md)
+for the full output.
 
-| Field | What it records |
+| Field | Meaning |
 | --- | --- |
-| `watchy_syncs` | How often watchy brought itself up to date, and how often it read the whole tree and why |
-| `watchy_checks` | Background checks |
-| `watchy_uncovered` | Uncovered paths by reason |
+| `watchy_syncs` | How often watchy synced, and how often it read the whole directory tree and why |
+| `watchy_checks` | Background checks of paths that operating-system events don't fully cover |
+| `watchy_uncovered` | Paths that operating-system events don't fully cover, grouped by reason |
 | `watchy_queries` | Recent queries |
 
-Debug answers include the paths of watched directories, so review them before sharing.
-`watchy daemon-status` shows the log file's path. The daemon's `--log-level` option takes `0` for
-nothing, `1` for errors and normal messages, and `2` for everything. The `log`, `log-level`, and
-`global-log-level` commands take `off`, `error`, and `debug`, which mean the same three levels.
+Debug responses include watched directory paths, so review them before sharing.
+
+To find the log file's path, run `watchy daemon-status`.
+
+To set the log level, pass `--log-level` with `0`, `1`, or `2`, or pass `off`, `error`, or `debug`
+to the `log`, `log-level`, or `global-log-level` commands:
+
+- `0` / `off`: log nothing.
+- `1` / `error`: log errors and normal messages.
+- `2` / `debug`: log everything.

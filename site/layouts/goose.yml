@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: MPL-2.0
+
+# <llm-prose>
+# The picture that link previews show for each page. As on nextest's site, it's drawn at twice the
+# size, because each letter starts at a whole pixel, and the spacing would look uneven otherwise.
+# scripts/draw-goose.py draws the background.
+# </llm-prose>
+
+definitions:
+    - &title >-
+        {%- if page.is_homepage -%}
+          {{ config.site_name }}
+        {%- else -%}
+          {{ page.meta.get("title", page.title) }}
+        {%- endif -%}
+
+    - &description >-
+        {%- if page.is_homepage -%}
+          {{ config.site_description }}
+        {%- endif -%}
+
+    - &name >-
+        {%- if not page.is_homepage -%}
+          {{ config.site_name }}
+        {%- endif -%}
+
+    - &host >-
+        {{ config.site_url | replace("https://", "") | trim("/") }}
+
+size: { width: 2400, height: 1260 }
+layers:
+    - background:
+          image: layouts/goose.png
+
+    - size: { width: 136, height: 40 }
+      offset: { x: 152, y: 144 }
+      background:
+          color: "#f2c14e"
+
+    - size: { width: 800, height: 88 }
+      offset: { x: 320, y: 120 }
+      typography:
+          content: *name
+          align: start center
+          color: "#d5e0f5"
+          font:
+              family: Marcellus
+
+    - size: { width: 1040, height: 460 }
+      offset: { x: 148, y: 300 }
+      typography:
+          content: *title
+          align: start center
+          overflow: shrink
+          color: white
+          line:
+              amount: 3
+              height: 1.15
+          font:
+              family: Marcellus
+
+    - size: { width: 1040, height: 260 }
+      offset: { x: 152, y: 700 }
+      typography:
+          content: *description
+          align: start top
+          color: "#d5e0f5"
+          line:
+              amount: 3
+              height: 1.25
+          font:
+              family: Marcellus
+
+    - size: { width: 800, height: 64 }
+      offset: { x: 152, y: 1060 }
+      typography:
+          content: *host
+          align: start center
+          color: "#f2c14e"
+          font:
+              family: Marcellus
+
+tags:
+    og:type: website
+    og:title: *title
+    og:description: "{{ page.meta.get('description', config.site_description) }}"
+    og:image: "{{ image.url }}"
+    og:image:type: "{{ image.type }}"
+    og:image:width: "{{ image.width }}"
+    og:image:height: "{{ image.height }}"
+    og:url: "{{ page.canonical_url }}"
+    twitter:card: summary_large_image
+    twitter:title: *title
+    twitter:description: "{{ page.meta.get('description', config.site_description) }}"
+    twitter:image: "{{ image.url }}"

@@ -1,0 +1,8 @@
+$ watchy list
+[32;1m✓[0m [1m~/project[0m  6 files  up to date
+$ watchy root-status
+[32;1m✓[0m [1m~/project[0m [32;1mis up to date[0m
+  6 files in 7 directories · watched for 31 ms
+
+  [2mEvents[0m   inotify · nothing lost
+  [2mQueries[0m  none yet

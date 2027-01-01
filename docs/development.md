@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
-# Working on watchy's code
+# Development
 
 ## Crates
 
@@ -29,6 +29,12 @@ well after changing `watchy-core` or `watchy-sim`:
 
 ```bash
 cargo nextest run --ignore-default-filter
+```
+
+Also check that the library builds without its `daemon` feature:
+
+```bash
+cargo check -p watchy --no-default-features
 ```
 
 You can adjust how the tests run with these environment variables:

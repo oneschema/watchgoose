@@ -1,19 +1,12 @@
 # SPDX-License-Identifier: MPL-2.0
 
 site_name: watchy
-# <llm-prose>
-# The public address of the site. It isn't decided yet, and nothing else in site/ names it.
-# </llm-prose>
 site_url: https://watchgoose.dev/
-site_description: watchy watches a directory tree, and tells you what changed since you last asked.
+site_description: Watches a directory tree and tells you what changed
 
-# <llm-prose>
-# Once the repository is public, set these to get its link in the header, and the links
-# for editing a page:
-# repo_url:
-# repo_name:
-# edit_uri: edit/main/site/src/
-# </llm-prose>
+repo_url: https://github.com/watchgoose-dev/watchgoose
+repo_name: watchgoose-dev/watchgoose
+edit_uri: edit/main/site/src/
 
 docs_dir: src
 site_dir: output
@@ -27,11 +20,9 @@ theme:
     font: false
     favicon: static/favicon.svg
     features:
+        - content.action.edit
         - content.code.copy
         - content.tabs.link
-        # <llm-prose>
-        # Add content.action.edit together with repo_url.
-        # </llm-prose>
         - navigation.footer
         - navigation.instant
         - navigation.instant.prefetch
@@ -65,6 +56,9 @@ plugins:
           # Underscores don't separate words, so that people can search for names such as `watch_file`.
           # </llm-prose>
           separator: '[\s\-,:!=\[\]()"/`{}]+|\.(?!\w)|&[lg]t;'
+    - social:
+          cards_layout_dir: layouts
+          cards_layout: goose
 
 extra:
     # <llm-prose>
@@ -92,17 +86,18 @@ nav:
           - Watch files from Rust: rust.md
     - Watchman:
           - "Can I replace Watchman?": watchman/index.md
+          - Compatibility notes: watchman/compatibility-notes.md
           - Commands and subscriptions: watchman/commands.md
           - "Queries, expressions, and fields": watchman/queries.md
     - Troubleshooting:
-          - Find and fix problems: troubleshooting.md
+          - Common problems: troubleshooting.md
           - Platforms and containers: platforms.md
     - Reference:
           - The watchy command line: cli.md
           - Settings: settings.md
           - "watchy's daemon protocol": protocol.md
     - Design:
-          - How watchy works and what it guarantees: guarantees.md
+          - Architecture and guarantees: guarantees.md
           - Working on watchy: contributing.md
 
 markdown_extensions:
@@ -137,15 +132,15 @@ markdown_extensions:
           check_paths: true
     - pymdownx.superfences:
           custom_fences:
-              - name: scale
-                class: scale
-                format: !!python/name:ext.scale.format_scale
-              - name: changes
-                class: changes
-                format: !!python/name:ext.scale.format_changes
               - name: example
                 class: example
                 format: !!python/name:ext.example.format_example
+              - name: messages
+                class: messages
+                format: !!python/name:ext.messages.format_messages
+              - name: output
+                class: output
+                format: !!python/name:ext.output.format_output
     - pymdownx.tabbed:
           alternate_style: true
           slugify: !!python/object/apply:pymdownx.slugs.slugify

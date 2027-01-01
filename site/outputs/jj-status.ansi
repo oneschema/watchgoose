@@ -1,0 +1,16 @@
+$ jj config set --repo fsmonitor.backend watchman
+$ jj debug watchman status
+Watchman is enabled via `fsmonitor.backend`.
+Background snapshotting is disabled. Use `fsmonitor.watchman.register-snapshot-trigger` to control it.
+The watchman server seems to be installed and working correctly.
+Background snapshotting is currently inactive.
+$ jj status
+The working copy has no changes.
+Working copy  (@) : vqsupwkl 5205ea35 (empty) (no description set)
+Parent commit (@-): tynvmszp 9c50c33d main | one
+$ watchy root-status
+[32;1m✓[0m [1m~/project[0m [32;1mis up to date[0m
+  8 files in 9 directories · watched for 75 ms
+
+  [2mEvents[0m   inotify · nothing lost
+  [2mQueries[0m  4 · usually under 1 ms · slowest under 1 ms

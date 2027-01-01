@@ -7,6 +7,10 @@
 
 {% extends "main.html" %}
 
+{% block htmltitle %}
+  <title>{{ config.site_name }}</title>
+{% endblock %}
+
 {% block container %}
   <div class="md-content" data-md-component="content">
     <article class="md-content__inner md-typeset home">

@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
-# Versions of watchy's own protocol
+# Daemon protocol versions
 
 Besides Watchman's commands, the daemon has commands of its own. Their messages are Rust types in
 `watchy-types-versions`, and each set of these types is a _protocol version_. This page explains
@@ -10,7 +10,7 @@ what a version promises and how to change a message type.
 `count` in `QueryStatus` started leaving out failed queries, old clients would display the wrong
 number and no test would catch it. The schemas only reflect changes to the types.
 
-## What a version promises
+## Version guarantees
 
 - The daemon and a client can be updated in any order, so either one can be newer. The client sends
   `watchy-hello` to learn which versions the daemon speaks, picks the newest version both support,
@@ -20,8 +20,8 @@ number and no test would catch it. The schemas only reflect changes to the types
   ["root-status", "/home/me/project", {"protocol_version": 1}]
   ```
 
-- If a status command omits `protocol_version` or sets it to `null`, the daemon answers in version
-  1, so updating the daemon doesn't change what scripts receive. Every answer includes its
+- If a status command omits `protocol_version` or sets it to `null`, the daemon responds in version
+  1, so updating the daemon doesn't change what scripts receive. Every response includes its
   `protocol_version`, including errors. If a client asks for a version the daemon doesn't speak,
   the daemon sends the error in its newest version, so never change the `unsupported_version`
   error. Only errors returned before the daemon knows the version, such as a missing permission or
@@ -32,38 +32,38 @@ number and no test would catch it. The schemas only reflect changes to the types
   speaks and which one to update.
 - Once a version is released, its types never change. Until release, they can change from one build
   to the next, so the daemon and client also compare a hash of the version's schema called its
-  _fingerprint_. The daemon puts it in the `fingerprint` field of `watchy-hello` answers, status
-  command answers, and error answers to native commands (except `other_instance`, which is sent
-  before the daemon checks the version). Successful answers to native commands never include it. In
-  a release, `fingerprint` is `null` or omitted. In a status command, a client can send
+  _fingerprint_. The daemon puts it in the `fingerprint` field of `watchy-hello` responses, status
+  command responds, and error responses to native commands (except `other_instance`, which is sent
+  before the daemon checks the version). Successful responses to native commands never include it.
+  In a release, `fingerprint` is `null` or omitted. In a status command, a client can send
   `fingerprint` alongside `protocol_version`, and the request fails if the daemon has a different
   one. Watchy's own programs do this, and on a mismatch they report that the daemon is from another
   development build and what to do about it.
 - An unknown field or duplicate key in a request is an error. Otherwise, a client could ask for
-  something an old daemon doesn't support and get an answer without it. Answers ignore unknown
+  something an old daemon doesn't support and get a response without it. Responses ignore unknown
   fields. Unknown enum variants are an error, so adding a new variant requires a new version. The
   exceptions are names a client can do without, such as the source of events, the reason a path is
   uncovered, or why the whole tree was read. Those enums have an `Other` variant that accepts any
   name without details, and the library's own types have it too.
 - `watchy-hello` itself has no version, because the client doesn't know which versions the daemon
-  speaks until it gets the answer. Never remove or change any field of `HelloAnswer`.
+  speaks until it gets the response. Never remove or change any field of `HelloAnswer`.
 
-These promises apply only to the messages between a program and the daemon. [The command line of
-`watchy`](watchman-compatibility.md#the-command-line-of-watchy) documents what scripts can rely on.
+These promises apply only to the messages between a program and the daemon. [The `watchy` command
+line](watchman-compatibility.md#the-watchy-command-line) documents what scripts can rely on.
 
-## Two kinds of commands
+## Command types
 
 - **Status commands** are for people and any program. They work in both JSON and BSER and don't
   require `watchy-hello` first.
 - **Native commands**, such as `watchy-query`, are only for `Watchy::connect`. They work only in
-  BSER, because BSER can represent any path. Their requests and answers use a fixed frame:
+  BSER, because BSER can represent any path. Their requests and responses use a fixed frame:
 
   ```json
   ["watchy-query", {"protocol_version": 1, "instance_id": "...", "request": {...}}]
   {"protocol_version": 1, "answer": {...}}
   ```
 
-  As with status commands, an error answer has `error` and `watchy_error` instead of `answer`. The
+  As with status commands, an error response has `error` and `watchy_error` instead of `answer`. The
   client sends the `instance_id` from `watchy-hello`, so that a daemon that has replaced an earlier
   one refuses the request. Because of this, native requests don't need `fingerprint`. The daemon
   checks `instance_id` before anything else in the request, even if the command or version is
@@ -82,11 +82,11 @@ These promises apply only to the messages between a program and the daemon. [The
   used by status commands is easier to read, but it is larger and omits some of those values.
 
 Two development builds can share both a version number and a fingerprint while still behaving
-differently. To tell them apart, the answers to `watchy-hello` and `daemon-status` include
+differently. To tell them apart, the responses to `watchy-hello` and `daemon-status` include
 `program_modified`, the last modification time of the daemon's executable, and `watchy version`
 prints that time for the `watchy` executable itself. In a release, `program_modified` is `null`.
 
-## Where things are
+## Source layout
 
 | | |
 | --- | --- |
@@ -96,7 +96,7 @@ prints that time for the `watchy` executable itself. In a release, `program_modi
 | `crates/types/versions/src/version.rs` | The list of versions and which ones are released. |
 | `crates/types/versions/schemas/` | A JSON Schema for each version. BSER messages have the same shape. |
 | `crates/types/versions/golden/` | Examples of every message in JSON and BSER. `first-contact` holds the messages that no version can change. |
-| `crates/cli/golden/frames-v1.jsonl` | Full messages from a real daemon, including the fields it adds to each answer, such as `version`. |
+| `crates/cli/golden/frames-v1.jsonl` | Full messages from a real daemon, including the fields it adds to each response, such as `version`. |
 | `crates/watchy/src/wire/convert.rs` | Conversions in both directions between the library's types and the newest message types. |
 | `crates/types/` | The newest types for all other crates. Only code that speaks the protocol names a specific version such as `v1`. |
 | `crates/cli/src/commands/command.rs` | The tables of all commands. `WATCHY_COMMANDS` lists the commands in this protocol, each either `status` or `native`. |
@@ -116,18 +116,18 @@ older daemon.
 | | Daemon with an older client | Client with an older daemon |
 | --- | --- | --- |
 | Request | old → new, before handling it | new → old, before sending |
-| Answer or error | new → old, before sending | old → new, before using it |
+| Response or error | new → old, before sending | old → new, before using it |
 
-### Do you need a new version?
+### Version bump rules
 
 - If the newest version isn't released yet (see `NEWEST_RELEASED` in `version.rs`), edit that
   version in place. Skip the next section and update its files directly.
 - If the newest version is released, every change requires a new version, including adding an
-  optional field to an answer or a change in meaning.
+  optional field to a response or a change in meaning.
 - Never change any type in `first-contact.jsonl`, because clients read these messages before they
   know the daemon's versions.
 
-### Step by step
+### Adding a new version
 
 Suppose version 1 is released and you want to add a new field to `QueryStatus`.
 
@@ -173,13 +173,13 @@ Suppose version 1 is released and you want to add a new field to `QueryStatus`.
 So far only version 1 exists, so nothing in the daemon or client chooses between versions yet.
 Whoever adds version 2 will need to build that part of step 7.
 
-### Which conversion to write
+### `From` and `TryFrom` conversions
 
 Use `From` when the conversion always produces a true result. Use `TryFrom` when the other version
 can't represent some values, and name what's missing in the error. **Never make up a value**: a
 default that looks like real data is worse than an error.
 
-**A new field in an answer.** An older daemon doesn't send the field, so make it an `Option` where
+**A new field in a response.** An older daemon doesn't send the field, so make it an `Option` where
 `None` means the value is unknown.
 
 ```rust
@@ -220,7 +220,7 @@ impl TryFrom<Wait> for v1::Wait {
 }
 ```
 
-**A removed field.** In an answer, the daemon still has to populate the field with its real value
+**A removed field.** In a response, the daemon still has to populate the field with its real value
 for older clients. If that value isn't in the new type, write a method that takes it as an argument,
 such as `status.into_v1(process_memory())`. In a request, the daemon still has to do what an older
 client asks for, so it inspects the old request before converting it.
@@ -235,7 +235,7 @@ that fits. For a number that can exceed 2^63 - 1, use `Unsigned` instead of `u64
 - If the older enum has an `Other` variant, implement `From` to pass the variant's name through and
   drop any details. Never choose another reason instead, because the client would show something
   that isn't true.
-- If a program acts on the variant, use `TryFrom`. In an answer, choose an older variant only if it
+- If a program acts on the variant, use `TryFrom`. In a response, choose an older variant only if it
   is still true. In a request, always return an error.
 - An error with a new reason can always be sent without its details, because older clients show the
   text in `error`.
@@ -243,7 +243,7 @@ that fits. For a number that can exceed 2^63 - 1, use `Unsigned` instead of `u64
 **Another meaning.** Give the field a new name even if its type stays the same, so nobody can mix
 the two meanings up and the schema shows the change. The conversion has to compute the value. If
 that isn't always possible, make the new field an `Option` so that only this value is unknown rather
-than the whole answer.
+than the whole response.
 
 **A new command.** Add it to `WATCHY_COMMANDS` in `commands/command.rs`. A client must not send it to a
 daemon that only speaks an older version. Instead, it fails with an error that names the feature. A
@@ -258,13 +258,13 @@ Don't use enum variants with named fields, such as `Failing { error: SystemError
 `serde_bser` 0.4 writes them in a format that it can't read back. Wrap the fields in their own
 struct instead, such as `Failing(FailingTree)`.
 
-### What nobody checks for you
+### Unchecked invariants
 
 The compiler catches a forgotten field or variant, but it doesn't catch a forgotten conversion
 because the functions that send and read messages accept any type. The test
 `each_answer_has_the_form_of_the_version_that_was_asked_for` catches a forgotten conversion in the
-daemon's answers, and other tests catch changes to a released version's schema or messages. Nothing
-catches these:
+daemon's responses, and other tests catch changes to a released version's schema or messages.
+Nothing catches these:
 
 - [ ] A forgotten conversion in the client.
 - [ ] A changed meaning, unit, or default when the type itself hasn't changed.
@@ -278,7 +278,7 @@ catches these:
 - [ ] A new field or variant in the library's public types, which also requires a new major version
       of the library.
 
-## The output of `--json`
+## `--json` output
 
 This format has no protocol version. Like `cargo metadata`, there is a single format (format 1),
 and **it only gets additions**. A script written for one release works with every later release.
@@ -289,16 +289,16 @@ and **it only gets additions**. A script written for one release works with ever
 - The schema is in `crates/cli/schemas/`, and examples are in `crates/cli/golden/`. After the first
   release, a test fails if a change could break a script, even with `EXPECTORATE=overwrite`. New
   enum variants are allowed only in the places listed in
-  [the command-line documentation](watchman-compatibility.md#the-command-line-of-watchy).
+  [the command-line documentation](watchman-compatibility.md#the-watchy-command-line).
 - A bare string, number, or `true` can never gain another field, so lists contain objects even when
   those objects only have one field at first.
 - If a protocol version removes or renames a field, format 1 still needs it. If the value can't be
   calculated from the newest version, `watchy --json` has to ask for the last version that has it.
   Keep that version for as long as format 1 exists.
-- The library runs `watchy socket --json` and `watchy start --json` to find the daemon. Because the
-  library and the command-line tool can come from different releases and these answers have no
-  version, never change these commands, their options, or `socket` in their answers. If either
-  command fails, the last line on stderr has the `error`.
+- The library runs `watchy socket --json` to find the daemon. Because the library and the
+  command-line tool can come from different releases and this response has no version, never change
+  this command, its options, or `socket` in its response. If the command fails, the last line on
+  stderr has the `error`.
 
 ## The state file
 

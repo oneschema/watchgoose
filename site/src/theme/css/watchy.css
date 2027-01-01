@@ -3,38 +3,45 @@
 /* --- Colors and fonts --- */
 
 :root {
-    --md-text-font: "Noto Sans", system-ui, sans-serif;
+    --md-text-font: "Alegreya Sans", system-ui, sans-serif;
     --md-code-font: "Lilex", ui-monospace, monospace;
+    --heading-font: "Marcellus", "Alegreya Sans", serif;
+    --field: #12306b;
+    --gold: #f2c14e;
 }
 
 [data-md-color-scheme="default"] {
     --paper: #ffffff;
-    --band: #edf5ef;
-    --band-strong: #d9e9de;
-    --line: #b4c9bb;
-    --tick: #7f9a88;
-    --ink: #15241c;
-    --ink-soft: #4c6155;
-    --mark: #0b6a40;
-    --added: #0a5aa6;
-    --changed: #8a4d00;
-    --removed: #a51d5a;
-    --string: #35586f;
+    --band: #eef2f8;
+    --band-strong: #d8e3f5;
+    --line: #bccae3;
+    --tick: #7a8fb8;
+    --ink: #14203a;
+    --ink-soft: #495a7d;
+    --mark: #17408f;
+    --green: #0a5f44;
+    --yellow: #704805;
+    --red: #a91e4c;
+    --cyan: #00688e;
+    --blue: #3a3cc0;
+    --string: #2f5b74;
 }
 
 [data-md-color-scheme="slate"] {
-    --paper: #1f2b25;
-    --band: #293730;
-    --band-strong: #35463d;
-    --line: #475f52;
-    --tick: #7a9585;
-    --ink: #dfe8e3;
-    --ink-soft: #adbfb4;
-    --mark: #93cfae;
-    --added: #93c3f7;
-    --changed: #e8b566;
-    --removed: #f08db3;
-    --string: #b3cddd;
+    --paper: #0c1a36;
+    --band: #132649;
+    --band-strong: #1e3866;
+    --line: #304a7c;
+    --tick: #6f88bb;
+    --ink: #e8eefb;
+    --ink-soft: #aebede;
+    --mark: #f2c14e;
+    --green: #a3dba4;
+    --yellow: #f2c14e;
+    --red: #ea93a6;
+    --cyan: #6fd4f5;
+    --blue: #9ba9ff;
+    --string: #a9cfe6;
 }
 
 /* <llm-prose>
@@ -47,8 +54,9 @@
     --md-default-fg-color--lightest: var(--band-strong);
     --md-default-bg-color: var(--paper);
     --md-default-bg-color--light: var(--paper);
-    --md-primary-fg-color: var(--mark);
-    --md-primary-bg-color: var(--paper);
+    --md-primary-fg-color: var(--field);
+    --md-primary-bg-color: #ffffff;
+    --md-primary-bg-color--light: #c9d8f3;
     --md-accent-fg-color: var(--mark);
     --md-accent-fg-color--transparent: var(--band-strong);
     --md-accent-bg-color: var(--paper);
@@ -91,8 +99,8 @@
 }
 
 .md-typeset {
-    font-size: 0.8rem;
-    line-height: 1.65;
+    font-size: 0.92rem;
+    line-height: 1.55;
     letter-spacing: 0;
 }
 
@@ -104,25 +112,27 @@
 }
 
 .md-typeset h1 {
-    font-family: var(--md-code-font-family);
-    font-size: 1.55rem;
-    font-weight: 500;
-    line-height: 1.25;
-    margin-bottom: 0.8em;
-    letter-spacing: -0.03em;
+    font-family: var(--heading-font);
+    font-size: 1.8rem;
+    font-weight: 400;
+    line-height: 1.2;
+    margin-bottom: 0.7em;
+    color: var(--ink);
+    letter-spacing: 0;
     text-wrap: balance;
 }
 
 .md-typeset h2 {
-    margin-top: 2.2em;
-    font-size: 1.2rem;
-    font-weight: 650;
-    letter-spacing: -0.01em;
+    margin-top: 2em;
+    font-family: var(--heading-font);
+    font-size: 1.35rem;
+    font-weight: 400;
+    letter-spacing: 0;
 }
 
 .md-typeset h3 {
     font-size: 0.95rem;
-    font-weight: 650;
+    font-weight: 700;
 }
 
 /* <llm-prose>
@@ -182,6 +192,39 @@
     user-select: none;
 }
 
+/* <llm-prose>
+   The colors of recorded output. Pygments joins all styles of a piece of text into one name,
+   such as `-Color-Bold-Green`.
+   </llm-prose> */
+.highlight .-Color[class*="-Bold"] {
+    font-weight: 700;
+}
+
+.highlight .-Color[class*="-Faint"] {
+    color: var(--ink-soft);
+    opacity: 1;
+}
+
+.highlight .-Color[class$="-Green"] {
+    color: var(--green);
+}
+
+.highlight .-Color[class$="-Yellow"] {
+    color: var(--yellow);
+}
+
+.highlight .-Color[class$="-Red"] {
+    color: var(--red);
+}
+
+.highlight .-Color[class$="-Cyan"] {
+    color: var(--cyan);
+}
+
+.highlight .-Color[class$="-Blue"] {
+    color: var(--blue);
+}
+
 .md-typeset p:has(> .md-button) {
     display: flex;
     flex-wrap: wrap;
@@ -191,7 +234,7 @@
 
 .md-typeset .md-button {
     padding: 0.5em 1.1em;
-    font-weight: 600;
+    font-weight: 700;
     color: var(--mark);
     background: none;
     border: 1px solid currentcolor;
@@ -206,9 +249,9 @@
 
 .md-typeset .md-button--primary,
 .md-typeset .md-button--primary:is(:hover, :focus) {
-    color: var(--paper);
-    background-color: var(--mark);
-    border-color: var(--mark);
+    color: var(--field);
+    background-color: var(--gold);
+    border-color: var(--gold);
 }
 
 .js .md-typeset .tabbed-labels::before {
@@ -219,11 +262,12 @@
 /* --- Header --- */
 
 /* <llm-prose>
-   The lower edge is a scale. The hairline on it shows how far down the page you are.
+   The lower edge is a row of tiles. The gold ones show how far down the page you are.
    </llm-prose> */
 
 .md-header {
-    border-bottom: 1px solid var(--tick);
+    color: #ffffff;
+    background-color: var(--field);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
 }
@@ -232,28 +276,30 @@
     box-shadow: none;
 }
 
-.md-header::before {
+.md-header::before,
+.md-header::after {
     position: absolute;
-    inset: auto 0 0;
-    height: 0.4rem;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 0.25rem;
     pointer-events: none;
     content: "";
-    background:
-        repeating-linear-gradient(to right, var(--tick) 0 1px, transparent 1px 5rem),
-        repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 0.5rem) bottom / 100% 0.2rem no-repeat;
+    background: repeating-linear-gradient(to right, var(--tile) 0 0.25rem, transparent 0.25rem 0.35rem);
+}
+
+.md-header::before {
+    --tile: #2b559f;
+}
+
+.md-header::after {
+    --tile: var(--gold);
+    width: 0;
 }
 
 @media (prefers-reduced-motion: no-preference) {
     @supports (animation-timeline: scroll()) {
         .md-header::after {
-            position: absolute;
-            bottom: -0.15rem;
-            left: 0;
-            width: 2px;
-            height: 0.7rem;
-            pointer-events: none;
-            content: "";
-            background-color: var(--mark);
             animation: read linear both;
             animation-timeline: scroll(root);
         }
@@ -262,25 +308,27 @@
 
 @keyframes read {
     to {
-        left: calc(100% - 2px);
+        width: 100%;
     }
 }
 
-.md-header__topic:first-child {
-    font-family: var(--md-code-font-family);
-    font-weight: 600;
+.md-header :is(.md-header__button, .md-header__title, .md-source, .md-search__icon) {
+    color: #ffffff;
 }
 
-.logo__mark {
-    fill: var(--mark);
+.md-header__topic:first-child {
+    font-family: var(--heading-font);
+    font-size: 1rem;
+    font-weight: 400;
 }
 
 .md-tabs {
-    border-bottom: 1px solid var(--line);
+    color: #ffffff;
+    background-color: var(--field);
 }
 
 .md-tabs__item--active {
-    border-bottom: 3px solid var(--mark);
+    border-bottom: 0.2rem solid var(--gold);
 }
 
 /* <llm-prose>
@@ -293,7 +341,7 @@
 /* --- Navigation --- */
 
 /* <llm-prose>
-   Each entry has a tick, and the current one has a long tick.
+   Each entry has a small tile, and the current one is gold.
    </llm-prose> */
 
 .md-nav__list {
@@ -367,31 +415,32 @@
 
 .md-nav__link[href]::before {
     position: absolute;
-    top: calc(0.28rem + 0.65em);
-    left: 0;
-    width: 0.5rem;
-    height: 1px;
+    top: calc(0.28rem + 0.5em);
+    left: 0.1rem;
+    width: 0.3rem;
+    height: 0.3rem;
     content: "";
-    background-color: var(--tick);
+    background-color: var(--line);
 }
 
 .md-nav--secondary .md-nav__link[href]::before {
-    top: calc(0.2rem + 0.65em);
-}
-
-.md-nav--secondary .md-nav .md-nav__link[href]::before {
-    width: 0.25rem;
+    top: calc(0.2rem + 0.5em);
 }
 
 .md-nav .md-nav__item .md-nav__link--active[href]::before {
-    width: 0.9rem;
-    height: 3px;
-    margin-top: -1px;
-    background-color: var(--mark);
+    top: calc(0.28rem + 0.4em);
+    left: 0;
+    width: 0.5rem;
+    height: 0.5rem;
+    background-color: var(--gold);
+}
+
+.md-nav--secondary .md-nav__item .md-nav__link--active[href]::before {
+    top: calc(0.2rem + 0.4em);
 }
 
 .md-nav .md-nav__item .md-nav__link--active {
-    font-weight: 650;
+    font-weight: 700;
     background: none;
 }
 
@@ -412,7 +461,7 @@
 
 .md-typeset table:not([class]) th {
     padding: 0.5em 1em;
-    font-weight: 650;
+    font-weight: 700;
     vertical-align: bottom;
     background-color: var(--band);
 }
@@ -452,6 +501,44 @@
     white-space: pre-wrap;
 }
 
+.md-typeset .messages .message {
+    display: block;
+    padding-left: 2ch;
+    text-indent: -2ch;
+}
+
+@media screen and (min-width: 45em) {
+    .md-typeset .messages .part {
+        white-space: nowrap;
+    }
+}
+
+.md-typeset .messages .message + .message {
+    margin-top: 0.5em;
+}
+
+.md-typeset .messages .sent {
+    font-weight: 700;
+    color: var(--blue);
+}
+
+.md-typeset .messages .received {
+    font-weight: 700;
+    color: var(--red);
+}
+
+.md-typeset :is(.messages, .language-json) .nt {
+    color: var(--mark);
+}
+
+.md-typeset :is(.messages, .language-json) .s2 {
+    color: var(--green);
+}
+
+.md-typeset :is(.messages, .language-json) :is(.kc, .mi, .mf) {
+    color: var(--cyan);
+}
+
 /* --- Notes --- */
 
 .md-typeset :is(.admonition, details)[class] {
@@ -466,17 +553,17 @@
 }
 
 .md-typeset :is(.warning, .limit)[class] {
-    --kind: var(--changed);
+    --kind: var(--yellow);
 }
 
 .md-typeset :is(.danger, .failure, .bug)[class] {
-    --kind: var(--removed);
+    --kind: var(--red);
 }
 
 .md-typeset :is(.admonition, details) > :is(.admonition-title, summary) {
     padding: 0 1.3rem;
     margin: 0 0 0.5em;
-    font-weight: 650;
+    font-weight: 700;
     color: var(--kind);
 }
 
@@ -499,12 +586,12 @@
 .md-typeset :is(.admonition, details) > .admonition-title::after {
     display: inline-block;
     width: 100%;
-    height: 0.4rem;
+    height: 0.3rem;
     margin: 0 -100% 0 0.6rem;
     vertical-align: middle;
     content: "";
-    background: repeating-linear-gradient(to right, var(--kind) 0 1px, transparent 1px 0.5rem);
-    opacity: 0.55;
+    background: repeating-linear-gradient(to right, var(--kind) 0 0.3rem, transparent 0.3rem 0.4rem);
+    opacity: 0.3;
 }
 
 .md-typeset .limit > :is(.admonition-title, summary)::before {
@@ -526,7 +613,7 @@
 
 .md-typeset em:is(.yes, .partly, .no, .unknown) {
     font-style: normal;
-    font-weight: 600;
+    font-weight: 700;
     white-space: nowrap;
 }
 
@@ -536,7 +623,7 @@
 }
 
 .md-typeset em.yes {
-    color: var(--added);
+    color: var(--green);
 }
 
 .md-typeset em.yes::before {
@@ -544,7 +631,7 @@
 }
 
 .md-typeset em.partly {
-    color: var(--changed);
+    color: var(--yellow);
 }
 
 .md-typeset em.partly::before {
@@ -552,7 +639,7 @@
 }
 
 .md-typeset em.no {
-    color: var(--removed);
+    color: var(--red);
 }
 
 .md-typeset em.no::before {
@@ -567,161 +654,80 @@
     content: "–";
 }
 
-/* --- Lists of changes, and the scale that they are on --- */
-
-.md-typeset ul.changes {
-    max-width: none;
-    margin: 1em 0;
-    font-size: 0.72rem;
-    list-style: none;
-}
-
-.md-typeset .changes .change {
-    display: flex;
-    gap: 0.6rem;
-    align-items: baseline;
-    padding: 0.2rem 0;
-    margin: 0;
-    color: var(--kind);
-    border-bottom: 1px solid var(--line);
-}
-
-.change--added,
-.scale__tick--added {
-    --kind: var(--added);
-}
-
-.change--changed,
-.scale__tick--changed {
-    --kind: var(--changed);
-}
-
-.change--removed,
-.scale__tick--removed {
-    --kind: var(--removed);
-}
-
-.change__tick,
-.change__sign {
-    font-family: var(--md-code-font-family);
-}
-
-.change__tick {
-    min-width: 2ch;
-    color: var(--ink-soft);
-    text-align: right;
-}
-
-.change__sign {
-    font-weight: 700;
-}
-
-.change__kind {
-    min-width: 3.4rem;
-}
-
-.md-typeset .change code {
-    min-width: 0;
-    padding: 0;
-    overflow-wrap: anywhere;
-    background: none;
-}
-
-.md-typeset .scale {
-    margin: 1.6em 0;
-}
-
-.scale__ruler {
-    display: flex;
-    align-items: flex-start;
-    height: 3rem;
-}
-
-/* <llm-prose>
-   The line at the top of each tick makes the edge of the ruler.
-   </llm-prose> */
-.scale__tick {
-    position: relative;
-    flex: 1;
-    height: 100%;
-    border-top: 1px solid var(--line);
-}
-
-.scale__tick--answered {
-    border-top: 3px solid var(--ink);
-}
-
-.scale__tick::after {
-    position: absolute;
-    top: 0;
-    right: 0;
-    width: 1px;
-    height: 0.5rem;
-    content: "";
-    background-color: var(--tick);
-}
-
-.scale__tick--asked::after {
-    width: 2px;
-    height: 100%;
-    background-color: var(--ink);
-}
-
-.scale__tick:is(.scale__tick--added, .scale__tick--changed, .scale__tick--removed)::after {
-    width: 4px;
-    height: 1.6rem;
-    background-color: var(--kind);
-}
-
-.scale__tick--asked:is(.scale__tick--added, .scale__tick--changed, .scale__tick--removed)::after {
-    height: 100%;
-}
-
-.scale__questions {
-    display: flex;
-    gap: 1rem;
-    justify-content: space-between;
-    padding-left: calc(var(--asked) / var(--ticks) * 100%);
-    font-size: 0.72rem;
-    line-height: 1.5;
-}
-
-.md-typeset .scale__questions p {
-    max-width: 14rem;
-    margin: 0.3rem 0 0;
-}
-
-.scale__questions p:last-child {
-    text-align: right;
-}
-
-.scale__questions strong {
-    display: block;
-    font-family: var(--md-code-font-family);
-    font-weight: 600;
-}
-
 /* --- Home page --- */
 
 .md-main__inner:has(.home) {
-    max-width: 48rem;
-}
-
-.md-typeset.home h1 {
-    margin-bottom: 0.5em;
-    font-size: clamp(1.55rem, 6vw, 2.4rem);
-}
-
-.home > h1 {
     max-width: none;
+    margin-top: 0;
 }
 
-.md-typeset.home > h1 + p {
-    font-size: 0.95rem;
+.md-typeset.home {
+    padding-top: 0;
+    margin: 0;
 }
 
-.home h1 .headerlink {
+.md-typeset.home::before {
     display: none;
+}
+
+/* <llm-prose>
+   Otherwise, this empty link takes a line of its own above the picture.
+   </llm-prose> */
+.home > #__skip {
+    position: absolute;
+}
+
+.md-typeset.home > :not(.hero) {
+    max-width: 46rem;
+    margin-inline: auto;
+    padding-inline: 0.8rem;
+}
+
+.md-typeset .hero {
+    padding: 2.2rem max(0.8rem, calc((100% - 58rem) / 2)) 2.4rem;
+    margin-bottom: 2rem;
+    color: #ffffff;
+    background: var(--field) url("../../static/goose.svg") right max(0rem, calc((100% - 58rem) / 2)) center / auto 100% no-repeat;
+}
+
+.md-typeset .hero > * {
+    max-width: 27rem;
+}
+
+.md-typeset .hero h1 {
+    margin-bottom: 0.4em;
+    font-size: clamp(1.9rem, 5vw, 2.9rem);
+    line-height: 1.08;
+    color: #ffffff;
+}
+
+.md-typeset .hero p {
+    font-size: 1rem;
+    line-height: 1.5;
+}
+
+.md-typeset .hero a:not(.md-button) {
+    color: var(--gold);
+}
+
+.md-typeset .hero .md-button:not(.md-button--primary) {
+    color: #ffffff;
+    background: none;
+}
+
+.hero .headerlink {
+    display: none;
+}
+
+/* <llm-prose>
+   Below this width, the goose stands under the text instead of beside it.
+   </llm-prose> */
+@media screen and (max-width: 59.984375em) {
+    .md-typeset .hero {
+        padding-bottom: 82vw;
+        background-position: center bottom;
+        background-size: 100% auto;
+    }
 }
 
 /* --- Footer --- */

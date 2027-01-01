@@ -1,0 +1,10 @@
+$ watchy doctor
+[33;1m▲[0m [33;1m1 warning[0m · [2m11 checks[0m
+
+[33;1m▲[0m [1mProject settings[0m
+  The [36m.watchmanconfig[0m of ~/project has changed since the watch began.
+  Watchy only reads it when a watch begins, so the changes have no effect yet.
+  [36;1m→[0m Watch the directory again. This deletes its triggers, and programs that use
+    it start from the beginning:
+      [36mwatchy unwatch ~/project[0m
+      [36mwatchy watch ~/project[0m

@@ -2,113 +2,124 @@
 
 # Platforms and containers
 
-Watchy runs on Linux, macOS, illumos, and Windows. For kernel details, see `docs/design.md` and
-`docs/platform-defects.md` in the repository.
+Watchy runs on Linux, macOS, illumos, and Windows. For kernel details, see
+[`docs/design.md`](https://github.com/watchgoose-dev/watchgoose/blob/main/docs/design.md) and
+[`docs/platform-defects.md`](https://github.com/watchgoose-dev/watchgoose/blob/main/docs/platform-defects.md)
+in the repository.
 
-| System | What reports changes | Most important limitation | What to look at |
+| System | Event source | Main limitation | Diagnostic commands |
 | --- | --- | --- | --- |
-| Linux | inotify | Watch, instance, and queue limits; queries look at every path on `vfat` and `exfat` | `watchy doctor`, `watchy root-status` |
-| macOS | FSEvents and kqueue | Late events and writes to files that are still open | `watchy watchman debug-root-status` |
-| illumos | Event ports | Newly watched paths can miss changes for at least 30 seconds; `process.max-port-events` | `watchy root-status` |
-| Windows | Operating-system events and the volume's change journal | Unfinished; FAT32 and exFAT unsupported; can miss some changes without a change journal | `watchy root-status`, `watchy watchman debug-watcher-info` |
+| Linux | inotify | Kernel limits on inotify watches, instances, and queued events; `vfat` and `exfat` [need full crawls](#full-crawls) | `watchy doctor`, `watchy root-status` |
+| macOS | FSEvents and kqueue | Queries can miss late events and writes to open files | `watchy watchman debug-root-status` |
+| illumos | Event ports | Watchy can miss changes to newly watched paths for at least 30 seconds; event ports are limited by `process.max-port-events` | `watchy root-status` |
+| Windows | Operating-system events and the volume's change journal | FAT32, exFAT, and network file systems aren't supported; watchy can miss changes without a [change journal](#journal) | `watchy root-status`, `watchy watchman debug-watcher-info` |
 
 ## Linux { #linux }
 
-Watchy uses inotify on Linux, which has three kernel limits. In a container, all three limits
-belong to the host.
+On Linux, watchy uses inotify. The kernel sets fairly conservative limits by default, which you may
+need to increase. If you're in a container, the limits need to be set on the host.
 
-- **`fs.inotify.max_user_watches`.** Each watched directory needs one inotify watch. When the
-  limit is used up, watchy looks at the remaining directories itself, so queries get slower and
-  subscriptions hear about changes late. Check it with
-  [`watchy doctor`](troubleshooting.md#doctor), and raise it with `watchy doctor --fix` (which
-  uses `sudo` after asking).
-- **`fs.inotify.max_user_instances`.** Each watched directory tree needs one inotify instance.
-  When the limit is used up, no further directory tree can be watched. Check and raise it with
-  `watchy doctor` and `watchy doctor --fix`.
-- **`fs.inotify.max_queued_events`.** If a burst has more events than the queue holds, the kernel
-  drops some of them, and watchy has to _crawl_ (read the whole tree) again. Check
-  `watchy root-status` for lost events, and raise this limit if bursts overflow the queue. A
-  higher value only applies to watches that begin after the change.
+- **`fs.inotify.max_user_watches`.** Each watched directory needs an inotify watch. Past this
+  limit, watchy looks at the remaining directories itself, so queries slow down and subscriptions
+  receive changes late.
+- **`fs.inotify.max_user_instances`.** Each watched directory tree needs an inotify instance. Past
+  this limit, watchy can't watch any more directory trees.
+- **`fs.inotify.max_queued_events`.** If a burst of changes overflows the queue, the kernel drops
+  events and watchy reads the whole directory tree again (a _crawl_). To check for lost events, run
+  `watchy root-status`, and raise this limit if overflows keep happening.
 
-If you want to raise a limit yourself, `watchy doctor` prints commands like these for an
-administrator:
+To check or raise the watch and instance limits, run [`watchy doctor`](troubleshooting.md#doctor)
+and `watchy doctor --fix`. To have existing watches pick up the new limits, restart watchy.
+
+To raise limits yourself, run:
 
 ```console
 echo fs.inotify.max_user_watches=1048576 | sudo tee /etc/sysctl.d/99-watchy-max_user_watches.conf
 sudo sysctl -p /etc/sysctl.d/99-watchy-max_user_watches.conf
 ```
 
-Mounts below a root are watched unless you [ignore](settings.md#ignores) them.
+Watchy watches file systems mounted below a watched directory unless you
+[ignore](settings.md#ignores) them. If the mounted file system doesn't report every change, watchy
+refuses to watch the directory by default (see [File systems that need full crawls](#full-crawls)).
 
 ## macOS { #macos }
 
-On macOS, normal queries can miss [late events](troubleshooting.md#late) and writes to files that
-are still open, and nothing in a query's answer shows that either happened.
+By default, due to platform bugs, queries on macOS can miss [late events](troubleshooting.md#late)
+and writes to open files. This limitation is not indicated in query responses.
 
-- **Late events.** After a short burst of changes, late events arrived less than a millisecond
-  later in our tests, but they can be minutes late when one very busy process puts the system far
-  behind.
-- **Writes to open files.** Changes written to a file that is still open aren't seen until the
-  file closes.
+- **Late events.** Events usually arrive almost immediately, but under heavy file system load they
+  can be delayed by several minutes.
+- **Writes to open files.** Watchy doesn't see writes to an open file until it's closed.
 
-A [crawl per query](settings.md#crawl) finds both because it reads the metadata of the whole tree
-each time. On an M1 Mac mini, reading the metadata of the tree took about 0.1 seconds for 30,000
-files and 1 second for 120,000 files.
+To include these changes in every query, turn on a [crawl per query](settings.md#crawl), which reads
+the whole directory tree's metadata on every query. For examples of how long this takes, see
+[Query performance](guarantees.md#cost).
 
-Watchy also has two smaller limits on macOS:
+Other limits on macOS:
 
-- **Open directories.** On APFS, watchy keeps directories open up to `max-open-directories`
-  ([settings](settings.md#user)). By default, this limit is the smallest of a quarter of
-  the files the daemon can have open, an eighth of `kern.maxfiles`, and 8,192. Past that limit,
-  or on HFS+, the deletion of a file that has ever had several hard links isn't seen until the
-  next _background check_. You can inspect `unregistered` in
-  `watchy watchman debug-root-status /path/to/root`.
-- **Path length.** A directory whose path has 1,024 bytes or more can't be watched.
+- **Open directories.** On APFS, watchy keeps directories open up to `max-open-directories` in your
+  [settings](settings.md#user). On HFS+, or past that limit on APFS, watchy misses the deletion of a
+  file that has ever had several hard links until the next [background
+  check](guarantees.md#uncovered). Until then, watchy still treats the file as present. For example,
+  a build that depends on the deleted file can succeed, although it should fail.
+
+  The default is the smallest of a quarter of the daemon's open-file limit, an eighth of
+  `kern.maxfiles`, and 8,192. Under launchd, the daemon can open 10,240 files, giving a default of
+  2,560.
+
+  To check for directories past the limit, run `watchy watchman debug-root-status /path/to/root` and
+  inspect `unregistered`. If you use Buck2 on a directory tree with more than about 2,500
+  directories, raise `max-open-directories` in `config.toml` (for example,
+  `max-open-directories = 8000`).
+
+- **Path length.** Watchy can't watch a directory whose path is 1,024 bytes or longer.
+
+To watch Desktop, Documents, or network and external volumes from a [service](cli.md#daemon)
+installed with `watchy install`, allow `watchy` in System Settings under Privacy & Security and
+restart the daemon.
 
 ## illumos { #illumos }
 
-We test watchy on ZFS with event ports, which are limited by `process.max-port-events`. Keep
-these behaviors in mind on illumos:
+Watchy is tested on ZFS and uses event ports, which are limited by `process.max-port-events`.
 
-- **Newly watched paths.** Newly watched paths can miss changes that were already in progress
-  until a check runs at least 30 seconds later. Because checks only run while the directory is in
-  use, the first query after a long pause can return an old state for newly watched paths.
-- **Files with more than eight hard links.** Files with more than eight hard links generate no
-  events, so queries look at them each time.
-- **Non-zero `ftruncate`.** Calling `ftruncate` to a size other than zero generates no event.
-- **Chroots.** In a chroot without `kstat` or `/etc/mnttab`, queries crawl and return a complete
-  list.
-- **Zones sharing a home directory.** Zones that share a home directory aren't told apart, so
-  only one of them can use watchy at a time.
+- **Newly watched paths.** Changes made while watchy starts watching a path can take 30 seconds or
+  more to show up in queries. If you haven't queried a directory recently, the first response
+  can also be out of date.
+- **Files with more than eight hard links.** Changes generate no events, so watchy looks at these
+  files on every query.
+- **Non-zero `ftruncate`.** Calling `ftruncate` to a non-zero size generates no event.
+- **Chroots.** Without `kstat` or `/etc/mnttab`, watchy crawls the directory tree on every query and
+  returns a complete list of matching paths.
+- **Zones sharing a home directory.** Only one zone can use watchy at a time.
 
 ## Windows { #windows }
 
-**Windows support isn't finished.** All commands work, but watchy hasn't been used much on Windows
-yet. NTFS and ReFS work, while FAT32 and exFAT aren't supported.
+On Windows, watchy supports NTFS and ReFS (Dev Drives). FAT32, exFAT, and network file systems
+aren't supported. We have tested watchy on Windows 11 on ARM64.
 
-Clients talk to the daemon over a named pipe instead of a Unix domain socket. Clients such as jj
-need [`watchman.exe`](watchman/index.md#setup) on `PATH`, copied or symlinked from `watchy.exe`
-rather than wrapped in a `.cmd` or `.bat` file. Requests accept `/` or `\` with a drive letter,
-and answers use `/` with the volume's casing.
+- Clients such as jj need the [`watchman.exe`](watchman/index.md#setup) launcher. To create it,
+  run `watchy install`.
+- You can pass paths with a drive letter using `/` or `\`. Responses use `/` with the volume's
+  casing.
+- The daemon stops when you log out.
+- If you run `watchy start` from an editor or a build system, the daemon can stop when that program
+  exits. To avoid this, run `watchy install`.
+- Directories above a watched directory can't be renamed.
+- Watchy doesn't see writes to an open file until it's closed or flushed.
+- Directories created by OneDrive or ProjFS can appear unreadable to watchy.
+- To update `watchy.exe`, run `watchy stop` first and `watchy start` afterwards.
 
-Administrator daemons (including those started in administrator SSH sessions) use a separate named
-pipe and separate files, and they restrict `--statefile` to their own state directory:
+A daemon started as an administrator (including from an administrator's SSH session) uses a separate
+named pipe and separate files.
 
 | | Normally | As administrator |
 | --- | --- | --- |
-| State file, log | `%LOCALAPPDATA%\watchy` | `%ProgramData%\watchy-<your security ID>` |
+| State file and log | `%LOCALAPPDATA%\watchy` | `%ProgramData%\watchy-<your security ID>` |
 | Config file | `%APPDATA%\watchy\config.toml` | `%ProgramData%\watchy-<your security ID>\watchy\config.toml` |
 
-Good to know:
-
-- The daemon ends when you log out.
-- If an editor or build system starts the daemon in a job object, the daemon can end together with
-  that program, and the next command starts a new one.
-- No directory above a watched directory can be renamed while the directory is watched.
-- A write to a file that is held open isn't seen until the file is closed or flushed.
-- Directories that OneDrive or ProjFS create can show as unreadable.
-- A daemon that an administrator started can't be used by your normal programs, and the other way
-  around.
+Regular and administrator programs can't share a daemon. Because the installed service runs without
+administrator rights, `watchy install` and `watchy uninstall` fail in an elevated shell, and
+`watchy start` starts a separate administrator daemon.
 
 ??? note "Triggers on Windows"
 
@@ -116,60 +127,91 @@ Good to know:
 
 ### The change journal { #journal }
 
-Watchy reads the volume's change journal to catch changes that directory events can miss. For
-example, one program writes `dir\file` while another renames `dir`. Without the journal, watchy
-can miss that write until something else happens to the file, and on ReFS it can show a deleted
-file until the next check. If a volume has no journal, `watchy root-status` warns you.
+Windows can record each change on a volume in a _change journal_, which watchy reads in addition to
+events. Whether a volume has one by default depends on the volume:
 
-First, run `watchy watchman debug-watcher-info C:\src\repo` and inspect `watchy_journal` to see
-whether the volume already has a journal. Then decide whether to create one, because watchy never
-creates a journal on its own and doesn't require one. If a volume already has a journal and
-`dropped_records` in `debug-watcher-info` grows, a larger journal helps.
+- **The system drive**, usually `C:`, normally has a journal, because Windows features such as
+  search indexing create it.
+- **Other drives, including Dev Drives,** have no journal when they're new. They get one once a
+  program or an administrator creates it.
 
-To create a 32 MiB journal on `D:`, run this command as administrator (watchy notices a new
-journal after 30 seconds or more):
+Watchy works without a journal, but it can miss a write to `dir\file` while another program renames
+`dir`. On ReFS, it can also keep showing a deleted file until the next [background
+check](guarantees.md#uncovered).
+
+To find out whether watchy is using a journal, run `watchy root-status`. If the volume has no
+journal, the command prints a warning. Watchy never creates a journal itself. To create a 32 MiB
+journal on `D:`, run this command as an administrator:
 
 ```powershell
 fsutil usn createjournal m=33554432 a=8388608 D:
 ```
 
+Watchy takes at least 30 seconds to notice a new journal.
+
+The journal has a fixed size. During heavy file activity, Windows can discard old records before
+watchy reads them. To check for this, run `watchy watchman debug-watcher-info C:\src\repo` and look
+at `dropped_records`. If the number keeps growing, create a larger journal.
+
 ## Containers and sandboxes { #containers }
 
-A container that shares your home directory, such as distrobox or toolbox, gets a daemon of its
-own automatically under `containers/<name>` in the state directory.
+A container sharing your home directory, such as distrobox or toolbox, uses its own state directory
+under `containers/<name>`. To start its daemon, run `watchy start` inside the container.
 
-- The host daemon and the container daemon both see all changes, but they have separate watches
-  and triggers.
-- When you switch jj between the host and a container, the first answer is a complete list
-  because the other daemon answered last, and the answers after it are fast again.
-- A container that is recreated with Docker or a plain `podman run` starts without watches,
-  because its ID is new.
-- State directories of containers that are gone are never deleted.
+Inside Docker, Podman, or distrobox, `watchy install` fails and `watchy start` ignores any host
+service. To create `watchman` without installing a service, run
+`watchy install --no-service`.
 
-Sandboxes and shared home directories behave differently:
+In containers:
 
-- In a sandbox, the command-line tool and `Watchy::connect` compare their `/` with the daemon's
-  `/`, and refuse to go on if they are different. When that happens, jj scans all files itself,
-  which is slow but correct.
-- If the first command runs inside a sandbox, the daemon starts there, and commands outside fail
-  until you run `watchy stop`.
-- Passing an explicit `--socket` (or `--unix-listener-path`) skips this comparison in the tool.
-- If several machines share a home directory over a network, only the first machine can use
-  watchy. Commands on the other machines fail after 20 seconds until you set `XDG_STATE_HOME` to
-  a local directory.
+- The host and container daemons both see all changes, but they have separate watches and triggers.
+- If you switch jj between the host and a container, the first query returns a complete list of
+  matching paths, and later queries are fast again.
+- Recreating a container with Docker or a plain `podman run` gives it a new ID, so watchy starts
+  without existing watches.
+- Watchy doesn't delete state directories for removed containers.
 
-## Network file systems { #network }
+Sandboxes and shared home directories:
 
-Network file systems generate no events for changes that other machines make, which is one reason
-watchy can't rely on events there. For safety, watchy looks at all paths there, including for
-changes made by this machine.
+- In a sandbox whose `/` differs from the daemon's `/`, the `watchy` command-line tool and the Rust
+  library's `Watchy::connect` refuse to connect, so jj scans all files itself. To connect anyway
+  from the tool, pass `--socket` or `--unix-listener-path`.
+- If you run `watchy start` inside a sandbox, commands outside the sandbox fail until you stop the
+  daemon with `watchy stop` and run `watchy start` outside.
+- If several machines share a home directory over a network, set `XDG_STATE_HOME` to a local
+  directory on each machine. Otherwise, only the first machine can run watchy, and `watchy start`
+  fails after 20 seconds on the others.
 
-- Normal queries look at every path, so they are as slow as scanning the directory directly, and
-  subscriptions wait for a check.
-- If the server doesn't answer, commands for that directory wait, while other directories go on
+## File systems that need full crawls { #full-crawls }
+
+Some file systems don't report every change, such as network file systems, FUSE, and `vfat` and
+`exfat` on Linux. Because watchy would have to read the whole directory tree on every query, it
+refuses to watch a directory on one of these file systems by default. It also refuses a directory if
+one of these file systems is mounted below it, and ends an existing watch if one is mounted later.
+
+On macOS, watchy needs to create temporary files on the watched directory's volume, so it also
+refuses read-only volumes, a directory that is a whole volume, and directories on another volume
+below the watched directory.
+
+If the mounted directory doesn't matter to your tools, add it to
+[`ignore_dirs`](settings.md#project). Otherwise, set `full-crawls` in your
+[settings](settings.md#user) and restart watchy:
+
+- To allow these file systems if they are mounted below a watched directory, use `"allow-nested"`.
+- To also allow watching a directory on one of these file systems, use `"allow"`.
+
+On Windows, `full-crawls` has no effect because FAT32, exFAT, and network file systems aren't
+supported there.
+
+### Network file systems { #network }
+
+If you allow a network file system:
+
+- Queries are as slow as scanning the directory yourself, and subscriptions receive changes late.
+- If the server doesn't respond, commands for that directory wait. Other watched directories keep
   working.
-- This machine's cache can lag seconds behind the server.
-- If the server's system clock is ahead of yours, changed files repeat until your system clock
-  catches up.
+- If another machine changes a file, watchy sees the change once your machine's cache is up to date.
+  This can take several seconds.
+- If the server's system clock is ahead of yours, watchy can report the same files repeatedly.
 
-Keep sources and `XDG_STATE_HOME` on a local disk.
+Keep `XDG_STATE_HOME` on a local disk.

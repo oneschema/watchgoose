@@ -2,16 +2,15 @@
 
 # Use watchy with jj
 
-Instead of scanning every file itself, jj can ask a file system monitor what changed. Because jj
-only talks to Watchman, you put watchy on `PATH` as `watchman`. We have tested this with jj on
-Linux and Windows, and the output below is from jj 0.48.0.
+To use watchy with jj, make watchy available on `PATH` as `watchman`, because jj only talks to
+Watchman.
 
-First, [install watchy](start.md). The steps below try watchy in one repository so you can undo the
-change easily.
+First, [install watchy](start.md). The steps below enable watchy in a single repository.
 
 ## Check your current setup
 
-Record what is there now so you can restore it later:
+Check whether `watchman` is already installed and what jj's current monitor setting is, so you
+can restore your setup later:
 
 ```console
 $ command -v watchman
@@ -19,109 +18,136 @@ $ jj config list fsmonitor
 Warning: No matching config key for: fsmonitor
 ```
 
-The first command prints nothing if no `watchman` is installed, or its path if one is. Never
-overwrite an existing `watchman`. The warning from the second command means nothing is set, so jj
-uses its default of `none`.
+The warning from `jj config list` means no monitor is set, so jj uses its default of `none`.
 
 !!! warning "Every Watchman client will use watchy"
 
-    Once `watchman` resolves to watchy, every program that runs `watchman` uses it, not only jj.
-    Don't use watchy with Git's `fsmonitor-watchman.sample` hook, because `git status` can miss
-    changes (see [using watchy with Git](watchman/index.md#git)). If you enabled that hook, turn it
-    off with `git config --local core.fsmonitor false`. For a trial, change `PATH` in one shell
-    only.
+    Once `watchman` resolves to watchy, every program that runs `watchman` uses it. Don't use
+    watchy with Git's `fsmonitor-watchman.sample` hook, because `git status` can miss changes
+    (see [using watchy with Git](watchman/compatibility-notes.md#git)). If you enabled that
+    hook, turn it off with `git config --local core.fsmonitor false`.
 
-## Put `watchman` on `PATH`
+    To try watchy without affecting other shells or tools, put `watchman` in a separate
+    directory and add it to `PATH` in a shell, as shown below.
 
-On Linux, macOS, and illumos, put a symlink in a new directory for one shell:
+## Start watchy
+
+Watchy doesn't start its daemon automatically when a client connects, so start it before using
+it with jj.
+
+To install and start watchy as a service, run `watchy install` from your normal login shell:
 
 ```bash
-mkdir -p ~/watchy-trial
-ln -s "$(command -v watchy)" ~/watchy-trial/watchman
-export PATH=~/watchy-trial:$PATH
+watchy install
 ```
 
-On Windows, jj needs a `watchman.exe` rather than a `.cmd` file. See "Keep using it" below.
+`watchy install` also creates `watchman` next to `watchy`. See
+[Running the daemon](cli.md#daemon) for how the service works on each operating system, or how
+to use another service manager.
 
-Check which program answers:
+If you're in a container or on Linux without systemd, or if you want to try watchy without
+installing a service, start the daemon in the background instead:
 
-```console
+```bash
+watchy start
+```
+
+If you didn't run `watchy install`, also make watchy available as `watchman`:
+
+- To put `watchman` next to `watchy` without installing a service, run
+  `watchy install --no-service`.
+- To try watchy in a shell, or if another `watchman` is already on `PATH`, add a directory
+  to the front of `PATH` in that shell and pass its absolute path to
+  `watchy install --no-service --watchman-dir`.
+
+For example, on Linux, macOS, and illumos:
+
+```bash
+mkdir -p "$HOME/watchy-trial"
+export PATH="$HOME/watchy-trial:$PATH"
+watchy install --no-service --watchman-dir "$HOME/watchy-trial"
+```
+
+On Windows, do the same with a directory at the front of `PATH`, and `watchy install` creates a
+`watchman.exe` launcher there.
+
+Check which program responds:
+
+```messages
 $ watchman version
 {"buildinfo":"watchy 0.1.0","version":"2026.12.14.00"}
 ```
 
-The `version` number is a Watchman version for clients that compare it, while `buildinfo` shows
-that watchy answered.
+`buildinfo` shows that watchy responded.
 
 ## Enable the monitor and check that it works
 
-Turn on the monitor in one repository and check its status:
+Turn on the monitor in a repository and check its status:
 
-```console
-$ jj config set --repo fsmonitor.backend watchman
-$ jj debug watchman status
-Watchman is enabled via `fsmonitor.backend`.
-Background snapshotting is disabled. Use `fsmonitor.watchman.register-snapshot-trigger` to control it.
-The watchman server seems to be installed and working correctly.
-Background snapshotting is currently inactive.
-$ jj status
-The working copy has no changes.
-Working copy  (@) : vqsupwkl 5205ea35 (empty) (no description set)
-Parent commit (@-): tynvmszp 9c50c33d main | one
-$ watchy root-status
-✓ ~/project is up to date
-  8 files in 9 directories · watched for 75 ms
-
-  Events   inotify · nothing lost
-  Queries  4 · usually under 1 ms · slowest under 1 ms
+```output
+site/outputs/jj-status.ansi
 ```
 
-`jj debug watchman status` already starts the daemon and the watch. `Queries` counts the questions
-jj has asked, so if that number goes up with each `jj status`, jj is using watchy.
+If the daemon isn't running, `jj debug watchman status` prints an error, while `jj status`
+silently falls back to scanning every file itself.
 
-Next, edit a tracked file, check that `jj status` shows it, and compare with
-`jj --config fsmonitor.backend=none status` (if the two outputs differ, see
-[stale results](troubleshooting.md#stale)).
+To confirm that jj is using watchy, check that the `Queries` count in `watchy root-status` goes
+up each time you run `jj status`.
 
-## Measure the speed
+Next, edit a tracked file and compare `jj status` with
+`jj --config fsmonitor.backend=none status`. If the outputs differ, see
+[stale results](troubleshooting.md#stale).
 
-The first `jj status` isn't faster, because watchy reads the whole tree once and jj scans all files
-too. The next jj command also scans all files after the daemon restarts, after a watch ends, or
-after you switch between the host and a container, because each has its own daemon (see
+## Measure performance
+
+After the first `jj status`, run `time jj status` two or three times and compare it with
+`time jj --config fsmonitor.backend=none status`. In a small repository, you won't see any
+speedup.
+
+The first `jj status` isn't faster, because watchy reads the whole directory tree once and jj
+scans all files too. The same happens after the daemon restarts, after watchy stops watching
+the repository, or when you switch between the host and a container (see
 [containers](platforms.md#containers)).
 
-After that first run, run `time jj status` two or three times and compare with
-`time jj --config fsmonitor.backend=none status`. We make no promise about the difference. It
-depends on the repository, and a small one sees none.
+## Enable permanently
 
-## Keep using it
+To use watchy in every repository:
 
-To make `watchman` available permanently, or on Windows:
+1. Run `watchy install`, if you haven't yet. It sets up the service, and creates the `watchman` program
+   that jj looks for (see [Make watchy available as `watchman`](watchman/index.md#setup)).
+2. Run `jj config set --user fsmonitor.backend watchman`.
 
---8<-- "site/includes/make-available.md"
-
-To use watchy in every repository, run `jj config set --user fsmonitor.backend watchman`.
-
-You can also have the daemon run `jj util snapshot` whenever files change by enabling
-`fsmonitor.watchman.register-snapshot-trigger`, which is off by default. When that setting is on,
+To have watchy run `jj util snapshot` whenever files change, enable
+`fsmonitor.watchman.register-snapshot-trigger`, which is off by default. If that setting is on,
 `watchy root-status` shows a trigger called `jj-background-monitor`.
 
 ## Limits
 
-- In jj 0.48, if jj's own scan sees a file before watchy watches its directory, jj can keep that
-  file after it is deleted, because jj doesn't list reported directories again. See
-  [clients that look at the disk](guarantees.md#disk-clients).
-- Watchy can miss a write through a hard link it has never seen, so `jj status` can look clean. See
-  [known limits](guarantees.md#limits).
-- If watchy can't be used, for example because it fails in a sandbox, jj scans all files itself,
-  which is slow but correct. For other problems, see [Find and fix problems](troubleshooting.md).
+- If jj scans a file before watchy starts watching its directory, and the file is then deleted,
+  jj 0.48 can keep treating it as present. To correct this, run
+  `jj --config fsmonitor.backend=none status`.
+- Watchy can miss writes through a hard link it hasn't seen, so `jj status` can report no
+  changes. See [known limits](guarantees.md#limits).
+- If jj can't use watchy, jj falls back to scanning the working copy itself. For example, this
+  happens inside a sandbox, or if watchy refuses a repository because the repository or one
+  of its directories is on a file system that doesn't report every change. Watchy refuses those
+  file systems by default. To check why a repository was refused, to allow watching it with the
+  `full-crawls` setting, or to diagnose other problems, see
+  [Troubleshooting](troubleshooting.md).
 
 ## Undo the change
 
 1. If you enabled background snapshotting, run
-   `jj config unset --repo fsmonitor.watchman.register-snapshot-trigger` and then run `jj status`
-   once to remove the trigger.
-2. Run `jj config unset --repo fsmonitor.backend`, or set your previous value again. Use `--user`
-   if you enabled the monitor for all repositories.
-3. Delete the `watchman` symlink you created, check `command -v watchman` again, and run
-   `watchy stop`. Stopping the daemon alone isn't enough, because jj starts it again.
+   `jj config unset --repo fsmonitor.watchman.register-snapshot-trigger` and then run
+   `jj status` once so jj removes the trigger.
+2. To turn off the monitor, run `jj config unset --repo fsmonitor.backend`, or set it back to
+   your previous value. If you enabled the monitor for all repositories, use `--user` instead
+   of `--repo`.
+3. If you don't use watchy for anything else, stop it and remove `watchman`:
+
+  - If you installed the service, run `watchy uninstall`.
+  - If you started the daemon with `watchy start`, run `watchy stop`, then
+    `watchy uninstall --no-service`. If you used a trial directory, also pass
+    `--watchman-dir "$HOME/watchy-trial"`.
+
+   Run `command -v watchman` to check your `PATH`.

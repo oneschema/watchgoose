@@ -2,40 +2,41 @@
 
 # Settings
 
-Watchy reads settings from your own configuration file and from each project's `.watchmanconfig`.
+Watchy reads settings from your configuration file and from each project's `.watchmanconfig`.
 
-## Which file should I change?
+## Configuration files
 
 | Scope | File | Format | Read by |
 | --- | --- | --- | --- |
-| All directories (your settings) | `~/.config/watchy/config.toml` | TOML, names with hyphens | Daemon only |
-| One project | `.watchmanconfig` in the watched directory | JSON, names with underscores, usually committed | Daemon (in-process library reads ignore rules only) |
+| All directories | `config.toml` in your [configuration directory](#user) | TOML, hyphens in names | Daemon only |
+| One project | `.watchmanconfig` in the watched directory | JSON, underscores in names | Daemon (the Rust library reads only ignore rules) |
 
-In the daemon, a value in the project's file replaces yours, except that both lists of ignored
-directories apply together. Neither file filters query results, because each query sets its own
-filter.
+Each watched directory is called a _root_. If a setting appears in both files, watchy uses the
+value from `.watchmanconfig`. The exception is ignored directories, where watchy combines both
+lists.
 
-`watchy root-status` shows a directory's ignored directories and triggers, and shows that each
-query reads the whole tree if that is turned on. Run `watchy --json root-status` to see every
-setting alongside its `source`.
+To see the settings in effect for a directory, run `watchy root-status`. To include every setting
+and its `source` field, run `watchy --json root-status`.
 
 ## User settings { #user }
 
-Where watchy looks for your settings depends on the operating system:
+Watchy looks for your configuration file in these locations:
 
-| Operating system | Your settings |
+| Operating system | Path |
 | --- | --- |
 | Linux, macOS, illumos | `$XDG_CONFIG_HOME/watchy/config.toml`, or `~/.config/watchy/config.toml` |
-| Windows | `%APPDATA%\watchy\config.toml` |
+| Windows | `%APPDATA%\watchy\config.toml`, or `~/.config/watchy/config.toml` if that file doesn't exist |
 | Windows, as administrator | `%ProgramData%\watchy-<your security ID>\watchy\config.toml` |
 
-You can pick another path with `--config-file`, which the command-line tool passes to any daemon
-it starts and to `start-daemon-with`. Pass `--config-file` when something else such as systemd
-starts the daemon, because it may not see `XDG_CONFIG_HOME`. The daemon logs which file it read
-(and `get-sockname` returns it in `watchy_config`), and every command warns if the daemon uses a
-different file than the tool.
+To use a different configuration file, pass `--config-file` to `watchy start`. To record the path
+in an installed service, pass `--config-file` to `watchy install`. If you run
+`watchy start --foreground` under your own service manager, pass `--config-file` explicitly,
+because the service manager may not see `XDG_CONFIG_HOME`.
 
-A small configuration looks like this:
+To see which file the daemon read, look in its log or check the `watchy_config` field in the
+`get-sockname` response.
+
+For example:
 
 ```toml
 idle-timeout = "2days"
@@ -44,47 +45,50 @@ settle = "50ms"
 
 | Setting | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `only-watch-directories-with` | List of names (at least one) | Not set | Only directories with at least one of these files or directories in them can be watched. `watch-project` also looks for these names. |
-| `ignore-dirs` | List of relative paths | `[]` | Directories left out of every watched directory; added to each project's `ignore_dirs`. |
+| `only-watch-directories-with` | List of names (at least one) | Not set | Watchy watches only directories that contain at least one of these files or directories. The `watch-project` command also looks for them. |
+| `ignore-dirs` | List of relative paths | `[]` | Directories to ignore in every watched directory, combined with each project's `ignore_dirs`. |
 | `settle` | Duration string | `"20ms"` | Default settle time before watchy reports changes. |
-| `idle-timeout` | Duration string or `"never"` | `"5days"` | How long an idle watch stays active before ending (`"never"` turns this off). |
-| `always-crawl` | Boolean | `false` | Makes every normal query read the metadata of every path. |
-| `max-open-directories` | Number | Chosen by watchy | Maximum directories kept open on macOS (`0` keeps none open). Accepted on every operating system so you can share one file. |
-| `start-daemon-with` | Program path | Not set | Program used to start the daemon instead of running it directly. |
+| `idle-timeout` | Duration string or `"never"` | `"5days"` | Watchy stops watching a root that has been unused for this long. A root with a subscription or a trigger is in use. To turn this off, set it to `"never"`. |
+| `full-crawls` | `"refuse"`, `"allow-nested"`, or `"allow"` | `"refuse"` | Whether to watch directories on file systems that don't report every change (see [File systems that need full crawls](platforms.md#full-crawls)). |
+| `always-crawl` | Boolean | `false` | If `true`, watchy reads the metadata of every path on every normal query (see [Full-tree crawls](#crawl)). |
+| `max-open-directories` | Number | Chosen by watchy | Maximum number of directories watchy keeps open on macOS. To keep no directories open, set this to `0`. Because only macOS keeps directories open this way, watchy accepts this setting without error on other operating systems, where it has no effect. |
 
-Durations need a unit, for example `"500ms"`, `"90s"`, or `"1h 30min"`. Watchy parses
-`config.toml` strictly, so a mistake stops a new daemon from starting and points to the line:
+Durations need a unit, for example `"500ms"`, `"90s"`, or `"1h 30min"`. If `config.toml` has an
+error, a new daemon won't start:
 
-``` { .text .messages }
-error: /home/alex/.config/watchy/config.toml:1: `settle` must be a string with a number and a unit, for example `settle = "20ms"`
-
-    settle = 20
+``` { .output .messages }
+site/outputs/settings-error.ansi
 ```
 
-A running daemon keeps its old settings, and commands still work with a warning.
+If a daemon is already running, it keeps its old settings, and `watchy` commands still work with a
+warning.
 
-When `only-watch-directories-with` is set, `watch-project` looks for those exact names in order
-instead of `.watchmanconfig`, `.hg`, `.git`, `.jj`, and `.svn`. It checks every directory up to
-`/` for each name before moving to the next, and fails if the matching directory also contains
-`.nowatchman`. Changing this setting doesn't end existing watches, but a new daemon won't restore
-watches it forbids. It isn't a security boundary, because the user can change `config.toml`.
+If you set `only-watch-directories-with`:
 
-The program in `start-daemon-with` can be a short wrapper script:
+- The `watch-project` command searches for those exact names in order instead of `.watchmanconfig`,
+  `.hg`, `.git`, `.jj`, and `.svn`. For each name, it checks every directory up to `/` before
+  trying the next name, and fails if the matching directory contains `.nowatchman`.
+- After a restart, watchy doesn't restore watches that don't match the new list.
+- This setting isn't a security boundary, because the user can change `config.toml`.
 
-```sh
-#!/bin/sh
-exec systemd-run --user --collect watchy daemon "$@"
-```
+The values for `full-crawls` are:
 
-To apply changes, run `watchy stop` and then `watchy start`. Watches and triggers come back, but
-every client receives a complete list once and each trigger runs once for all matching files. If
-the disk is full, free space first (see [state file troubleshooting](troubleshooting.md#state)).
-Run `watchy doctor` to check whether the running daemon has old settings.
+- `"refuse"`: the root and all directories below it must be on file systems that report every
+  change. This is the default.
+- `"allow-nested"`: directories below the root may be on file systems that don't report every
+  change, but the root itself can't.
+- `"allow"`: both the root and directories below it may be on file systems that don't report every
+  change.
+
+To apply changes, run `watchy stop` and `watchy start`. Watches and triggers are restored, but
+clients receive a complete list of matching files once, and each trigger runs once for all matching
+files. If the disk is full, free space before restarting (see
+[state file troubleshooting](troubleshooting.md#state)). To check whether the daemon is using old
+settings, run `watchy doctor`.
 
 ## Project settings { #project }
 
-A project's settings live in `.watchmanconfig` inside the watched directory (the _root_). For
-example:
+Put project settings in `.watchmanconfig` inside the watched directory. For example:
 
 ```json
 {
@@ -95,104 +99,116 @@ example:
 
 | Setting | Unit / type | Default | Meaning |
 | --- | --- | --- | --- |
-| `ignore_dirs` | List of relative paths | `[]` | Directories left out of this watch; added to your `ignore-dirs`. |
+| `ignore_dirs` | List of relative paths | `[]` | Directories to ignore in this watch, combined with your `ignore-dirs`. |
 | `ignore_vcs` | List of directory names | `[".git", ".svn", ".hg", ".jj"]` | Source control directories handled specially at the root (see [Ignored directories](#ignores)). |
-| `settle` | Number, ms | Your `settle`, or `20` | Settle time before reporting changes. |
-| `idle_reap_age_seconds` | Number, s | Your `idle-timeout`, or `432000` | How long an idle watch stays active before ending (`0` means never). |
-| `gc_interval_seconds` | Number, s | `86400` | How often watchy forgets old deleted files (`0` turns this off). |
+| `settle` | Number, ms | Your `settle`, or `20` | Settle time before watchy reports changes. |
+| `idle_reap_age_seconds` | Number, s | Your `idle-timeout`, or `432000` | Watchy stops watching this root when it has been unused for this long. To turn this off, set this to `0`. |
+| `gc_interval_seconds` | Number, s | `86400` | How often watchy forgets old deleted files. To turn this off, set this to `0`. |
 | `gc_age_seconds` | Number, s | `43200` | How old a deletion must be before watchy forgets it. |
 | `content_hash_max_items` | Number | `131072` | Maximum number of content hashes kept per directory. |
-| `content_hash_warming` | Boolean | `false` | Hashes changed files in advance. |
-| `enforce_unique_subscription_names` | Boolean | `false` | Refuses a second subscription with the same name instead of replacing the first with a warning. |
-| `suppress_recrawl_warnings` | Boolean | `false` | Hides the warning after `debug-recrawl`. |
-| `watchy_always_crawl` | Boolean | Your `always-crawl`, or `false` | Makes every normal query read the metadata of every path (Watchman doesn't have this setting). |
+| `content_hash_warming` | Boolean | `false` | If `true`, watchy hashes changed files in advance. |
+| `enforce_unique_subscription_names` | Boolean | `false` | If `true`, watchy rejects a second subscription with the same name instead of replacing the first. |
+| `suppress_recrawl_warnings` | Boolean | `false` | If `true`, watchy hides the warning after `debug-recrawl`. |
+| `watchy_always_crawl` | Boolean | Your `always-crawl`, or `false` | If `true`, watchy reads the metadata of every path on every normal query (see [Full-tree crawls](#crawl)). Watchman doesn't have this setting. |
 
-Watchy ignores unknown settings and `watchy doctor` lists them, which catches typing mistakes such
-as `ignore-dirs`. If `.watchmanconfig` isn't a JSON object, is larger than 1 MiB, can't be read, or
-has a mistake in `ignore_vcs`, the directory can't be watched, and the error says why. The Rust
-library in your own process reads only `ignore_dirs` and `ignore_vcs`.
+Watchy ignores unknown settings in `.watchmanconfig`. To check for typos such as `ignore-dirs`,
+run `watchy doctor`. If the file can't be read, isn't a JSON object, exceeds 1 MiB, or has an
+invalid `ignore_vcs`, watchy won't watch the directory.
 
-Watchy reads `.watchmanconfig` only when a watch begins. You can apply a change in two ways:
+The Rust library reads only `ignore_dirs` and `ignore_vcs`.
 
-- Restart the daemon with `watchy stop` and `watchy start`. This keeps triggers if they could be
-  saved, but every watched directory and client starts again.
-- End the watch and begin it again for that one directory.
+Changes to `.watchmanconfig` take effect when a watch starts. To apply a change, do one of the
+following:
+
+- Restart the daemon with `watchy stop` and `watchy start`. This restarts every watch and keeps
+  your triggers, unless `watchy stop` warns that it couldn't save them.
+- Recreate the watch for that directory with `watchy unwatch` and `watchy watch`.
 
 !!! warning "Unwatching deletes triggers"
 
-    `watchy unwatch` deletes the directory's triggers. Run `watchy watchman trigger-list .` first
-    so you can record them.
-
-To end and recreate the watch, run `watchy unwatch` and then `watchy watch`.
+    Running `watchy unwatch` deletes the directory's triggers. To save a list of them first, run
+    `watchy watchman trigger-list .`.
 
 ## Ignored directories { #ignores }
 
-An ignored directory isn't watched, so changes inside it are never reported to any client. Only
-list directories whose contents no client needs. If a build reads a file there, it can use an old
-version. You can check one of your inputs with `watchy path-status PATH`.
+To ignore a directory, such as the output of a build:
 
-Paths start at the watched directory. With `"target"`, watchy ignores `/src/a/target` when
-`/src/a` is watched, but not `/src/a/b/target`. Names are compared exactly, even on a volume that
-ignores case. An invalid entry in `ignore_dirs` is skipped, and `watchy doctor` reports it.
+1. Make sure no client needs the directory. Watchy never reports changes in ignored directories, so
+   a build that reads them can use old files.
+2. Add the directory to `ignore_dirs` in the project's [`.watchmanconfig`](#project). To ignore it
+   across all watched roots, add it to `ignore-dirs` in your [user settings](#user) instead.
+3. To apply the change, restart watchy with `watchy stop` and `watchy start`.
+4. Run `watchy path-status PATH` for a file in the directory, which should say that it's ignored,
+   and for a file that your clients need.
 
-For source control directories directly in the watched directory, watchy reports entries in
-`.git`, `.svn`, and `.hg` (such as `.git/index.lock`), while treating their subdirectories as
-_unopened directories_ whose contents it doesn't list or watch. Watchy leaves `.jj` itself
-unopened, so nothing inside `.jj` is reported. A repository further down the tree is watched
-completely.
+Paths in `ignore-dirs` and `ignore_dirs` are relative to the root, and watchy matches them
+case-sensitively even on a case-insensitive volume. For example, if `/src/a` is watched and you
+list `"target"`, watchy ignores `/src/a/target`, not `/src/a/b/target`. Watchy skips invalid
+entries in `ignore_dirs`, and `watchy doctor` reports them.
 
-A build directory with many short-lived files is a good fit for `ignore_dirs`, so watchy doesn't
-forget other deleted files. A query filter is different: it chooses among results while the
-directory is still watched, so changes there can still delay subscriptions.
+Source control directories at the root have special handling:
 
-## Reading the whole tree { #crawl }
+- For `.git`, `.svn`, and `.hg`, watchy reports entries directly inside them, such as
+  `.git/index.lock`, but doesn't watch their subdirectories.
+- For `.jj`, watchy doesn't open the directory, so nothing inside it is reported.
+- This only applies at the root. In a nested repository, watchy reports every change, including
+  those inside `.git` and `.jj`.
 
-Setting `always-crawl = true` (all directories) or `"watchy_always_crawl": true` (one project)
-makes each normal query run a _crawl_, reading the metadata of every path. This finds changes that
-the operating system reports late or not at all, for example on [macOS](platforms.md#macos) or
-through a hard link that watchy hasn't seen.
+Put build directories with many short-lived files in `ignore_dirs` so they don't crowd out other
+deleted files watchy remembers. If you filter a build directory out in a query instead of adding it
+to `ignore_dirs`, watchy still watches the directory, so changes inside it can still delay
+subscriptions.
 
-A crawl takes time with the size of the tree. Measured on an M1 Mac mini, reading took about 0.1
-seconds for 30,000 files and 1 second for 120,000 files.
+## Full-tree crawls { #crawl }
 
-!!! limit "What `always-crawl` doesn't fix"
+Sometimes the operating system reports a change late or not at all, for example on
+[macOS](platforms.md#macos) or when a file changes through a hard link watchy hasn't seen. To
+include those changes in every normal query, watchy can read the metadata of every path in the
+directory tree, which is called a _crawl_. To turn this on for all directories, set
+`always-crawl = true` in `config.toml`. For a single project, set `"watchy_always_crawl": true` in
+`.watchmanconfig`.
 
-    - Subscriptions and triggers still wait for events and background checks, so this setting
-      doesn't help them.
-    - A crawl can't see a change that the metadata doesn't show.
+For examples of how long a crawl takes, see [Query performance](guarantees.md#cost).
 
-In the Rust library, use `SyncMode::Crawl` for a single query.
+!!! limit "Limits of `always-crawl`"
 
-## Access, commands, and private information { #access }
+    - Subscriptions and triggers still wait for file system events and background checks, so
+      `always-crawl` doesn't apply to them.
+    - A crawl can't detect a change that doesn't show up in the file's metadata.
 
-Each user has their own daemon, running with that user's rights. On Linux, macOS, and illumos, its
-directory has mode `0700` and its socket has mode `0600`, so only that user and the superuser can
-connect. On Windows, the daemon uses a named pipe that other users can't open, and a daemon
-started by an administrator has a separate pipe and separate files.
+To run a crawl for a single query in the Rust library, use `SyncMode::Crawl`.
 
-Watchy runs external commands in these places:
+## Security and permissions { #access }
 
-- Trigger commands that a client defined over the socket and that watchy saves in the state file.
+Each user runs their own daemon with their own permissions. Other users can't connect to it:
+
+- On Linux, macOS, and illumos, the daemon directory has mode `0700` and the socket has mode
+  `0600`. Only that user and the superuser can connect.
+- On Windows, other users can't open the daemon's named pipe. A daemon started by an administrator
+  uses a separate pipe and files.
+
+The only external commands the daemon runs are:
+
+- Triggers defined by a client over the socket.
 - `git` and `jj`, for queries relative to a merge base.
-- The program in `start-daemon-with`.
 
-A project's `.watchmanconfig` can't define a command.
+You can't define commands in `.watchmanconfig`.
 
-Some files stay on disk. The state file holds the paths of watched directories and triggers with
-their arguments, and a damaged state file is kept as `state.bad`. The log can contain paths, text
-from clients, and trigger output that isn't redirected.
+Watchy writes these files to disk:
 
-Before sharing command output, note that `watchy root-status` shows trigger commands,
-`watchy path-status` shows file names, and `watchy daemon-status` shows paths and settings. In the
-Rust library, `watch_file` and `Watchy::new` use no daemon and save nothing.
+- The state file stores watched paths, triggers, and their arguments. A damaged state file may
+  remain as `state.bad`.
+- The log can contain paths, client text, and unredirected trigger output.
 
-## Moving from Watchman's global settings { #migration }
+Before sharing command output, check what it includes: `watchy root-status` shows trigger
+commands, `watchy path-status` shows file names, and `watchy daemon-status` shows paths and
+settings.
 
-Watchy doesn't use settings from `/etc/watchman.json`, `~/.watchman.json`, or the file named by
-`WATCHMAN_CONFIG_FILE`. Because earlier versions did, the daemon still checks those locations when
-it starts. If one of these files contains settings that watchy used to read, the daemon logs a
-message once at startup. If one of them restricted watching with `root_restrict_files` or
-`enforce_root_files`, the command that starts the daemon reports that too, until you set
-`only-watch-directories-with`.
+In the Rust library, `watch_file` and `Watchy::new` don't use a daemon or write files to disk.
+
+## Migrating from Watchman global settings { #migration }
+
+Watchy doesn't use Watchman's system-level or user-level settings. To keep a setting, add its
+equivalent to `config.toml`:
 
 --8<-- "docs/watchman-compatibility.md:global-settings"

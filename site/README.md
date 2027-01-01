@@ -16,11 +16,14 @@ To build and check it:
 ```bash
 uv run zensical build --strict --clean
 uv run python scripts/check-output.py
+uv run python scripts/check-colors.py
 ```
 
 The first command writes the site to `output/`, and fails if a link or an anchor in Markdown is
 broken. The second command finds the broken links that the first one doesn't look at, such as those in
 templates and to files that aren't pages. It also fails if a page loads anything from another host.
+The third command checks that the colors in tables and terminal output have enough contrast, and that
+people with red-green color blindness can tell them apart.
 
 ## Where things are
 
@@ -30,10 +33,13 @@ templates and to files that aren't pages. It also fails if a page loads anything
 - `includes/` has passages that several pages share.
 - `src/schemas/` has symlinks to the JSON Schemas in `crates/`, so that they are published unchanged. On
   Windows, turn on `core.symlinks` in Git before you build the site.
+- `scripts/draw-goose.py` draws the goose on the home page, the mark in the header, the icon, and the
+  background of the pictures for link previews. Run it after you change the goose.
+- `layouts/goose.yml` is the layout of those pictures. Zensical draws one for each page.
 - `src/theme/css/watchy.css` has the design. Its colors are at the top, once for light and once for
   dark.
-- `ext/scale.py` implements the `scale` and `changes` code blocks, and `ext/example.py`
-  implements `example`.
+- `ext/example.py` implements the `example` code block, and `ext/output.py` the `output` code block.
+- `outputs/` has recorded output of `watchy`, which the `output` code block shows.
 - `overrides/` has the templates that differ from Zensical's.
 
 ## Including text
@@ -54,24 +60,13 @@ that start at `src/`, such as `/guarantees.md#limits`.
 
 ## Blocks and marks
 
-A list of changes, with `+`, `~` or `-` before each path:
+To show messages between a client and the daemon, write a `messages` block. `>` marks what the client
+sends, and `<` what the daemon sends (the build fails if a message isn't valid JSON):
 
 ````text
-```changes
-- foo
-+ foo/bar.rs
-```
-````
-
-A scale of ticks, with the changes between two questions. Each line has a tick, then `asked`, `added`,
-`changed` or `removed`, and then a text or a path. There are exactly two lines with `asked`, and the
-last tick is 60 at most:
-
-````text
-```scale
-9 asked Your program lists 650 files.
-35 changed watchy/src/lib.rs
-39 asked It asks again, and gets one.
+```messages
+> ["watch-list"]
+< {"roots":[],"version":"2026.12.14.00"}
 ```
 ````
 
@@ -87,6 +82,26 @@ crates/watchy/examples/reload.rs
 ```
 ````
 
+To show output of `watchy` with its colors, record it in `site/outputs/`, with the command in the first
+line:
+
+```bash
+{ echo '$ watchy list'; watchy --color always list 2>&1; } > site/outputs/list.ansi
+```
+
+Then write an `output` block with the path of the recording:
+
+````text
+```output
+site/outputs/list.ansi
+```
+````
+
+- Replace personal names and paths in the recording. The person in our examples is `alex`, with the
+  user ID 1000, and the project is `~/project`.
+- If the output has long lines, write ```` ``` { .output .messages } ````.
+- The build fails if the file doesn't exist, or if it has an escape code that `watchy` doesn't use.
+
 Notes are `!!! note`, `tip`, `warning`, `danger`, and `limit` for a known limit. `??? note` is a note
 that is closed at first. Always give a title: `!!! limit "Late events on macOS"`.
 
@@ -95,8 +110,11 @@ The state of something, for example in a table, is `*Tested.*{ .yes }`, `*Partly
 
 ## Fonts
 
-The fonts are subsets of Noto Sans, Lilex and Adwaita Mono, all under the SIL Open Font License. The
-licenses are next to them in `src/theme/fonts/`. The subsets have Latin letters, arrows, box drawing and
-the marks that `watchy` prints. They were made with `pyftsubset` from fontTools, with
-`--layout-features='*' --flavor=woff2`. If a page needs a character that they lack, the browser uses a
-font of the system.
+The fonts are Marcellus, Alegreya Sans, Lilex and Adwaita Mono, all under the SIL Open Font License. The
+licenses are next to them in `src/theme/fonts/`. If a page needs a character that they lack, the browser
+uses a font of the system.
+
+- Marcellus is the complete, unchanged file, because its name is reserved for that.
+- Alegreya Sans has Latin letters, in the files that Google Fonts serves.
+- Lilex and Adwaita Mono are subsets with Latin letters, arrows, box drawing and the marks that `watchy`
+  prints. They were made with `pyftsubset` from fontTools, with `--layout-features='*' --flavor=woff2`.

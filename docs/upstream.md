@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
-# Changes to make upstream
+# Upstream issues
 
 This document lists bugs and missing features we found in Watchman and in the crates watchy uses.
 For operating-system defects, see [platform-defects.md](platform-defects.md).
@@ -54,14 +54,14 @@ and the accompanying `FILE_*` constants. Watchy defines them in `crates/sys/src/
 
 ## Watchman
 
-In each of these cases, Watchman returns a wrong answer without saying so. We measured the first
+In each of these cases, Watchman returns a wrong response without saying so. We measured the first
 case with v2026.12.14.00. We measured the others with version 4.9.0 on Linux, and the current
 source (commit `fcdb502a2`) has the same logic.
 
-- **On macOS, answers can leave out changes while `fseventsd` is behind.** When that happens, the
+- **On macOS, responses can leave out changes while `fseventsd` is behind.** When that happens, the
   event for Watchman's cookie file can arrive before the event for an earlier change. We created a
   file two directories below the root and queried Watchman for changes while another process
-  replaced one path about 7,000 times per second. Out of 73 answers, 12 left the new file out
+  replaced one path about 7,000 times per second. Out of 73 responses, 12 left the new file out
   without a warning, and the missing files were reported up to six minutes later. (This is
   `fsevents-order` in [platform-defects.md](platform-defects.md#macos).)
 - **Events dropped during a crawl are forgotten.** When Watchman finishes reading the whole tree (a

@@ -172,7 +172,7 @@ tree from disk, that is a _crawl_.
   file's name, so it counts as a change to the file. On NTFS, removing a stream generates no event,
   and watchy finds it through the change journal.
 
-## Several systems
+## Multiple platforms
 
 - `hard-link-outside`: Writing through a hard link outside the root often isn't reported. Files
   with several hard links are uncovered. A hard link that watchy never saw is a known limit.

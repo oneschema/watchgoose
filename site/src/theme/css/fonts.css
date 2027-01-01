@@ -5,16 +5,39 @@
    </llm-prose> */
 
 @font-face {
-    font-family: "Noto Sans";
-    src: url("../fonts/NotoSans.woff2") format("woff2");
-    font-weight: 100 900;
+    font-family: "Marcellus";
+    src: url("../fonts/Marcellus.ttf") format("truetype");
     font-display: swap;
 }
 
 @font-face {
-    font-family: "Noto Sans";
-    src: url("../fonts/NotoSans-Italic.woff2") format("woff2");
-    font-weight: 100 900;
+    font-family: "Alegreya Sans";
+    src: url("../fonts/AlegreyaSans-Regular.woff2") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Alegreya Sans";
+    src: url("../fonts/AlegreyaSans-Italic.woff2") format("woff2");
+    font-weight: 400;
+    font-style: italic;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Alegreya Sans";
+    src: url("../fonts/AlegreyaSans-Bold.woff2") format("woff2");
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Alegreya Sans";
+    src: url("../fonts/AlegreyaSans-BoldItalic.woff2") format("woff2");
+    font-weight: 700;
     font-style: italic;
     font-display: swap;
 }

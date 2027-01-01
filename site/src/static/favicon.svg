@@ -1,13 +1,2 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
-  <style>
-    .scale { fill: #15241c }
-    .mark { fill: #0b6a40 }
-    @media (prefers-color-scheme: dark) {
-      .scale { fill: #dfe8e3 }
-      .mark { fill: #93cfae }
-    }
-  </style>
-  <path class="scale" d="M1 2h14v2H1zM1 4h2v4H1zM5 4h2v4H5zM9 4h2v4H9z"/>
-  <path class="mark" d="M13 2h2v12h-2z"/>
-</svg>
+<svg viewBox="0 0 16 16" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><path fill="#12306b" d="M0 0h16v16H0z"/><path fill="#ffffff" d="M4 2h2v2h-2z"/><path fill="#ffffff" d="M6 2h2v2h-2z"/><path fill="#ffffff" d="M8 2h2v2h-2z"/><path fill="#ffffff" d="M2 4h2v2h-2z"/><path fill="#ffffff" d="M4 4h2v2h-2z"/><path fill="#ffffff" d="M8 4h2v2h-2z"/><path fill="#ffffff" d="M10 4h2v2h-2z"/><path fill="#f2c14e" d="M12 4h2v2h-2z"/><path fill="#f2c14e" d="M14 4h2v2h-2z"/><path fill="#ffffff" d="M2 6h2v2h-2z"/><path fill="#ffffff" d="M4 6h2v2h-2z"/><path fill="#ffffff" d="M6 6h2v2h-2z"/><path fill="#ffffff" d="M8 6h2v2h-2z"/><path fill="#ffffff" d="M10 6h2v2h-2z"/><path fill="#f2c14e" d="M12 6h2v2h-2z"/><path fill="#ffffff" d="M2 8h2v2h-2z"/><path fill="#ffffff" d="M4 8h2v2h-2z"/><path fill="#ffffff" d="M6 8h2v2h-2z"/><path fill="#ffffff" d="M2 10h2v2h-2z"/><path fill="#ffffff" d="M4 10h2v2h-2z"/><path fill="#ffffff" d="M6 10h2v2h-2z"/><path fill="#ffffff" d="M2 12h2v2h-2z"/><path fill="#ffffff" d="M4 12h2v2h-2z"/><path fill="#ffffff" d="M6 12h2v2h-2z"/><path fill="#ffffff" d="M8 12h2v2h-2z"/><path fill="#ffffff" d="M2 14h2v2h-2z"/><path fill="#ffffff" d="M4 14h2v2h-2z"/><path fill="#ffffff" d="M6 14h2v2h-2z"/><path fill="#ffffff" d="M8 14h2v2h-2z"/></svg>

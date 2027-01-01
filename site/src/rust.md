@@ -2,34 +2,43 @@
 
 # Watch files from Rust
 
-The `watchy` crate watches directories and files in your own process. `Watchy::new()` runs without
-a daemon and saves no state on disk. For the complete API documentation, run
-`cargo doc --open -p watchy` in a checkout.
+The `watchy` crate can watch files in two ways:
 
-Add the crate from a checkout of the repository, along with Tokio:
+- **In your own process,** with `Watchy::new()`. This doesn't need a daemon. All state is
+  stored in-process.
+- **Through the watchy daemon,** with `Watchy::connect()`. Programs share their watches, which
+  continue after your process ends.
+
+The crate reads `ignore_dirs` and `ignore_vcs` from the [`.watchmanconfig`](settings.md#project) of
+a watched directory, and no other settings. If you connect to the daemon, all of the daemon's
+settings apply.
+
+To read the API documentation, run `cargo doc --open -p watchy` in a checkout.
+
+Add the crate from a checkout, along with Tokio:
 
 ```bash
 cargo add --path ../watchy/crates/watchy
-cargo add tokio --features full
+cargo add tokio --features macros,rt-multi-thread,time
 ```
 
 !!! note "The Tokio runtime"
 
-    Create a `Watchy` inside a Tokio runtime with its I/O and time drivers, such as the one that
-    `#[tokio::main]` makes.
+    Create a `Watchy` inside a Tokio runtime with its I/O and time drivers enabled, such as one
+    created by `#[tokio::main]`.
 
 ## Reload a settings file
 
-This example reads a JSON object of strings again whenever the file changes (it also needs
-`serde_json`):
+The example in
+[`crates/watchy/examples/reload.rs`](https://github.com/watchgoose-dev/watchgoose/blob/main/crates/watchy/examples/reload.rs)
+reloads a JSON settings file whenever it changes:
 
 ```example
 crates/watchy/examples/reload.rs
 ```
 
-The program is `crates/watchy/examples/reload.rs` in the repository. Here is a real run while
-another program created the file, replaced it with `mv`, wrote a broken version, repaired it, and
-deleted it:
+Here is the output while another program creates the file, replaces it with `mv`, writes a broken
+version, repairs it, and deletes it:
 
 ```console
 $ cargo run -p watchy --example reload -- settings.json
@@ -44,24 +53,27 @@ there is no settings file
 settings: {"theme": "blue"}
 ```
 
-The first result arrives immediately, even if there is no file. `watch_file` follows symlinks and
-notices editors that save by renaming a new file into place. After a failed read, the example tries
-again after five seconds because an error can go away without the file changing, and it keeps the
-old settings on an error or when the file is gone.
+With `watch_file`, the first result arrives immediately, even if the file doesn't exist yet. Watchy
+follows symlinks and notices when an editor saves by renaming a new file over the old one.
 
-!!! danger "Unknown doesn't mean missing"
+If reading the file fails, the example waits five seconds and tries again, because the error can
+clear without the file changing.
 
-    If your program looks at the reported state itself, treat `TargetState::Unknown` (watchy
-    couldn't look at the file) differently from `TargetState::Missing` (there is no file).
-    `Unknown` isn't a reason to throw settings away.
+!!! danger "`Unknown` and `Missing` files"
+
+    Don't treat `TargetState::Unknown` as `TargetState::Missing`. Watchy reports
+    `TargetState::Missing` when no file exists, and `TargetState::Unknown` when it couldn't look at
+    the file. Because the file may still exist, keep your previous settings on `Unknown`.
 
 !!! limit "Checks of a single file"
 
-    On Windows, watchy looks at a single file every two seconds instead of using events. On Unix, a
-    few changes, such as a symlink in the middle of the path pointing somewhere else, are found by
-    a check of the file every ten seconds.
+    How watchy notices changes to a single file depends on the operating system:
 
-## Ask what changed { #ask-what-changed }
+    - On Linux, macOS, and illumos, watchy uses events. It also checks the file every ten seconds
+      to find changes such as a symlink in the path changing its target.
+    - On Windows, watchy looks at the file every two seconds.
+
+## Query for changes { #ask-what-changed }
 
 ```rust
 use std::time::Duration;
@@ -96,7 +108,8 @@ async fn main() -> Result<(), watchy::Error> {
 }
 ```
 
-Here is a real run when another program changed `main.rs` and created `lib.rs` while it waited:
+Here is the output after another program changes `main.rs` and creates `lib.rs` while the example
+waits:
 
 ```text
 2 paths in all
@@ -105,38 +118,69 @@ changed: main.rs
 changed: lib.rs
 ```
 
-`.` is the watched directory itself (its path is empty and prints as `.`), reported because an
-entry was added. The first query has no clock, so it lists every path. Each result returns a
-_clock_, a position in this watch's history, and `since` asks what changed after it.
+In the output, `.` is the watched directory itself, called the _root_. Its relative path is empty,
+and it appears because `lib.rs` was added to it.
 
-- **`Changes::Delta`** tells you what to update: add `changed` to your list and take out `removed`.
-  A path can appear in `changed` without a real change. A path in `removed` isn't always deleted,
-  because it can also stop matching your filter or lie below a directory watchy can't read
-  (`RemovalReason`).
-- **`Changes::Fresh`** can arrive at any time, for example after the operating system lost events.
-  It lists all matching paths, so replace your whole list instead of adding to it.
-- **`Changes::FreshWithoutFiles`** only arrives if your query asked for it with
-  `OnFresh::OmitFiles`. Scan the tree yourself when you get it.
+Each query result includes a position in the watch's history, called a _clock_. If you query without
+a clock, watchy lists every matching path in a _fresh result_. Pass the clock from that result to
+`since` to ask what changed after that point.
 
-Save the clock together with your work, and only after that work succeeds. See
+To handle the query result, match on `changes`:
+
+- **`Changes::Delta`**: add or update the paths in `changed`, and remove those in `removed`. A path
+  in `changed` may not have actually changed. A path in `removed` may still exist on disk, for
+  example if it stopped matching your filter or lies below an unreadable directory. Check
+  `RemovalReason` to see why.
+- **`Changes::Fresh`**: replace your whole list with `files`. This can arrive at any time, for
+  example after lost operating-system events.
+- **`Changes::FreshWithoutFiles`**: scan the directory tree yourself. Watchy returns this if you
+  pass `OnFresh::OmitFiles` in your query.
+
+After successfully processing a result, save the new clock to move your position forward. See
 [how watchy works](guarantees.md) for the full contract.
 
 !!! tip "Keeping an index up to date"
 
-    `crates/watchy/examples/index.rs` in the repository keeps an index of file hashes up to date
-    across restarts, crashes, and failed reads.
+    See
+    [`crates/watchy/examples/index.rs`](https://github.com/watchgoose-dev/watchgoose/blob/main/crates/watchy/examples/index.rs)
+    for a complete example that keeps an index of file hashes up to date across restarts, crashes,
+    and failed reads.
 
-## Choose what to watch
+## Choose a watch mode
 
-| Method | What it watches |
+| Method | Scope |
 | --- | --- |
-| `Watchy::watch` | A directory and everything below it, without what the project ignores. |
-| `Watchy::watch_entries` | A directory itself and the names in it. |
-| `Watchy::watch_file` | One path, even if there is no file yet. |
+| `Watchy::watch` | A directory and everything below it, except ignored paths. |
+| `Watchy::watch_entries` | A directory and its immediate entries, without reading subdirectories. |
+| `Watchy::watch_file` | A single path, even if no file exists there yet. |
 
-Use `watch_entries` for a directory such as your home directory, where you want the files at the
-top without reading everything below. A filter chooses among results, while an ignored directory
-isn't watched at all (see [ignored paths](settings.md#ignores)).
+A query filter narrows the returned paths, whereas watchy doesn't watch ignored directories at all
+(see [ignored paths](settings.md#ignores)).
+
+By default, `Watchy::watch` refuses directories on file systems that don't report every change. On
+those file systems, every query has to read that whole directory tree, called a _crawl_, and
+subscriptions report changes late. For examples, see [File systems that need full
+crawls](platforms.md#full-crawls). Ignored directories don't count because watchy doesn't open them,
+and `watch_file` and `watch_entries` aren't affected.
+
+To allow these directories in your own process, set `WatchOptions::full_crawls`:
+
+- **`FullCrawls::Refuse`**: the default. The root and every directory below it must report every
+  change.
+- **`FullCrawls::AllowNested`**: directories below the root may need a full crawl on each query,
+  while the root itself must still report every change.
+- **`FullCrawls::Allow`**: both the root and directories below it may need a full crawl on each
+  query.
+
+The error depends on what was refused:
+
+- **The root:** `watch` fails with `Error::CantWatch`, where `error` is `None`.
+- **A directory below the root:** `watch` returns before reading the directory tree, so the first
+  query fails with `Error::WatchEnded`. The reason is
+  `EndReason::NeedsFullCrawls { path, file_system }`, where `path` is relative to the root.
+- **A directory below the root, in the daemon:** the reason is
+  `EndReason::RefusedByDaemon { reason }`. With `Watchy::connect`, the daemon's `full-crawls`
+  setting applies instead of yours.
 
 ## Wait or subscribe
 
@@ -155,39 +199,44 @@ async fn main() -> Result<(), Error> {
 }
 ```
 
-The first `next` returns the current files immediately, and each later call waits until nothing has
-changed for the _settle time_ (50 milliseconds here). A subscription fits a program that reads
-everything again on each change. If your program must not lose a change, such as an index, use
-`wait` with a timeout and `query` with a saved clock instead. Subscriptions also hear late about
-changes in places where the operating system doesn't report them (at the next _background check_,
-normally at least 10 seconds apart), while a normal query looks there itself.
+The first call to `next` returns the current files immediately. Each later call waits until nothing
+changes for the _settle time_ (50 milliseconds in this example).
 
-!!! limit "A busy file keeps the root from settling"
+Use a subscription when your program can re-read everything on each change. If you can't afford to
+miss a change, such as when maintaining an index, use `wait` with a timeout, `query`, and a saved
+clock instead.
 
-    If a file in the root changes all the time, such as a log file, a subscription waits forever,
-    even if its filter leaves that file out. `next_timeout` returns `Ok(None)` when nothing arrives
-    in time, and a query without waiting still works then.
+With a subscription, changes to [uncovered paths](guarantees.md#uncovered) arrive later. Watchy
+finds those during a _background check_, and checks run at least 10 seconds apart. A normal query
+looks at those paths directly.
 
-A query can bring watchy's view of the tree up to date in four ways:
+!!! limit "Constantly changing files"
+
+    If a file in the root changes constantly, such as a log file, a subscription waits forever even
+    if your filter leaves it out. To cap the wait, use `next_timeout`, which returns `Ok(None)` when
+    the timeout expires. You can then query without waiting.
+
+Watchy keeps an in-memory map of each watched directory, called a _view_, and updates it during a
+_sync_. To choose how a query syncs, set `SyncMode`:
 
 | `SyncMode` | Behavior |
 | --- | --- |
-| `Normal` | Default. Follows operating-system events and also looks at paths where the system doesn't report every change, such as files with several hard links or files on a network file system. Reads the whole tree (a _crawl_) on the first sync or after lost events. |
-| `Events` | Same as `Normal`, except it skips looking at those paths. Subscriptions use this after each wait. |
-| `Crawl` | Reads the metadata of the whole tree without waiting for earlier events. Finds changes that events miss, such as late events and writes to files that are still held open on macOS. |
-| `None` | Returns immediately from the newest snapshot without syncing. Still syncs first if no sync has succeeded yet. |
+| `Normal` | The default. Watchy follows operating-system events and looks at [uncovered paths](guarantees.md#uncovered), where the system doesn't report every change. On the first sync or after lost events, it crawls the whole directory tree. |
+| `Events` | Like `Normal`, but watchy skips [uncovered paths](guarantees.md#uncovered). Subscriptions use this mode after each wait. |
+| `Crawl` | Watchy reads the metadata of the whole directory tree without waiting for earlier events. This includes changes from [late events and writes to open files on macOS](platforms.md#macos). |
+| `None` | Watchy returns immediately from the newest snapshot of its view without syncing, unless no sync has succeeded yet. |
 
 ??? note "All filters"
 
     | `Filter` variant | Matches |
     | --- | --- |
-    | `Everything` | Every path watchy doesn't leave out, including the root (whose relative path is empty). |
-    | `AllOf(Vec<Filter>)` | Paths matching every inner filter (an empty list matches everything). |
-    | `AnyOf(Vec<Filter>)` | Paths matching at least one inner filter (an empty list matches nothing). |
+    | `Everything` | Every path watchy doesn't leave out, including the root, whose relative path is empty. |
+    | `AllOf(Vec<Filter>)` | Paths that match every inner filter. An empty list matches everything. |
+    | `AnyOf(Vec<Filter>)` | Paths that match at least one inner filter. An empty list matches nothing. |
     | `Not(Box<Filter>)` | Paths that don't match the inner filter. |
-    | `Kind(FileKind)` | Paths of a given kind (`File`, `Dir`, `Symlink`, `Fifo`, `Socket`, `CharDevice`, `BlockDevice`, `Unknown`). Paths whose metadata couldn't be read are still included unless another filter rules them out. |
-    | `Below(RelPath)` | A path and everything below it. Fails with `Error::Ignored` if the watch leaves out the contents of that directory or a directory above it (naming the ignored directory), unless wrapped in `Not` or unless that ignored directory doesn't exist (which gives an empty result). |
-    | `Glob(String)` | Whole relative paths matching a `globset` pattern where `*` doesn't cross `/` and `*.rs` matches `.hidden.rs`. Never fails with `Error::Ignored`. |
+    | `Kind(FileKind)` | Paths of a given kind (`File`, `Dir`, `Symlink`, `Fifo`, `Socket`, `CharDevice`, `BlockDevice`, `Unknown`). Paths with unreadable metadata are still included. |
+    | `Below(RelPath)` | A path and everything below it. If that directory or a directory above it is ignored, the query fails with `Error::Ignored`, unless you wrap the filter in `Not`. |
+    | `Glob(String)` | Whole relative paths matching a `globset` pattern, where `*` doesn't cross `/` and `*.rs` matches `.hidden.rs`. This filter never causes `Error::Ignored`. |
 
 ## Share a watch with another program
 
@@ -203,49 +252,62 @@ A query can bring watchy's view of the tree up to date in four ways:
     let watchy = Watchy::connect().await?;
     ```
 
-`Watchy::connect()` uses the daemon (enabled by the default `daemon` Cargo feature). It runs
-`watchy` from `PATH` to find the daemon and starts one if needed.
-`connect_with(StartDaemon::Never)` doesn't start a daemon, and `connect_to(socket)` needs no
-`watchy` program.
+With the daemon, multiple programs can share a watch that outlives any one of them. To connect to a
+running daemon, call `Watchy::connect()`, which requires the default `daemon` Cargo feature. Watchy
+finds the socket by running `watchy socket --json` from `PATH`. If no daemon is running, `connect`
+fails with `ConnectError::NotRunning` (see [Running the daemon](cli.md#daemon)).
 
-The rest of your program stays the same, and programs share one watch that outlives them. A
-command-line tool can save a clock as text (`to_string` and `parse`) and ask in its next run what
-changed. If the daemon has restarted, that clock gives a fresh result.
+To connect to a socket path directly without `watchy` in `PATH`, call `connect_to(socket)`.
 
-`watch_file` and `watch_entries` always run in your own process. For `watch`, using the daemon
-differs in four ways:
+To save a clock between runs, format it with `to_string` and read it back with `parse`. If the
+daemon restarted, querying with that clock returns a fresh result.
+
+`watch_file` and `watch_entries` always run in your own process. If you use `watch` with the daemon:
 
 - Another program can end the watch, for example with `watchy unwatch`.
-- The user's settings apply, so a directory in `ignore-dirs` is missing without an error
-  (`WatchedRoot::ignore_rules()` lists what is left out).
-- Custom ignore rules and snapshots of the view (`LocalRoot`) only work in your own process.
-- Calls don't return if the daemon doesn't answer, so wrap them in `tokio::time::timeout`.
+- The user's settings apply, including `ignore-dirs` and `full-crawls`. To see what the watch leaves
+  out, call `WatchedRoot::ignore_rules()`.
+- Custom ignore rules, `WatchOptions::full_crawls`, and `LocalRoot` snapshots only work in your own
+  process.
+- If the daemon doesn't respond, calls won't return, so wrap them in `tokio::time::timeout`.
 
-## Read a file safely and recover from an error
+## Read files and handle errors { #read-a-file-safely-and-recover-from-an-error }
 
-Between a query and your `File::open`, another process can put a different file at that path. Pass
-the open file to `PathState::matches_file`, or use `PathState::read_file`. If the file doesn't
-match, call `WatchedRoot::look_again` with the path, query again, and use the new state. If a file
-couldn't be read, remember that yourself, because the next result can leave it out.
+Another process can change a file between your query and the moment you read it. To make sure you
+read the same file, call `PathState::read_file`, which returns `None` if the file isn't the one that
+watchy reported:
 
-After `WatchEnded` or `DaemonGone`, the first result of the new watch is a fresh result, so no
-change is missed.
+```example
+crates/watchy/examples/read.rs
+```
 
-| `watchy::Error` | What to do |
+If `read_file` returns `None` or an error, query again:
+
+- If the new result lists the file, read it with the new state.
+- Otherwise, try again with the state you have. The next result might not list the file again.
+
+To open the file yourself, use `PathState::matches_file` to check it.
+
+| `watchy::Error` | Action |
 | --- | --- |
-| `WatchEnded { root, reason }` | Call `Watchy::watch` again (`EndReason::RootUnavailable` works once the directory is back; for a `WatchedFile`, call `watch_file`). |
-| `DaemonGone` | Connect again and watch again. |
-| `RootUnavailable`, `TimedOut` | Keep the handle and ask again later. |
+| `WatchEnded { root, reason }` | Call `Watchy::watch` again, or `watch_file` for a `WatchedFile`. For `EndReason::RootUnavailable`, retry once the directory comes back. Don't retry in a loop on `EndReason::NeedsFullCrawls`, or `EndReason::RefusedByDaemon`, because watching the directory again fails the same way. |
+| `DaemonGone` | Reconnect to the daemon and start the watch again. |
+| `RootUnavailable`, `TimedOut` | Keep the handle and try again later. |
 | `WatchyStopped` | Create another `Watchy` on a running Tokio runtime. |
-| `DaemonFailed` | The handle is still usable. Try again later (not in a tight loop), or fall back to `Watchy::new`. |
-| `CantConnect(ConnectError)`, `DaemonSeesSomethingElse` | You can't use the daemon for this. Fall back to `Watchy::new` or give up. |
-| `CantWatch` | Tell the user what is wrong with the path or config. |
-| `Ignored` | The watch leaves out that directory. Watch it as its own root if you need it. |
-| `InvalidFilter`, `WatchedWithOtherRules` | Fix the caller. |
+| `DaemonFailed` | Keep the handle and retry later, or fall back to `Watchy::new`. |
+| `CantConnect(ConnectError)`, `DaemonSeesSomethingElse` | Fall back to `Watchy::new`, or give up. |
+| `CantWatch` | Tell the user what is wrong with the path, file system, or config. |
+| `Ignored` | Watch that directory as its own root if you need it. |
+| `InvalidFilter`, `WatchedWithOtherRules` | Fix the calling code. Watching the same directory twice in one `Watchy` requires the same `WatchOptions`, including `full_crawls`. |
 
-## If you use `notify` today
+## Comparison with `notify`
 
-Watchy tells you which paths are different since a clock, and keeps the state of the tree for that.
-It doesn't give a sequence of events, such as "this file was renamed to that one", and it needs
-Tokio. If you need individual events in order, or a program without an async runtime, stay with an
-event library. We haven't measured which is faster.
+With an event library such as [`notify`](https://docs.rs/notify), every program has to work out the
+state of the directory tree from a stream of events. This is difficult to get right, because the
+tree can change while a program is still processing events. For example, a program creates a
+directory, and then a file in it. If the file is created before the new directory is watched, there
+is no event for the file, and the program has to notice this by itself.
+
+With watchy, your program asks what changed since its last query. Watchy keeps track of the
+directory tree, and handles cases like this one. For what you can rely on, see [Query
+guarantees](guarantees.md#queries).

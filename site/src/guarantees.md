@@ -1,131 +1,190 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
-# How watchy works and what it guarantees
+# Architecture and guarantees
 
-This page explains how watchy tracks a directory tree, what its queries guarantee, and which
-changes can slip past it. The complete contract is in `docs/design.md` in the repository.
+This page describes watchy's query guarantees, known limits, and performance. The complete contract
+is in [`docs/design.md`](https://github.com/watchgoose-dev/watchgoose/blob/main/docs/design.md) in
+the repository.
 
-## An event tells watchy where to look
+## Events as hints
 
-Suppose watchy is watching a directory (a _root_), and your editor saves `src/lib.rs`. The
-operating system reports that change as an event. Because an event can arrive late, be merged
-with others, or name a path renamed since, watchy treats it only as a hint of where to look and
-runs `lstat` on `src/lib.rs` to update its in-memory picture of the tree (the _view_).
+A watched directory is called a _root_. When your editor saves `src/lib.rs` inside a root, the
+operating system reports an event. Because events can be late, merged, or out of date, watchy
+treats each event as a hint and runs `lstat` on `src/lib.rs` to update its in-memory map of the
+directory tree, called the _view_.
 
-When a query arrives, watchy handles pending hints in a _sync_, publishes a new _snapshot_, and
-answers from it so no answer contains half of a sync. The answer carries a _clock_, and passing
-it to the next query returns only what changed since then. After lost events, watchy reads the
-whole tree's metadata again (a _crawl_), and older clocks get a complete list, which is called a
-_fresh result_.
+When a query arrives, watchy processes pending hints to bring the view up to date, which is called
+a _sync_. Each response includes a _clock_ for that state of the view. To get only what changed
+since then, pass that clock to your next query.
 
-## What a query guarantees { #queries }
+If events are lost, watchy reads the metadata of the whole directory tree again, which is called
+a _crawl_. If you query with a clock from before the lost events, watchy returns a complete list of
+matching paths, called a _fresh result_.
 
-These promises hold for normal queries (`Normal` sync mode) in both the library and the daemon.
-Callers can pick a mode that promises less.
+## Query guarantees { #queries }
 
-| Promise | What watchy guarantees | Conditions |
-| --- | --- | --- |
-| **P1, fresh paths** | Every watched path matches its state on disk, including every change that finished before the query started. | This holds when the path doesn't change and no ancestor is renamed, replaced, deleted, mounted over, or given different permissions during the query. Paths uncovered by an operating system defect (or below a replaced one) wait for the next background check unless the query crawls. |
-| **P2, deltas fold** | Applying the changes since an earlier clock to the fresh result at that clock gives the fresh result at the new clock, even with filters. | Four fields of unopened directories (directories whose contents watchy doesn't open) are exempt. The daemon also has [exceptions](watchman/queries.md#removed) because Watchman's answers have a different format. |
-| **P3, no lost writes** | A file modified between two queries appears in the second query's answer, even if its size and timestamps look the same as before. | For files uncovered by an operating system defect, this holds for the first query after the next background check. |
-| **P4, convergence** | The next query recovers from dropped events, failed system calls, or races with a crawl, and a `Crawl` sync corrects a view that is wrong for another reason. | A query looks only where there is a hint or where the system doesn't report every change. A few cases escape even a crawl (see [When changes can be missed](#limits)). |
-| **P5, visible failure** | Watchy reports any path whose state it couldn't determine, such as an unreadable directory, regardless of the filter. | What couldn't be read is listed with each answer. If watchy can't bring itself up to date, the query fails. |
-| **P6, merge bases** | In the daemon, applying a merge-base answer's files to the named commit's tree produces the working copy at the answer's clock, minus ignored untracked files. | This is exact only for an answer with a new merge base, and only if the ignore rules and Git's index stay the same meanwhile. |
+In both the Rust library and the daemon, these guarantees hold for queries using the `Normal` sync
+mode.
 
-Under P3, a file that was created and deleted between two queries is listed as removed if an event
-named it.
+- **P1, fresh paths.** A response takes into account every change that finished before the query
+  started. If a file changes while the query runs, the response can have its old or new state. The
+  same applies to everything in a directory that is renamed, replaced, deleted, or mounted over
+  during the query, or whose permissions change.
+- **P2, deltas fold.** To keep a list of files up to date, start with a fresh result, and apply the
+  changes from each later response. Your list then matches a new fresh result, even with filters.
+  For directories that watchy doesn't look into, such as `.git/objects`, the size, link count,
+  `mtime`, and `ctime` can be out of date in your list. For exceptions in the daemon, see
+  [Files that stop matching](watchman/queries.md#removed).
+- **P3, no lost writes.** If a file is modified between two queries, the second response lists it,
+  even if its size and timestamps are the same as before. If a file is created and deleted between
+  two queries, the second response lists it as removed if the operating system reported its name.
+- **P4, convergence.** An error during one query doesn't affect later queries. For example, if the
+  operating system drops events, the next query reads the directory tree again and its response is
+  correct. If you think a response is wrong, run `watchy watchman debug-recrawl .` on the command
+  line, or run a query with `SyncMode::Crawl` in Rust, to read the whole directory tree again. For
+  changes that a crawl can't find, see [Known limits](#limits).
+- **P5, visible failure.** If watchy can't read a path, for example due to permissions, every
+  response includes a warning about it, because files that match your filter could have changed
+  there. (In the library, these paths are listed in `unreadable`.) If watchy can't bring its view
+  up to date, the query fails.
+- **P6, merge bases.** The daemon can list the files that differ from a Git or jj commit. For what
+  these responses guarantee, see [Git and jj merge bases](watchman/queries.md#scm).
 
-These promises apply only to changes the operating system reports. Paths fall into three groups,
-and the second and third groups are _uncovered_.
+For changes that these guarantees don't apply to, see [Known limits](#limits). If watchy is unable
+to observe a change due to a [platform defect](platforms.md), P1 and P3 apply after the next
+[background check](#uncovered).
 
-| Kind of path | A normal query | Subscriptions and triggers |
-| --- | --- | --- |
-| The system reports every change | Finds the change | Find the change |
-| The system is designed not to report every change: files with several hard links, network file systems, FUSE, mount points, directories over a limit, and unreadable directories | Looks at each of these paths itself every time | Hear about changes after a background check (or after a query finds them) |
-| A defect of the system hides some changes: on illumos, paths watchy has just begun to watch; on macOS, directories that watchy can't keep open; on Windows, files on ReFS that were deleted while a program had them open, if watchy can't read the volume's change journal | Can miss a change until the next background check | Hear about changes after a background check |
+### Uncovered paths { #uncovered }
 
-A _background check_ (or _check_) runs at least 10 seconds after the previous check or crawl (30
-seconds on illumos), and waits longer after a slow check. Checks run only while a root is in use,
-so on illumos, macOS, and ReFS, the first query after a pause can return an old state for paths
-in the third group. That query leads to a check, and later queries see the new state. See
-[Platforms and containers](platforms.md) to reduce these gaps.
+For most paths, the operating system reports every change. The others are called _uncovered_. To
+find changes on uncovered paths, watchy syncs them in a _background check_.
 
-## Clients that read the disk themselves { #disk-clients }
+Watchy looks at the following uncovered paths on every normal query:
 
-A client such as [jj](jj.md) asks which paths changed and inspects them on disk itself. Once the file system quiesces, one more round leaves it matching the disk if its own looks succeed and it
-follows these steps:
+- **Files with several hard links.** The operating system may only report a change for the name
+  that a program used.
+- **Mount points.** A write to a file mounted by itself isn't reported.
+- **File systems that don't report every change,** such as network file systems and FUSE. By
+  default, watchy [refuses to watch these](platforms.md#full-crawls).
+- **Directories over a system limit,** such as the number of inotify watches on Linux. To raise
+  these limits, see [Platforms and containers](platforms.md).
+- **Unreadable directories.**
+
+Subscriptions and triggers receive changes to these paths after a query or a check finds them.
+
+Some platform defects affect other paths. Watchy can miss changes to those paths until the next
+check. For a list, see [Platforms and containers](platforms.md).
+
+Watchy waits at least 10 seconds after the previous check or crawl before running another check, or
+30 seconds on illumos, and waits longer if the previous check was slow. Checks run only while a root
+is in use. On illumos, macOS, and ReFS (Dev Drives), if you haven't queried a root recently, the
+first query can return an old state for paths affected by platform defects. That query starts a
+check, and later queries see the new state. To reduce these gaps, see [Platforms and
+containers](platforms.md).
+
+## Disk-reading clients { #disk-clients }
+
+A client such as [jj](jj.md) asks watchy which paths changed and reads them from disk itself. Once
+the file system quiesces, one more round of querying and reading brings the client up to date, as
+long as its disk reads succeed and it follows these steps:
 
 --8<-- "docs/design.md:client-duties"
 
-Save the clock only after saving the round's results. Note that jj 0.48 skips the first two
-steps, so it can keep a deleted file found by its own scan before watchy watched the directory.
-This promise doesn't apply to the limits below, the third group of paths above, late events on
-macOS, or non-UTF-8 names for a JSON client.
+After saving the round's results, save the new clock to move your position forward.
 
-Another program can put a different file at a reported path before you open it, so compare the
-open file with the reported state and try again after the next query if they differ. The Rust
-library has functions for this (see [Watch files from Rust](rust.md)).
+This guarantee doesn't apply to the cases under [Known limits](#limits), paths affected by
+[platform defects](platforms.md), late events on macOS, or non-UTF-8 names in a JSON client.
 
-## When changes can be missed { #limits }
+Another program can replace a file at a reported path before you open it, so compare the open file
+with the reported state and retry after the next query if they differ. The Rust library has
+functions for this (see [Watch files from Rust](rust.md)).
 
-Some changes generate no event or arrive too late for a query, and nothing in watchy's answer
-shows that they happened.
+## Known limits { #limits }
 
-| What happens | Where | What finds it |
-| --- | --- | --- |
-| A write through `mmap` | All systems | On Linux, watchy looks again when the file is closed. Elsewhere, a crawl finds it once the system updates the file's timestamps. |
-| A write to a file that is still held open | macOS (until closed), Windows (until closed or flushed) | On macOS, a crawl finds it. |
-| A late event (less than a millisecond late after a short burst in our tests, but minutes if one busy process puts the system far behind) | macOS | The next query after the event arrives, or a crawl immediately. |
-| A write through a hard link watchy has never seen, outside the root or in an ignored directory | Linux, macOS, Windows | A crawl finds it. |
-| Changes another machine makes on a network file system while this machine's cache is stale | Network file systems | Nothing in watchy finds it. |
-| A file that came and went between two queries without an event naming it | All systems | Nothing. A client that saw the file can keep it until something else happens there. |
+Queries can miss the following changes. This limitation is not indicated in query responses.
 
-Even a crawl can't find a change that leaves metadata unchanged. Watchy also reports unchanged
-paths when it can't rule out a change, and a subscription can wait forever if the root changes
-continuously. More cases are under "Known limits" in `docs/design.md` in the repository. See
-[Settings](settings.md#crawl) or `SyncMode::Crawl` to turn on crawls, and see
-[stale reads](troubleshooting.md#stale) and [late events](troubleshooting.md#late) when debugging
-misses.
+- **A write through `mmap`, on all systems.** On Linux, watchy looks at the file again when it is
+  closed. On other operating systems, a crawl finds the change once the system updates the file's
+  timestamps.
+- **A write to an open file, on macOS and Windows.** On macOS, changes aren't reported until the
+  file is closed, though a crawl finds them. On Windows, changes aren't reported until the file is
+  closed or flushed.
+- **A late event, on macOS.** Events usually arrive almost immediately, but under heavy file system
+  load they can be delayed by several minutes. The next query after the event arrives finds the
+  change, or a crawl finds it immediately.
+- **A write through a hard link watchy hasn't seen, on Linux, macOS, and Windows.** This happens if
+  the link is outside the root or in an ignored directory. A crawl finds the change.
+- **Changes from another machine on a network file system.** If another machine modifies files
+  while this machine's cache is stale, watchy can't detect the changes.
+- **A file created and deleted between two queries without an event naming it, on all systems.**
+  Watchy can't detect it, so a client that saw the file on disk can keep it in its state until that
+  path changes again.
 
-!!! danger "Don't rely on watchy alone for backups or destructive sync"
+Other limits:
 
-    Because these changes can be missed without warning, don't use watchy as the only authority
-    for backups or destructive synchronization.
+- Even a crawl can't find a change that leaves a file's metadata unchanged.
+- Watchy reports unchanged paths if it can't rule out a change.
+- A subscription can wait forever if the root changes continuously.
 
-## What a query costs { #cost }
+For more cases, see "Known limits" in
+[`docs/design.md`](https://github.com/watchgoose-dev/watchgoose/blob/main/docs/design.md) in the
+repository.
 
-Usually a query looks only at what changed, plus every path in the second group above. On a
-network file system, that is as much work as reading the whole tree. The first query and queries
-after lost events crawl the whole tree, and an added or deleted name lists its directory.
+To crawl on every query, see [Settings](settings.md#crawl) or use `SyncMode::Crawl`. To debug
+missed changes, see [stale reads](troubleshooting.md#stale) and
+[late events](troubleshooting.md#late).
 
-| Operation | Measured time |
-| --- | --- |
-| Looking at 300,000 files that have several hard links, in one query | 1.1 s |
-| Crawling 200 files (M1 Mac mini) | about 0.4 ms |
-| Crawling 30,000 files (M1 Mac mini) | about 0.1 s |
-| Crawling 120,000 files (M1 Mac mini) | about 1 s |
-| Listing a directory with 100,000 files | 37 ms |
+!!! danger "Backups and destructive synchronization"
 
-We estimate about 115 bytes per file with 17-byte names for the view alone (8 bytes more on
-Windows, and about 25 bytes more on ReFS), not counting the rest of the process. That memory
-can briefly double during a whole-tree change. Background checks use at most 1% of a core up to 1.2
-seconds per check, and at most 10% otherwise. We make no claim that watchy is faster than
-Watchman or another watcher in general.
+    For backups, or if your program deletes files based on what watchy reports, turn on a
+    [crawl per query](settings.md#crawl). Queries then include every change that shows in a file's
+    metadata.
 
-## How we test this { #testing }
+    A change that leaves the metadata the same can still be missed, for example a write through
+    `mmap` before the operating system updates the file's timestamps. `content.sha1hex` doesn't find
+    such a change either, because watchy reuses a file's hash until its metadata changes. If your
+    program must not miss these changes, it has to read the files itself.
 
-The logic for all four operating systems runs against simulated kernels as well as real file
+## Query performance { #cost }
+
+Usually, watchy looks only at changed paths and uncovered paths. If you
+[allow watching a file system that doesn't report every change](platforms.md#full-crawls), all
+paths on it are uncovered, so watchy crawls the watched directories on that file system on every
+query. Watchy also crawls the whole directory tree on the first query and after lost events. When a
+file or directory is added or deleted, watchy lists its parent directory.
+
+Some examples of query performance:
+
+| System | Processor and file system | 30,000 files | 120,000 files | 500,000 files |
+| --- | --- | --- | --- | --- |
+| Linux | AMD Ryzen 9 7950X, F2FS | 0.08 s | 0.3 s | 1.3 s |
+| macOS | Apple M1, APFS | 0.06 s | 0.3 s | 1.5 s |
+| illumos | AMD Ryzen 9 9955HX, ZFS | 0.13 s | 0.5 s | 2.9 s |
+| Windows | Snapdragon X Elite, ReFS | 0.4 s | 2 s | 7 s |
+
+These times are for file metadata that the operating system already has in memory. The first crawl
+after a restart can take longer.
+
+Watchy uses about 115 to 140 bytes of memory per file, depending on the operating system and the
+length of the file names. While most of the files are changing, for example when you switch
+branches, it can briefly use twice as much.
+
+Watchy limits how often background checks run, so that they use at most 1% of a CPU core. For very
+large directory trees, the limit is 10%.
+
+## Testing { #testing }
+
+We test watchy on Linux, macOS, illumos, and Windows against simulated kernels and real file
 systems:
 
-- **Exhaustive simulation tests** run on small trees and try every order of up to two changes at
-  every system call watchy makes.
-- **Random simulation tests** generate longer histories with lost events, failed calls, and late
-  events.
-- **Real-file tests** run those random changes on real files (except on Windows) to verify that
-  the simulation doesn't rely on events a real kernel doesn't generate.
-- **Stress tests** modify a real tree on each operating system while queries run.
-- **Planted-mistake tests** plant mistakes in watchy to confirm that the test suite catches them.
-- **Watchman's test suites** (Python and Node.js) run against the daemon, with expected failures
-  listed in `scripts/watchman-compat/expected-failures.toml` in the repository.
-
-What tests can't show is that no mistake is left.
+- **Exhaustive simulation tests** try every order of up to two changes at each system call on small
+  directory trees.
+- **Random simulation tests** generate longer histories with lost events, failed system calls, and
+  late events.
+- **Conformance tests** make the same random changes to real files and to simulated ones, and check
+  that the simulation doesn't report an event that the real operating system doesn't.
+- **Stress tests** modify a real directory tree on each operating system while queries run.
+- **Mutation tests** introduce bugs into watchy to confirm that the test suite finds them.
+- **Watchman's Python and Node.js test suites** run against the daemon, with expected failures
+  listed in
+  [`scripts/watchman-compat/expected-failures.toml`](https://github.com/watchgoose-dev/watchgoose/blob/main/scripts/watchman-compat/expected-failures.toml).

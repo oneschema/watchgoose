@@ -4,29 +4,29 @@ title: watchy
 hide:
     - navigation
     - toc
+    - path
 ---
 
 <!-- SPDX-License-Identifier: MPL-2.0 -->
+
+<div class="hero" markdown>
 
 # What changed since I last asked?
 
 Watchy watches a directory tree and answers this question. It's a Rust library that can run
 entirely in your process, and a daemon that speaks [Watchman's](watchman/index.md) protocol.
 
+[Install watchy](start.md){ .md-button .md-button--primary }
+[Use with jj](jj.md){ .md-button }
+
+</div>
+
 Use watchy to:
 
 - let `jj status` [ask which files changed](jj.md) instead of looking at every file,
-- [reload a settings file or follow a tree](rust.md) from Rust,
-- run an existing [Watchman client](watchman/index.md) against another daemon, or
+- [reload a settings file or follow a directory tree](rust.md) from Rust,
+- run an existing [Watchman client](watchman/index.md) with watchy, or
 - find out [why a build used an old file](troubleshooting.md#stale).
-
-```scale
-9 asked Your program lists 650 files.
-35 changed watchy/src/lib.rs
-38 added watchy/src/scan.rs
-39 removed watchy/src/subscription.rs
-39 asked It asks again, and gets three.
-```
 
 Let's say your program watches `src` and reads everything in it once:
 
@@ -36,50 +36,39 @@ let root = watchy.watch("src").await?;
 let first = root.query(Query::default()).await?;
 ```
 
-Then you save `src/lib.rs`. The next result can tell the program that `lib.rs` changed:
+Then you save `src/lib.rs`. To ask what changed since that first query, your program can pass
+`first.clock` to `root.since` and see that `lib.rs` changed:
 
 ```rust
 let later = root.since(first.clock).await?;
 ```
 
-[Watch files from Rust](rust.md#ask-what-changed) has the full program.
+For the full program, see [Watch files from Rust](rust.md#ask-what-changed).
 
-[Use with jj](jj.md){ .md-button .md-button--primary }
 [Use from Rust](rust.md){ .md-button }
-[Install watchy](start.md){ .md-button }
 [Can I replace Watchman?](watchman/index.md){ .md-button }
 
-## Which clients work
+## Supported clients
 
 --8<-- "site/includes/tested-clients.md"
 
-Watchy is new, while Watchman has been used on very large repositories for years. Watchy lacks
-saved states and queries relative to a Mercurial commit. See
-[What isn't supported](watchman/index.md#unsupported).
+See [Can I replace Watchman?](watchman/index.md) for how to switch, and for currently unsupported
+features.
 
-## Where it runs
+## Supported platforms
 
-| System | State |
+| System | Status |
 | --- | --- |
-| Linux | *Works.*{ .yes } |
-| macOS | *Works.*{ .yes } A query can miss a late event or a write to a file that is still held open. See the [limits on macOS](platforms.md#macos). |
-| illumos | *Works.*{ .yes } |
-| Windows | *Not finished.*{ .partly } All commands work, but it hasn't been used much yet, and FAT32 and exFAT can't be watched. |
+| Linux | *Works*{ .yes } |
+| macOS | *Works*{ .yes }, with [some limits](platforms.md#macos) |
+| illumos | *Works*{ .yes }, with [some limits](platforms.md#illumos) |
+| Windows | *Works*{ .yes } on NTFS and ReFS (Dev Drives), with [some limits](platforms.md#windows), especially without a [change journal](platforms.md#journal) |
 
-## Files with several names
+## Further reading
 
-If a file has several hard links, Linux only reports a write under the name that the program used.
-Before answering a normal query, watchy looks at files it knows have several links so the answer
-lists every name.
+- [Troubleshooting](troubleshooting.md)
+- [Architecture and guarantees](guarantees.md)
+- [Known limits](guarantees.md#limits)
 
-If a file later gets another name outside the watched directory, or in a directory that watchy
-skips, watchy can miss writes through that name indefinitely. See
-[what a query guarantees](guarantees.md#queries), [what it costs](guarantees.md#cost), and
-[known limits](guarantees.md#limits).
-
-## Go on
-
-- [Find and fix problems](troubleshooting.md)
-- [How watchy works and what it guarantees](guarantees.md)
-
-Watchy is licensed under the Mozilla Public License 2.0 (MPL 2.0) and has no release yet.
+Watchy is licensed under the Mozilla Public License 2.0 (MPL 2.0), and the examples and code
+snippets are licensed under 0BSD. Watchy doesn't have a release yet.

@@ -2,92 +2,81 @@
 
 # Install watchy and watch a directory
 
-With watchy's command-line tool, you can watch a directory and see what watchy knows about it. The
-tool also includes the daemon.
+The `watchy` binary is a combination of a command line and a daemon.
 
 ## Install the command-line tool
 
-Watchy has no release yet. With Rust 1.95 or later, install it from a checkout:
+Install watchy from the repository with Rust 1.95 or later:
 
 ```bash
-cargo install --locked --path crates/cli
+cargo install --locked --git https://github.com/watchgoose-dev/watchgoose watchy-cli
 ```
 
-The package is `watchy-cli`, and the program it installs is `watchy`.
+This installs the `watchy` command.
+
+## Start the daemon
+
+Commands and clients don't start the daemon automatically. To start watchy as a service, run
+`watchy install`. This also creates `watchman`, so that Watchman clients can find watchy. On Linux
+with systemd, the output looks like this:
+
+```output
+site/outputs/install.ansi
+```
+
+You can also run watchy without a service, for example in a container or on Linux without systemd:
+
+- To start watchy in the foreground, run `watchy start --foreground`.
+- To start it in the background, run `watchy start`.
+
+To let Watchman clients find watchy without a service, run `watchy install --no-service`.
+
+See [Running the daemon](cli.md#daemon) for details on each operating system, other service
+managers, and logs.
 
 ## Watch a directory
 
 The examples below run in `~/project`, a small Git repository with `Cargo.toml`, `README.md`, and
 `src/main.rs`:
 
-```console
-$ watchy watch .
-✓ ~/project is watched now
+```output
+site/outputs/watch.ansi
 ```
 
-`watchy watch` starts the daemon if none is running, tells it to watch the directory, and exits
-immediately while the daemon keeps running in the background. On the first watch, the daemon reads
-the metadata of the whole tree once (a _crawl_), and follows the operating system's events after
-that.
+Each top-level watched directory is called a _root_. If a directory above the one you want to
+watch is already watched, watchy reuses that watch:
 
-If a directory above is already watched, watchy reuses that watch:
-
-```console
-$ watchy watch src
-✓ ~/project/src is in ~/project, which is watched already
+```output
+site/outputs/watch-below.ansi
 ```
 
-## See what watchy knows
+## Check watch status
 
-`watchy list` shows every watched directory, and `watchy root-status` shows details for the current
-one:
+To see every watched directory, run `watchy list`. To see details for the current directory, run
+`watchy root-status`:
 
-```console
-$ watchy list
-✓ ~/project  6 files  up to date
-$ watchy root-status
-✓ ~/project is up to date
-  6 files in 7 directories · watched for 31 ms
-
-  Events   inotify · nothing lost
-  Queries  none yet
+```output
+site/outputs/status.ansi
 ```
 
-Those counts include some of `.git`, such as `.git/HEAD`, but not what is inside its
-subdirectories.
+To inspect a path, run `watchy path-status`:
 
-To inspect one path, run `watchy path-status`:
-
-```console
-$ watchy path-status src/main.rs
-✓ ~/project/src/main.rs is watched, and the system reports changes to it
-  A file in ~/project · found or changed just now
-
-  On the disk and in watchy's view:
-  Size           22 bytes
-  Permissions    rw-r--r-- (644)
-  Owner          alex (1000), group alex (1000)
-  Hard links     1
-  Modified       2026-12-31 11:32:36.122 UTC (just now)
-  Changed        2026-12-31 11:32:36.122 UTC (just now)
-  Inode          3738185391 on device 0:62
-
-  Queries        use the changes that the system has reported
-  Subscriptions  hear about a change after the system's report
+```output
+site/outputs/path-status.ansi
 ```
 
-!!! tip "If something looks wrong"
+!!! tip "Troubleshooting"
 
-    `watchy doctor` looks for problems, and if a command seems to hang, you can run it in another
-    terminal. See [Find and fix problems](troubleshooting.md#doctor).
+    To check for problems, run `watchy doctor`. If another `watchy` command hangs, run
+    `watchy doctor` in a separate terminal. See [Troubleshooting](troubleshooting.md#doctor).
 
 ## Change a file and see watchy report it
 
-Next, ask which Rust files changed since you last asked. When you pass `n:demo`, the daemon
-remembers your last answer under that name as a _named cursor_. `watchy watchman -j` reads one
-command as JSON from stdin. In a Unix shell:
+To query which Rust files changed, pipe a JSON Watchman command to `watchy watchman -j`. To let
+watchy remember your position between queries, use a _named cursor_ with `n:`, such as `n:demo`.
+In a Unix shell:
 
-``` { .console .messages }
+```messages
 $ cat changes.sh
 echo '["query", ".", {"since": "n:demo", "expression": ["suffix", "rs"], "fields": ["name"]}]' |
     watchy watchman -j
@@ -100,53 +89,53 @@ $ sh changes.sh
 {"clock":"c:1798716756:10:16828490142267520204:5","debug":{"cookie_files":[]},"files":[],"is_fresh_instance":false,"version":"2026.12.14.00"}
 ```
 
-The first answer lists every matching file (`is_fresh_instance` is `true`). After the edit, the
-second answer lists only `src/main.rs`, and the third is empty because nothing changed since.
-`changes.sh` doesn't end in `.rs`, so the query never lists it.
+Because `n:demo` is new, the first response lists every matching file, with `is_fresh_instance`
+set to `true`. After the edit, the second response lists `src/main.rs`, and the third has an
+empty `files` list.
 
 ## Stop watching or stop the daemon
 
-`watchy unwatch` stops watching the current directory, and `watchy stop` stops the daemon:
+To stop watching the current directory, run `watchy unwatch`. To stop the daemon, run
+`watchy stop`:
 
-```console
-$ watchy unwatch
-✓ ~/project isn't watched any more
-$ watchy stop
-✓ watchy has stopped
+```output
+site/outputs/stop.ansi
 ```
 
 !!! warning "`watchy unwatch` deletes triggers"
 
-    `watchy unwatch` also deletes the directory's _triggers_ (commands that the daemon runs when
-    files change). `watchy stop` keeps saved watches and triggers so the next daemon restores them,
-    and prints a warning if they can't be saved (for example, because the disk is full).
+    Running `watchy unwatch` also deletes the directory's _triggers_, which are commands the daemon
+    runs when files change. Stopping the daemon with `watchy stop` saves your watches and triggers
+    so the daemon restores them when it starts again. If saving them fails, `watchy stop` prints a
+    warning.
 
-A watch that nobody uses for five days ends by itself, unless it has triggers or subscriptions.
+Watchy stops watching unused roots after 5 days.
 
-A running daemon keeps its old version after an update. Run `watchy stop` and then `watchy start`
-to use the new one. If you installed watchy as `watchman` too, clients can start the daemon again
-at any time.
+After updating watchy, run `watchy stop` and `watchy start` to use the new version, or restart
+watchy through your service manager. See [Running the daemon](cli.md#daemon) for details on each
+operating system, including updating on Windows.
 
 ## Remove watchy
 
 To remove watchy:
 
-1. Undo what you set in clients such as jj (see [Use watchy with jj](jj.md)).
-2. Delete the `watchman` symlink if you made one.
-3. Run `watchy stop`.
-4. Run `cargo uninstall watchy-cli`.
+1. Undo any watchy settings you added to clients such as jj (see [Use watchy with jj](jj.md)).
+2. To remove the service and `watchman`, run `watchy uninstall`, passing
+   `--watchman-dir` if you used it when installing. If you didn't install a service, run
+   `watchy stop` and `watchy uninstall --no-service`.
+3. Run `cargo uninstall watchy-cli`.
 
-Two directories remain on disk:
+Removing watchy leaves these directories on disk:
 
-- The state directory holds the log, saved watches, and triggers: `~/.local/state/watchy` (or
-  `$XDG_STATE_HOME/watchy`), and `%LOCALAPPDATA%\watchy` on Windows.
-- The configuration directory exists if you wrote settings: `~/.config/watchy`, and
-  `%APPDATA%\watchy` on Windows.
+- **State directory:** `~/.local/state/watchy` or `$XDG_STATE_HOME/watchy`, and
+  `%LOCALAPPDATA%\watchy` on Windows. It holds the log, saved watches, and triggers.
+- **Configuration directory:** `~/.config/watchy` or `$XDG_CONFIG_HOME/watchy`, and
+  `%APPDATA%\watchy` on Windows, if you created a settings file.
 
-## Where to go next
+## Next steps
 
 - [Use watchy with jj](jj.md)
 - [Watch files from Rust](rust.md)
 - [Can I replace Watchman?](watchman/index.md)
 - [Run a command when files change](watchman/commands.md#triggers)
-- [Find and fix problems](troubleshooting.md)
+- [Troubleshooting](troubleshooting.md)
