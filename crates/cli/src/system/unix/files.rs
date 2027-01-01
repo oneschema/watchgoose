@@ -33,8 +33,8 @@ pub fn config_homes() -> Vec<PathBuf> {
 }
 
 // <llm-prose>
-/// The directory is relative if `$HOME` is. `components` removes the slash that `Xdg` puts at the
-/// end.
+/// Returns `None` if `dir` is relative, which happens when `$HOME` is relative.
+/// Collecting `components` removes the trailing slash that `Xdg` adds.
 // </llm-prose>
 fn unless_relative(dir: PathBuf) -> Option<PathBuf> {
     dir.is_absolute().then(|| dir.components().collect())

@@ -443,9 +443,10 @@ impl Scenario {
         world.fs.has_remote_dirs = self.has_remote_dirs;
         world.windows.deletes_stay_pending = self.deletes_stay_pending;
         // <llm-prose>
-        // `Changes::is_unreported_rename` can miss such a rename, because its file system
-        // can have a file where the simulated one has a directory. For example, only the
-        // simulated one knows that watchy's handle keeps a deleted root's path taken.
+        // `Changes::is_unreported_rename` can miss a case-only directory rename, because
+        // its file system can have a file where the simulated one has a directory. For
+        // example, only the simulated one knows that watchy's handle keeps a deleted
+        // root's path taken.
         // </llm-prose>
         world.windows.refuses_case_renames_of_dirs = true;
         world.windows.file_system = self.file_system;

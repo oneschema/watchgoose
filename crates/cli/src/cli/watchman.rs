@@ -141,7 +141,8 @@ impl Args {
 
     fn location(&self) -> Location {
         // <llm-prose>
-        // Watchman's Python client passes both options, and `None` for the one that isn't set.
+        // Watchman's Python client passes both options, using `None` for the one that
+        // isn't set.
         // </llm-prose>
         let is_set = |path: &&PathBuf| path.as_path() != Path::new("None");
         let named_pipe = self.named_pipe_path.as_ref().filter(|_| cfg!(windows));

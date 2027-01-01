@@ -383,10 +383,6 @@ where
         }
     }
 
-    // <llm-prose>
-    /// If the sync met a directory that this watch refuses, its view is incomplete, so we
-    /// return why and publish nothing.
-    // </llm-prose>
     fn finish_job(&mut self, result: JobResult<P>, now: Instant) -> Option<EndReason> {
         let job = self.job.take().expect("the job that has finished was running");
         let JobResult { engine, done } = result;

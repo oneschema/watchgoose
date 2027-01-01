@@ -225,7 +225,7 @@ pub enum Obstacle {
     Directory(String),
     Settings(String),
     // <llm-prose>
-    /// The daemon's reason, for example that the setting `full-crawls` refuses it.
+    /// The daemon's reason, for example that the `full-crawls` setting refuses the watch.
     // </llm-prose>
     Watch(String),
 }

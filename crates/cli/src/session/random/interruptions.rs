@@ -209,8 +209,8 @@ impl World {
     }
 
     // <llm-prose>
-    /// The sync after a failed one crawls and can then report unchanged files (see "Files
-    /// that changed too recently to trust" in `docs/design.md`).
+    /// Sets `may_repeat` when syncs fail, because the sync after a failed one crawls and
+    /// can report unchanged files (see "Recently changed files" in `docs/design.md`).
     // </llm-prose>
     fn rename(&mut self, rename: Rename) -> Action {
         let fails = self.trouble == Trouble::FailingSyncs;

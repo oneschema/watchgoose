@@ -147,9 +147,6 @@ impl From<LibraryError> for SyncError {
     }
 }
 
-// <llm-prose>
-/// Says why the setting `full-crawls` doesn't allow a watch.
-// </llm-prose>
 pub fn full_crawls_refused(
     root: &Path,
     path: &RelPath,

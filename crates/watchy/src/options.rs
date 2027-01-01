@@ -45,8 +45,8 @@ pub struct WatchOptions {
     pub ignore: Ignore,
     // <llm-prose>
     /// Whether to accept directories on a file system that doesn't report every change,
-    /// so that every query has to read all of them. By default, the watch is refused (see
-    /// [`FullCrawls`]).
+    /// where every query has to read the whole directory. By default, the watch is
+    /// refused (see [`FullCrawls`]).
     // </llm-prose>
     pub full_crawls: FullCrawls,
 }

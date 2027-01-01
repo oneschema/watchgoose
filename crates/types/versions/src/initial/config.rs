@@ -29,7 +29,7 @@ pub struct DaemonSettings {
 }
 
 // <llm-prose>
-/// Which directories a watch accepts if every query has to read all of them.
+/// Which directories a watch accepts when every query has to read the whole directory.
 // </llm-prose>
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

@@ -5,8 +5,8 @@
 //!
 //! This module contains the calls that hand pointers to the kernel for later writes and
 //! take them back. Whether Windows upholds the `Kernel` trait's guarantees can't be
-//! proven from this code alone. Those guarantees are statements 1 to 4 and 6 in "The
-//! memory of a request" in `docs/design.md`, along with their evidence.
+//! proven from this code alone. Those guarantees are statements 1 to 4 and 6 in "Request
+//! buffer lifetime" in `docs/design.md`, along with their evidence.
 // </llm-prose>
 
 use super::{Dequeued, Kernel, Outcome, Overlapped};
@@ -80,7 +80,7 @@ pub(crate) struct Port(OwnedHandle);
 
 // <llm-prose>
 // SAFETY: The `Kernel` trait's guarantees rely on the numbered statements in the table in
-// "The memory of a request" in `docs/design.md`:
+// "Request buffer lifetime" in `docs/design.md`:
 //
 // - **K-ERR:** Statement 4, which was read in the kernel and is otherwise assumed.
 // - **K-WRITES:** Statements 1 and 2 for when the kernel accesses the block, and

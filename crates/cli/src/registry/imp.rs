@@ -90,7 +90,7 @@ impl Registry {
     }
 
     // <llm-prose>
-    /// Leaves out the watches that are only in the state file.
+    /// Returns the watched paths, leaving out watches that are only in the state file.
     // </llm-prose>
     pub async fn paths(&self) -> Result<Vec<PathBuf>, DaemonExiting> {
         let listed = self.list().await?.into_iter();
@@ -686,7 +686,7 @@ fn check_allowed(config: &UserConfig, path: &Path) -> Result<(), CommandError> {
         return Err(CommandError::RootResolve(config.refusal(&subject)));
     }
     // <llm-prose>
-    // If the type can't be found out, the library reports the error.
+    // If we can't determine the file system type, the library will report the error.
     // </llm-prose>
     if config.full_crawls.refuses(&RelPath::root())
         && let Ok(found) = DirFileSystem::of(path)
@@ -810,7 +810,7 @@ pub(super) enum ListedState {
     Watched(Weak<Root>),
     Restoring,
     // <llm-prose>
-    /// The watch is only in the state file, for this reason.
+    /// The watch is only in the state file, along with the reason it wasn't restored.
     // </llm-prose>
     NotRestored(String),
 }

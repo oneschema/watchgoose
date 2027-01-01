@@ -11,7 +11,7 @@ use watchy::{
 };
 
 // <llm-prose>
-/// A small directory on `proc`, whose type watchy doesn't know.
+/// A small directory on `proc`, which is a file system type watchy doesn't recognize.
 // </llm-prose>
 const UNKNOWN_TYPE: &str = "/proc/sys/fs/inotify";
 
@@ -68,8 +68,8 @@ fn a_mount_below_the_root_needs_full_crawls() {
                 let net = dir.path().join("net");
                 fs::create_dir(&net).expect("directory created");
                 // <llm-prose>
-                // `devpts` stands for a network drive, because a user can mount it without a
-                // server.
+                // `devpts` stands in for a network file system, because a user can mount
+                // it without a server.
                 // </llm-prose>
                 run_mount("devpts", "mode=600", &net);
                 let query = async |options| {

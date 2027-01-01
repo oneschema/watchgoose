@@ -15,7 +15,7 @@ use tempfile::TempDir;
 use watchy::{Changes, EndReason, Error, Filter, Query, RelPath, SyncMode};
 
 // <llm-prose>
-/// A small directory on `proc`, whose type watchy doesn't know.
+/// A small directory on `proc`, which is a file system type watchy doesn't recognize.
 // </llm-prose>
 const UNKNOWN_TYPE: &str = "/proc/sys/fs/inotify";
 
@@ -134,9 +134,6 @@ fn doctor_explains_a_refused_root() {
     assert!(report.contains(reason.trim_matches('"')), "{report}");
 }
 
-// <llm-prose>
-/// Runs `test` in a mount namespace, with a directory that has an empty directory `net`.
-// </llm-prose>
 fn with_root<F: FnOnce(&Path)>(name: &str, test: F) {
     if let Some(paths) = env::var_os(SEES_MOUNTS) {
         let paths: Vec<PathBuf> = env::split_paths(&paths).collect();
@@ -149,7 +146,8 @@ fn with_root<F: FnOnce(&Path)>(name: &str, test: F) {
 }
 
 // <llm-prose>
-/// `devpts` stands for a network drive, because a user can mount it without a server.
+/// Uses `devpts` to stand in for a network file system, because a user can mount it
+/// without a server.
 // </llm-prose>
 fn mount_net(root: &Path) {
     let mut mount = Command::new("mount");
@@ -188,7 +186,7 @@ fn a_mount_below_the_root_needs_the_setting() {
         let response = client.query(root, &json!({"fields": ["name"]}));
         assert_eq!(names(&response), set(&[".watchmanconfig", "file"]), "{response}");
         // <llm-prose>
-        // `net` was a root of its own, so its status isn't that of the root above it.
+        // `net` was a root of its own, so its status doesn't come from the root above it.
         // </llm-prose>
         let status = client.send(&json!(["root-status", net]));
         ended(&status, &refused_root(&net, "devpts"));

@@ -46,7 +46,7 @@ impl Facts {
     fn check_saved_only(&self, root: &Root) -> Check {
         let path = root.path.clone();
         // <llm-prose>
-        // A daemon that has a state for this watch has read it from this state file.
+        // A daemon with state for this watch must have read it from this state file.
         // </llm-prose>
         let problem = if self.daemon.has_our_state_file() || root.state.is_some() {
             let mut saved = self.saved_paths().iter();

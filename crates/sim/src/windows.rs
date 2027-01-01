@@ -5,7 +5,7 @@
 //!
 //! The model may generate fewer events than Windows, but it shouldn't generate one that
 //! Windows doesn't. Where NTFS and ReFS differ, it mostly reports only what both do. See
-//! "Which events a rename has" in `docs/design.md`, which also covers what it leaves out.
+//! "Rename events" in `docs/design.md`, which also describes what it leaves out.
 //!
 //! We haven't measured closing a file after a write or renaming an open file, so those
 //! events come from documentation alone.

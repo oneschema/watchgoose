@@ -6,7 +6,7 @@
 //! Each request hands the kernel a single allocation containing an `OVERLAPPED` and an
 //! event buffer, called a _block_. The kernel writes to both after the call returns, from
 //! other threads' system calls. Every `unsafe` block involved in this lives in this
-//! module and in `requests/real.rs`. See "The memory of a request" in `docs/design.md`
+//! module and in `requests/real.rs`. See "Request buffer lifetime" in `docs/design.md`
 //! for the contract and its supporting evidence.
 //!
 //! # The rule
@@ -137,7 +137,7 @@ impl Drop for Block {
 /// # Safety
 ///
 /// Implementations must uphold the guarantees below. For the real Windows implementation
-/// these correspond to the statements in "The memory of a request" in `docs/design.md`,
+/// these correspond to the statements in "Request buffer lifetime" in `docs/design.md`,
 /// and the test fake implements them directly.
 ///
 /// For a call `read_changes(directory, overlapped, buffer, units)`, let the _regions_ be

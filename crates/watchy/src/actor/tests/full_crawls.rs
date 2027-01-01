@@ -13,8 +13,8 @@ use watchy_core::{full_crawls::FullCrawls, path::RelPath};
 use watchy_sim::fs::Op;
 
 // <llm-prose>
-/// The file system's type is left out, because it comes from the real directory at the
-/// simulated root's path.
+/// Ignores `file_system`, because it comes from the real directory at the simulated
+/// root's path.
 // </llm-prose>
 fn refused_path(error: &Error) -> &RelPath {
     let Error::WatchEnded { root, reason: EndReason::NeedsFullCrawls { path, .. } } =

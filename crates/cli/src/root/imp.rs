@@ -600,9 +600,11 @@ impl Root {
     }
 
     // <llm-prose>
-    /// The query already synced and passed the changed files to the library, so we skip
-    /// looking at all uncovered paths again. It returns `None` if the sync fails, unless
-    /// the failure ends the watch, because the client has to hear about that.
+    /// Syncs using `SyncMode::Events` to skip looking at all uncovered paths again, since
+    /// the query already synced and passed the changed files to the library.
+    ///
+    /// Returns `None` if the sync fails, unless the failure ends the watch, because the
+    /// client has to hear about that.
     // </llm-prose>
     pub(super) async fn sync_again(
         &self,

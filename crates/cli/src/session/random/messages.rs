@@ -156,7 +156,7 @@ impl World {
             if let Delivery::Flush(_) = delivery {
                 // <llm-prose>
                 // Like queries, flushes list files with doubts until the next check (see
-                // "Files that changed too recently to trust" in `docs/design.md`).
+                // "Recently changed files" in `docs/design.md`).
                 // </llm-prose>
                 let view = self.root.view_for_test();
                 leaked.retain(|path| {

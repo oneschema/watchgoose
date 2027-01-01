@@ -20,7 +20,7 @@ use watchy_core::{dirs::EventSupport, errno::Errno};
 pub struct DirFileSystem {
     event_support: EventSupport,
     // <llm-prose>
-    /// The system's name for the type, such as `nfs4`, if it's known.
+    /// The operating system's name for the type, such as `nfs4`, if it's known.
     // </llm-prose>
     pub name: Option<String>,
 }
@@ -35,9 +35,9 @@ impl DirFileSystem {
     }
 
     // <llm-prose>
-    /// This doesn't know which volume has watchy's cookie files. If `DirSys::event_support`
-    /// returns `Partial` for APFS or HFS+, the reason is the other volume, so `name` says
-    /// that.
+    /// Returns the file system of `dir`, without checking which volume holds watchy's
+    /// cookie files. If `DirSys::event_support` returns `Partial` for APFS or HFS+, the
+    /// reason is that `dir` is on a different volume, so `name` says that.
     // </llm-prose>
     #[cfg(target_os = "macos")]
     pub fn of(dir: &Path) -> Result<Self, Errno> {

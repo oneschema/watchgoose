@@ -136,7 +136,7 @@ struct RootsActor {
     reach: EventReach,
     directory_fds: DirectoryFds,
     // <llm-prose>
-    /// On Windows, a request's memory can outlive its root (see "The memory of a request"
+    /// On Windows, a request's memory can outlive its root (see "Request buffer lifetime"
     /// in `docs/design.md`).
     // </llm-prose>
     memory: RequestMemory,

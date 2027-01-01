@@ -73,8 +73,8 @@ impl RootCheck {
 }
 
 // <llm-prose>
-/// Returns the innermost watch that has `path`. A watch that is only in the state file
-/// doesn't count, because one above it can have the path.
+/// Returns the innermost watch that contains `path`. A watch that is only in the state
+/// file doesn't count, because a watch above it can contain `path`.
 // </llm-prose>
 pub fn root_of<'a>(listed: &'a [ListedRoot], path: &Path) -> Option<&'a ListedRoot> {
     let above = listed.iter().filter(|listed| {

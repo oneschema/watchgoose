@@ -2,7 +2,7 @@
 
 // <llm-prose>
 //! Simulated clients that treat watchy's answers as paths to look at on disk, as jj does
-//! (see "Clients that look at the disk" in `docs/design.md`).
+//! (see "Disk-reading clients" in `docs/design.md`).
 //!
 //! Once files stop changing, one more round must leave a `Client` matching the disk
 //! exactly.
@@ -29,7 +29,7 @@ use watchy_core::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Duties {
     // <llm-prose>
-    /// The first three duties under "What the client has to do" in `docs/design.md`.
+    /// The first three duties under "Client requirements" in `docs/design.md`.
     // </llm-prose>
     Both,
     WithoutListing,

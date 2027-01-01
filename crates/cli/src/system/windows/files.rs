@@ -105,10 +105,10 @@ fn administrator_dir() -> io::Result<PathBuf> {
 }
 
 // <llm-prose>
-/// Returns `%APPDATA%`, and then `~/.config`, so that dotfiles work on every system.
+/// Returns `%APPDATA%` followed by `~/.config`, so that dotfiles work on every system.
 ///
-/// As administrator, it only returns the state directory, because the user's normal programs mustn't
-/// be able to change the config file.
+/// When running as administrator, this returns only the state directory, because the
+/// user's normal programs mustn't be able to change the config file.
 // </llm-prose>
 pub fn config_homes() -> Vec<PathBuf> {
     match is_administrator() {

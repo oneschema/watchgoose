@@ -154,7 +154,30 @@ struct Hello {
     daemon_version: String,
 }
 
+// <llm-prose>
+/// Strips the `watchman::` error type and `failed to resolve root: ` prefix. Watchman's
+/// clients match on both, and the phrase can occur twice, but neither tells people
+/// anything.
+// </llm-prose>
 fn without_type(error: &str) -> &str {
     let typed = error.strip_prefix("watchman::").and_then(|error| error.split_once(": "));
-    typed.map_or(error, |(_, message)| message)
+    let message = typed.map_or(error, |(_, message)| message);
+    message.rsplit_once("failed to resolve root: ").map_or(message, |(_, reason)| reason)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_error_is_shown_without_what_is_only_for_clients() {
+        let resolve = "watchman::RootResolveError: failed to resolve root: ";
+        let nested =
+            format!("{resolve}unable to resolve root /a: failed to resolve root: why");
+        assert_eq!(without_type(&nested), "why");
+        assert_eq!(without_type(&format!("{resolve}/a is a file")), "/a is a file");
+        let query = "watchman::QueryParseError: failed to parse query: why";
+        assert_eq!(without_type(query), "failed to parse query: why");
+        assert_eq!(without_type("why"), "why");
+    }
 }

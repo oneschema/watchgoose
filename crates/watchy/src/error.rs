@@ -38,7 +38,7 @@ pub enum Error {
     /// This [`Watchy`](crate::Watchy) already watches `root` with a different
     /// [`WatchOptions`](crate::WatchOptions).
     /// [`LocalWatchy::watch_with`](crate::LocalWatchy::watch_with) explains when two
-    /// options count as the same.
+    /// `WatchOptions` values count as the same.
     // </llm-prose>
     #[error(
         "`{}` is already watched with other `WatchOptions`; ask for the same options, or use \
@@ -205,7 +205,7 @@ pub enum EndReason {
     RootUnavailable { error: Errno },
     // <llm-prose>
     /// The file system of a directory doesn't report every change, and
-    /// [`WatchOptions::full_crawls`](crate::WatchOptions::full_crawls) doesn't allow that.
+    /// [`WatchOptions::full_crawls`](crate::WatchOptions::full_crawls) doesn't allow it.
     ///
     /// Watchy finds this out while it reads the directory, so the first query after
     /// [`Watchy::watch`](crate::Watchy::watch) can fail for this reason. It can also
@@ -222,18 +222,18 @@ pub enum EndReason {
         // </llm-prose>
         path: RelPath,
         // <llm-prose>
-        /// The type of the file system, such as `nfs4`, if it's known. This is only for
-        /// people to read. On macOS, it can also say that the directory is on another
-        /// volume than watchy's temporary files.
+        /// The file system type, such as `nfs4`, if it's known. This is only for people
+        /// to read. On macOS, it can also say that the directory is on a different volume
+        /// from watchy's temporary files.
         // </llm-prose>
         file_system: Option<String>,
     },
     // <llm-prose>
     /// The daemon's settings don't allow the watch. For example, a directory in it needs
-    /// full crawls, and the setting `full-crawls` refuses that.
+    /// full crawls, and the `full-crawls` setting refuses it.
     ///
-    /// The next watch ends too until the user changes something, so show them the reason,
-    /// and don't watch again in a loop.
+    /// The next watch will end the same way until the user changes something, so show
+    /// them the reason and don't watch again in a loop.
     // </llm-prose>
     #[error("the daemon refuses it: {reason}")]
     RefusedByDaemon { reason: String },

@@ -368,8 +368,9 @@ pub trait Platform {
     /// The platform must start watching the directory before reading its names and
     /// metadata, so any change missed during the read still generates an event.
     ///
-    /// The platform must refuse a directory as soon as it knows the file system. A network
-    /// drive can be large or unresponsive, and a later error would hide the refusal.
+    /// The platform must refuse a directory as soon as it knows the file system. A
+    /// network file system can be large or unresponsive, and a later error would hide the
+    /// refusal.
     // </llm-prose>
     fn list(
         &mut self,

@@ -106,7 +106,7 @@ pub enum ErrnoKind {
 // </llm-prose>
 
 // <llm-prose>
-/// Too many requests for events never ended (see "The memory of a request" in
+/// Too many event requests never completed (see "Request buffer lifetime" in
 /// `docs/design.md`).
 // </llm-prose>
 pub const TOO_MANY_LOST_REQUESTS: i32 = 0x2000_0001;

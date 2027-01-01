@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Watchy doesn't use Watchman's global config files. It only looks for settings in them
-//! that matter to somebody who comes from Watchman, to say what to use instead.
+//! Watchy doesn't use Watchman's global config files. It only checks them for settings
+//! that matter to someone coming from Watchman, so it can tell them what to use instead.
 // </llm-prose>
 
 use crate::{json, user_config::UserConfig, value::Value};
@@ -226,7 +226,7 @@ mod tests {
             (r#"{"enforce_root_files": false}"#, None),
             (r#"{"root_files": [".git"]}"#, None),
             // <llm-prose>
-            // Watchy refuses such file systems by default, so nothing is lost.
+            // Watchy refuses file systems like NFS by default, so no restriction is lost.
             // </llm-prose>
             (r#"{"illegal_fstypes": ["nfs"]}"#, None),
         ] {

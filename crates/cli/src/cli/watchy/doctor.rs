@@ -37,7 +37,7 @@ pub struct DoctorOptions {
     #[arg(long)]
     fix: bool,
 
-    /// With --fix, make all changes without asking. This never uses `sudo`
+    /// Accept all fixes without asking. This will not run commands that require `sudo`
     #[arg(long, requires = "fix")]
     yes: bool,
 
