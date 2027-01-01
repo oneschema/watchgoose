@@ -186,11 +186,14 @@ nothing_left "after the failing service"
 
 echo "--- One command for everything"
 link=$work/bin/watchman
+both_refused() { printf '"service":{"file":null,"status":"skipped"},"watchman":{"file":"%s","reason":"%s","status":"failed"}' "$link" "$1"; }
 both() { printf '"service":{"file":"%s","status":"%s"},"watchman":' "$unit" "$1"; }
-succeeds "install without watchman's directory in PATH" "$(both installed)" "$watchy" --json install
-succeeds "it says why there is no watchman" '"reason":"not_in_path","status":"skipped"' "$watchy" --json install
+refused "install without watchman's directory in PATH" "$(both_refused not_in_path)" "$watchy" --json install
+refused "it says how to leave watchman out" "watchy install --no-watchman" "$watchy" install
+nothing_left "after a refused installation"
 refused "a directory that was asked for has to work" "isn't in PATH" "$watchy" install --watchman-dir "$work/bin"
 check "no watchman" absent "$link"
+succeeds "install without watchman" "$(both installed)" "$watchy" --json install --no-watchman
 succeeds "uninstall" "Your settings, saved watches and triggers are unchanged." "$watchy" uninstall
 nothing_left "after that"
 old_path=$PATH; PATH="$work/bin:$PATH"
@@ -212,7 +215,9 @@ check "no watchman any more" absent "$link"
 check "watchy is still there" test -x "$watchy"
 succeeds "uninstall twice" '"status":"absent"},"watchman":' "$watchy" --json uninstall
 ln -s /nowhere "$link"
-succeeds "install beside a foreign watchman" "Installed and started" "$watchy" install
+refused "install beside a foreign watchman" "Nothing was changed" "$watchy" install
+nothing_left "after that refusal"
+succeeds "install without it" "Installed and started" "$watchy" install --no-watchman
 succeeds "uninstall beside a foreign watchman" "was left in place because" "$watchy" uninstall
 check "the foreign watchman is unchanged" test "$(readlink "$link")" = /nowhere
 rm "$link"; PATH=$old_path

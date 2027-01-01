@@ -132,6 +132,36 @@ fn a_service_that_fails_leaves_watchman_alone() {
 }
 
 #[test]
+fn nothing_is_installed_if_watchman_cant_be() {
+    let computer = Computer::new();
+    write_program(&computer.program("last", "watchman"));
+    // <llm-prose>
+    // If the check didn't come first, this option would make the service fail before the
+    // real service manager is called.
+    // </llm-prose>
+    let state = format!("--test-state-dir={}", computer.dir.path().display());
+    let mut command = computer.command(computer.program("bin", "watchy"));
+    let outcome = Outcome::of(command.args(["install", "--json", &state]));
+    assert_eq!(outcome.code, Some(1));
+    assert_eq!(parts(&outcome.stdout), ["skipped", "failed"], "{}", outcome.stdout);
+    assert!(outcome.stdout.contains("\"other_watchman\""), "{}", outcome.stdout);
+    for part in ["Nothing was changed", "`watchy install --no-watchman`"] {
+        assert!(outcome.stderr.contains(part), "{}", outcome.stderr);
+    }
+    assert!(!computer.program("bin", "watchman").exists());
+}
+
+#[test]
+fn a_watchman_of_ours_stays_valid() {
+    let computer = Computer::new();
+    computer.assert_changes("install", &[], "installed");
+    write_program(&computer.program("last", "watchman"));
+    computer.assert_changes("install", &[], "already_installed");
+    write_program(&computer.program("first", "watchman"));
+    computer.refused("install", &[], "not_first_in_path");
+}
+
+#[test]
 fn a_directory_that_programs_dont_search_first_is_refused() {
     let computer = Computer::new();
     let elsewhere = computer.path("elsewhere");

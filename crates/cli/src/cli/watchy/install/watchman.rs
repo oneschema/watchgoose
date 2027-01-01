@@ -40,7 +40,7 @@ const PACKAGE_DIRS: [&str; 6] = [
     "/home/linuxbrew",
 ];
 
-type Problem = (SkipReason, String);
+pub type Problem = (SkipReason, String);
 
 pub struct Watchman<'a> {
     pub file: PathBuf,
@@ -57,30 +57,48 @@ impl<'a> Watchman<'a> {
         Ok(Self { file, watchy, chosen_dir })
     }
 
-    pub fn install(&self) -> Result<PartStatus, Problem> {
+    // <llm-prose>
+    /// Checks whether `install` can work, without changing anything.
+    ///
+    /// An earlier `watchman` of ours stays valid, even if we wouldn't create one in this
+    /// directory now, as long as programs find it.
+    // </llm-prose>
+    pub fn check(&self) -> Result<(), Problem> {
+        if is_ours(&self.watchy, &self.file) {
+            return self.check_found();
+        }
         self.check_directory()?;
-        let shown = self.file.display();
-        let status = if is_ours(&self.watchy, &self.file) {
-            PartStatus::AlreadyInstalled
-        } else if fs::symlink_metadata(&self.file).is_ok() {
+        if fs::symlink_metadata(&self.file).is_ok() {
             let why = format!(
-                "{shown} exists already, and stays as it is. Delete it if you don't need it, or \
-                 {OTHER_DIR}"
+                "{} exists already, and stays as it is. Delete it if you don't need it, or \
+                 {OTHER_DIR}",
+                self.file.display()
             );
             return Err((SkipReason::NotOurs, why));
-        } else {
-            create(&self.watchy, &self.file).map_err(|error| {
-                let why = format!("can't create {shown}: {error}. Instead, {OTHER_DIR}");
-                (SkipReason::CannotCreate, why)
-            })?;
-            PartStatus::Installed
-        };
+        }
+        Ok(())
+    }
+
+    pub fn install(&self) -> Result<PartStatus, Problem> {
+        if is_ours(&self.watchy, &self.file) {
+            return Ok(PartStatus::AlreadyInstalled);
+        }
+        create(&self.watchy, &self.file).map_err(|error| {
+            let shown = self.file.display();
+            let why = format!("can't create {shown}: {error}. Instead, {OTHER_DIR}");
+            (SkipReason::CannotCreate, why)
+        })?;
+        self.check_found().map(|()| PartStatus::Installed)
+    }
+
+    fn check_found(&self) -> Result<(), Problem> {
         if first_in_path("watchman").is_some_and(|first| is_same(&first, &self.file)) {
-            return Ok(status);
+            return Ok(());
         }
         let why = format!(
-            "{shown} is there, but programs that look for `watchman` in PATH don't find it. To \
-             undo this, delete that file"
+            "{} is there, but programs that look for `watchman` in PATH don't find it. To undo \
+             this, delete that file",
+            self.file.display()
         );
         Err((SkipReason::NotFirstInPath, why))
     }

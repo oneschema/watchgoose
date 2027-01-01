@@ -2,7 +2,7 @@
 
 use super::{
     super::output::{Failure, Output},
-    watchman::Watchman,
+    watchman::{Problem, Watchman},
 };
 use crate::{
     cli::{launch::Location, service},
@@ -47,58 +47,142 @@ impl InstallOptions {
             )));
         }
         let mut answer = InstallationAnswer::unchanged();
-        let mut failure = None;
-        let mut warning = None;
+        let watchman = match Watchman::locate(dir) {
+            _ if self.no_watchman => None,
+            Ok(watchman) => {
+                answer.watchman.file = Some(conversions::path(&watchman.file));
+                Some(Ok(watchman))
+            }
+            Err(problem) => Some(Err(problem)),
+        };
+        match action {
+            Action::Install => self.install(watchman, location, answer, output),
+            Action::Uninstall => self.uninstall(watchman, location, answer, output),
+        }
+    }
+
+    // <llm-prose>
+    /// Checks everything that can be known in advance before changing anything, so that a
+    /// refused `watchman` doesn't leave half an installation behind.
+    // </llm-prose>
+    fn install(
+        &self,
+        watchman: Option<Result<Watchman<'_>, Problem>>,
+        location: &Location,
+        mut answer: InstallationAnswer,
+        output: &Output,
+    ) -> Result<(), Failure> {
+        let checked = watchman.map(|found| {
+            let found = found?;
+            found.check()?;
+            Ok(found)
+        });
+        let watchman = match checked.transpose() {
+            Ok(watchman) => watchman,
+            Err((reason, mut problem)) => {
+                answer.watchman.status = PartStatus::Failed;
+                answer.watchman.reason = Some(reason);
+                if !self.no_service {
+                    answer.service.status = PartStatus::Skipped;
+                    problem = format!("{problem}\n\n{NOTHING_CHANGED}");
+                }
+                return fail(&answer, problem, output);
+            }
+        };
         if !self.no_service {
-            let changed = match action {
-                Action::Install => service::install(location)
-                    .map_err(|error| format!("{error}\n\n{WITHOUT_SERVICE}")),
-                Action::Uninstall => service::uninstall(location),
-            };
-            match changed {
+            match service::install(location) {
                 Ok(service) => answer.service = service,
                 Err(error) => {
                     answer.service.status = PartStatus::Failed;
-                    failure = Some(error);
+                    if watchman.is_some() {
+                        answer.watchman.status = PartStatus::Skipped;
+                        answer.watchman.reason = Some(SkipReason::ServiceFailed);
+                    }
+                    return fail(
+                        &answer,
+                        format!("{error}\n\n{WITHOUT_SERVICE}"),
+                        output,
+                    );
                 }
             }
         }
-        let watchman = &mut answer.watchman;
-        if self.no_watchman {
-            watchman.status = PartStatus::Disabled;
-        } else if failure.is_some() {
-            watchman.status = PartStatus::Skipped;
-            watchman.reason = Some(SkipReason::ServiceFailed);
-        } else {
-            let changed = Watchman::locate(dir).and_then(|found| {
-                watchman.file = Some(conversions::path(&found.file));
-                match action {
-                    Action::Install => found.install(),
-                    Action::Uninstall => found.uninstall(),
+        if let Some(watchman) = watchman {
+            match watchman.install() {
+                Ok(status) => answer.watchman.status = status,
+                Err((reason, mut problem)) => {
+                    answer.watchman.status = PartStatus::Failed;
+                    answer.watchman.reason = Some(reason);
+                    if !self.no_service {
+                        problem = format!("{problem}\n\n{WITH_SERVICE}");
+                    }
+                    return fail(&answer, problem, output);
                 }
-            });
-            watchman.status = changed.unwrap_or_else(|(reason, mut problem)| {
-                watchman.reason = Some(reason);
-                let cannot_create = reason == SkipReason::CannotCreate;
-                if cannot_create && !self.no_service {
-                    problem = format!("{problem}\n\n{WITH_SERVICE}");
-                }
-                if cannot_create || self.no_service || dir.is_some() {
-                    failure = Some(problem);
-                    return PartStatus::Failed;
-                }
-                warning = Some(problem);
-                PartStatus::Skipped
-            });
+            }
         }
-        output.answer(&answer, write_installation)?;
-        if let Some(warning) = warning {
-            output.warn()(&warning);
+        output.answer(&answer, write_installation)
+    }
+
+    fn uninstall(
+        &self,
+        watchman: Option<Result<Watchman<'_>, Problem>>,
+        location: &Location,
+        mut answer: InstallationAnswer,
+        output: &Output,
+    ) -> Result<(), Failure> {
+        if !self.no_service {
+            match service::uninstall(location) {
+                Ok(service) => answer.service = service,
+                Err(error) => {
+                    answer.service.status = PartStatus::Failed;
+                    if watchman.is_some() {
+                        answer.watchman.status = PartStatus::Skipped;
+                        answer.watchman.reason = Some(SkipReason::ServiceFailed);
+                    }
+                    return fail(&answer, error, output);
+                }
+            }
         }
-        failure.map_or(Ok(()), |failure| Err(Failure::Failed(failure)))
+        let Some(watchman) = watchman else {
+            return output.answer(&answer, write_installation);
+        };
+        match watchman.and_then(|found| found.uninstall()) {
+            Ok(status) => {
+                answer.watchman.status = status;
+                output.answer(&answer, write_installation)
+            }
+            // <llm-prose>
+            // Somebody else's `watchman` isn't a failure, because everything that watchy
+            // installed is gone.
+            // </llm-prose>
+            Err((reason @ SkipReason::NotOurs, problem))
+                if !self.no_service && self.watchman_dir.is_none() =>
+            {
+                answer.watchman.status = PartStatus::Skipped;
+                answer.watchman.reason = Some(reason);
+                output.answer(&answer, write_installation)?;
+                output.warn()(&problem);
+                Ok(())
+            }
+            Err((reason, problem)) => {
+                answer.watchman.status = PartStatus::Failed;
+                answer.watchman.reason = Some(reason);
+                fail(&answer, problem, output)
+            }
+        }
     }
 }
 
+fn fail(
+    answer: &InstallationAnswer,
+    problem: String,
+    output: &Output,
+) -> Result<(), Failure> {
+    output.answer(answer, write_installation)?;
+    Err(Failure::Failed(problem))
+}
+
+const NOTHING_CHANGED: &str = "Nothing was changed. To install only the service, run `watchy \
+                               install --no-watchman`";
 const WITH_SERVICE: &str = "The service is installed and running. To leave it alone when you run \
                             this command again, pass in `--no-service`. To install only the \
                             service, pass in `--no-watchman`";

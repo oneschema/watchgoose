@@ -140,7 +140,7 @@ $w="$Work\bin\WATCHY.EXE"; Expect 'uninstall deletes watchman.exe, also with ano
 Check 'only watchman.exe is gone' (-not (Test-Path $link) -and -not (Test-Path $record) -and (Get-FileHash $plain).Hash -ne $hash)
 Expect 'uninstall twice' 0 '"reason":null,"status":"absent"' --json uninstall; NothingLeft 'after that uninstall'
 [IO.File]::Copy($plain,$link); $copy=(Get-FileHash $link).Hash
-Expect 'install leaves another file' 0 '"reason":"not_ours","status":"skipped"' --json install
+Expect 'install is refused beside another file' 1 '"reason":"not_ours","status":"failed"' --json install; NothingLeft 'after that refusal'
 Expect 'with --no-service, that is a failure' 1 'exists already' install --no-service
 Expect 'uninstall leaves another file, even a copy of watchy.exe' 0 '"reason":"not_ours","status":"skipped"' --json uninstall
 Check 'that file is unchanged' ((Get-FileHash $link).Hash -eq $copy)
