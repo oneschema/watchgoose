@@ -22,7 +22,7 @@ use clap::{CommandFactory, FromArgMatches, Parser};
 use std::{
     ffi::OsString,
     io::{self, IsTerminal, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 use tracing::info_span;
@@ -66,11 +66,11 @@ struct Args {
     socket: Option<PathBuf>,
 
     // <llm-prose>
-    // Watchman's Python client passes this on every operating system even though only
-    // Windows uses it, so we ignore it.
+    // This has no effect on Unix, where named pipes don't exist. We still accept it
+    // there, because Watchman's Python client always passes it.
     // </llm-prose>
     #[arg(long, value_name = "PATH", hide = true)]
-    named_pipe_path: Option<OsString>,
+    named_pipe_path: Option<PathBuf>,
 
     #[command(flatten)]
     daemon: DaemonOptions,
@@ -140,8 +140,14 @@ impl Args {
     }
 
     fn location(&self) -> Location {
+        // <llm-prose>
+        // Watchman's Python client passes both options, and `None` for the one that isn't set.
+        // </llm-prose>
+        let is_set = |path: &&PathBuf| path.as_path() != Path::new("None");
+        let named_pipe = self.named_pipe_path.as_ref().filter(|_| cfg!(windows));
+        let sockets = [named_pipe, self.socket.as_ref()];
         Location {
-            socket: self.socket.clone(),
+            socket: sockets.into_iter().flatten().find(is_set).cloned(),
             config_file: self.config_file.clone(),
             test_state_dir: self.test_state_dir.clone(),
             default_files: DefaultFiles::OfUser,
@@ -400,6 +406,41 @@ fn write_version<W: Write>(out: &mut W, message: &Value) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::commands::Command;
+
+    fn socket(args: &[&str]) -> Option<PathBuf> {
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        Args::parse_as("watchman", &args).expect("the options exist").location().socket
+    }
+
+    const NAMED_PIPE: &str = r"--named-pipe-path=\\.\pipe\watchy-named";
+
+    #[cfg(windows)]
+    #[test]
+    fn a_named_pipe_wins_over_a_socket() {
+        let named_pipe = Some(PathBuf::from(r"\\.\pipe\watchy-named"));
+        assert_eq!(socket(&[NAMED_PIPE]), named_pipe);
+        for option in ["--sockname=other", "--unix-listener-path=None"] {
+            assert_eq!(socket(&[option, NAMED_PIPE]), named_pipe);
+            assert_eq!(socket(&[NAMED_PIPE, option]), named_pipe);
+        }
+        let other = Some(PathBuf::from("other"));
+        assert_eq!(socket(&["--sockname=other"]), other);
+        assert_eq!(socket(&["--sockname=other", "--named-pipe-path=None"]), other);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_named_pipe_has_no_effect() {
+        assert_eq!(socket(&[NAMED_PIPE]), None);
+        assert_eq!(
+            socket(&["--unix-listener-path=/sock", NAMED_PIPE]),
+            Some(PathBuf::from("/sock"))
+        );
+        assert_eq!(
+            socket(&["--unix-listener-path=None", "--named-pipe-path=pipe"]),
+            None
+        );
+    }
 
     #[test]
     fn the_help_only_names_commands_that_exist() {
