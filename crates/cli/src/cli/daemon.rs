@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
-    DAEMON_LABEL,
+    imp::DAEMON_LABEL,
     launch::{
         Location, load_config,
         spawn::{LOCKED, READY},

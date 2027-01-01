@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{super::Root, Finished, RootActor};
+use super::{super::Root, RootActor, imp::Finished};
 use crate::{caller::Caller, content::Content, file::Version, runtime::blocking};
 use std::{mem, sync::Arc};
 use watchy::{RelPath, view::Tick};

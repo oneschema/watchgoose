@@ -97,9 +97,9 @@ prints that time for the `watchy` executable itself. In a release, `program_modi
 | `crates/types/versions/schemas/` | A JSON Schema for each version. BSER messages have the same shape. |
 | `crates/types/versions/golden/` | Examples of every message in JSON and BSER. `first-contact` holds the messages that no version can change. |
 | `crates/cli/golden/frames-v1.jsonl` | Full messages from a real daemon, including the fields it adds to each answer, such as `version`. |
-| `crates/watchy/src/wire.rs` | Conversions in both directions between the library's types and the newest message types. |
+| `crates/watchy/src/wire/convert.rs` | Conversions in both directions between the library's types and the newest message types. |
 | `crates/types/` | The newest types for all other crates. Only code that speaks the protocol names a specific version such as `v1`. |
-| `crates/cli/src/commands.rs` | The tables of all commands. `WATCHY_COMMANDS` lists the commands in this protocol, each either `status` or `native`. |
+| `crates/cli/src/commands/command.rs` | The tables of all commands. `WATCHY_COMMANDS` lists the commands in this protocol, each either `status` or `native`. |
 
 ## Changing a type
 
@@ -158,10 +158,10 @@ Suppose version 1 is released and you want to add a new field to `QueryStatus`.
    | | Daemon | Client |
    | --- | --- | --- |
    | Status command | `protocol.rs`, to `session.protocol_version` | `cli/watchy/client.rs` and `doctor/collect.rs` |
-   | Native command | `native.rs` | `daemon.rs` in `crates/watchy/src/` |
+   | Native command | `native.rs` | `daemon/imp.rs` in `crates/watchy/src/` |
    | End of a watch | `native.rs`, to the version of the lease | `daemon/leases.rs` |
 
-   Also extend `wire.rs`, which knows only the newest message types.
+   Also extend `wire/convert.rs`, which knows only the newest message types.
 8. Create an empty `schemas/v2.json` and add it to `ProtocolVersion::fingerprint`. Then add the new
    version to `schemas.rs` and `golden.rs` in `tests/integration/`. The golden file needs only the
    messages that differ from the previous version. Add any new statuses to
@@ -245,7 +245,7 @@ the two meanings up and the schema shows the change. The conversion has to compu
 that isn't always possible, make the new field an `Option` so that only this value is unknown rather
 than the whole answer.
 
-**A new command.** Add it to `WATCHY_COMMANDS` in `commands.rs`. A client must not send it to a
+**A new command.** Add it to `WATCHY_COMMANDS` in `commands/command.rs`. A client must not send it to a
 daemon that only speaks an older version. Instead, it fails with an error that names the feature. A
 script has to send `protocol_version`, because version 1 doesn't have the command, and the daemon's
 error should say so. The name of a native command must start with `watchy-`.

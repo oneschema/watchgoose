@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{flag, parse_rel_path};
+use super::imp::{flag, parse_rel_path};
 use crate::{
     error::CommandError,
     filename::{ClientPath, SuffixSet},

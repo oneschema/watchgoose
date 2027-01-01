@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{Directory, RegistryActor, root_span};
+use super::{
+    RegistryActor,
+    imp::{Directory, root_span},
+};
 use crate::{
     display::printable::Printable,
     error::WatchError,

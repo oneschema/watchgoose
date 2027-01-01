@@ -1,7 +1,21 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::*;
-use std::{slice, sync::mpsc};
+use super::imp::{rename_subscription, since_main, slow_pattern, write_slow_name};
+use crate::{
+    error::CommandError,
+    names::SubscriptionName,
+    registry::testing::{TestRoot, block, git},
+    root::RequestedSync,
+    session::{
+        subscription::FlushOutcome,
+        testing::{TestSession, a_minute, assert_files, sub},
+    },
+    value::{Object, Value, object},
+};
+use std::{
+    fs, slice,
+    sync::{Arc, mpsc},
+};
 
 fn subscribed_since_main(
     expression: Value,

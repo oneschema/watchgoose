@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{Engine, EngineMistake, Pass};
+use super::{Engine, EngineMistake, sync::Pass};
 use crate::{
     path::{Name, RelPath},
     platform::{ChangedDirs, ChangedFiles, Listed, Platform, Scope},

@@ -10,14 +10,6 @@
 
 #![cfg_attr(not(test), deny(clippy::print_stderr, clippy::print_stdout))]
 
-#[cfg(not(any(
-    target_os = "illumos",
-    target_os = "linux",
-    target_os = "macos",
-    windows
-)))]
-compile_error!("watchy-sys builds on Linux, macOS, illumos and Windows");
-
 mod absolute;
 #[cfg(unix)]
 mod backend;
@@ -54,6 +46,13 @@ mod root;
 mod same_mounts;
 #[cfg(unix)]
 pub mod socket;
+#[cfg(not(any(
+    target_os = "illumos",
+    target_os = "linux",
+    target_os = "macos",
+    windows
+)))]
+mod unsupported;
 #[cfg(target_os = "macos")]
 mod wake;
 #[cfg(unix)]

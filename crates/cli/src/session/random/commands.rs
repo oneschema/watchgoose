@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
-    CLIENTS, MAX_SAVED, Saved, World,
     answers::Meanwhile,
     client::Followed,
     interest::{Interest, OldClock, Term},
     listing::Listing,
     steps::{Batch, Command, Generator, Pick, Source, StateLabel, Sync},
+    world::{CLIENTS, MAX_SAVED, Saved, World},
 };
 use crate::value::{Object, Value, object};
 use std::{

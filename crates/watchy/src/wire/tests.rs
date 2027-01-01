@@ -1,10 +1,36 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::*;
+use super::convert::{Wire, error_from_message, error_to_message, from_counts};
+use crate::{
+    clock::{Clock, WatchId},
+    error::Error,
+    filter::Filter,
+    ignore::{IgnoreRule, IgnoreRules, IgnoreSource, IgnoredPart},
+    path_state::PathState,
+    query::{
+        Changes, FileState, OnFresh, Query, QueryResult, RemovalReason, RemovedPath,
+    },
+    reasons::{CrawlReason, LossReason, Uncovered},
+    sync::{SyncMode, UnreadablePath},
+};
 use hegel::{TestCase, generators as gs};
 use serde::{Serialize, de::DeserializeOwned};
-use std::fmt::Debug;
-use watchy_types::limits::LimitKind;
+use std::{collections::BTreeMap, fmt::Debug, path::PathBuf, time::Duration};
+use watchy_core::{
+    errno::{Errno, ErrnoKind},
+    path::RelPath,
+    stat::{
+        BirthTime, DeviceId, FileId, FileKind, Gid, Ino, InoHigh, Permissions, Stat,
+        Timestamp, Uid,
+    },
+    store::Tick,
+};
+use watchy_types::{
+    limits::LimitKind,
+    paths::PathBytes,
+    query, stat,
+    uncovered::{Refusal, UncoveredReason},
+};
 
 #[track_caller]
 fn check<T>(value: T)

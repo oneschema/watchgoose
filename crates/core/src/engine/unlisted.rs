@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{Engine, Pass, RootUnavailable, work::Work};
+use super::{Engine, RootUnavailable, sync::Pass, work::Work};
 use crate::{
     errno::ErrnoKind,
     path::{Name, RelPath},

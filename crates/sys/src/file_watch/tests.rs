@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::*;
+use super::{FileCalls, NativeQueue, imp::CHECK_INTERVAL};
 use crate::backend::EventSource;
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
@@ -12,11 +12,11 @@ use std::{
     os::unix::fs::{FileExt, PermissionsExt, symlink},
     path::Path,
     process::Command,
-    time::Instant,
+    time::{Duration, Instant},
 };
 use tempfile::TempDir;
 use watchy_core::file_watch::{
-    Answer, FileChange, FileClock, FileKey, FileWatchId, FileWatches, Notice,
+    Answer, FileChange, FileClock, FileKey, FilePath, FileWatchId, FileWatches, Notice,
     Observation, StartedLook, TargetState, Turn,
 };
 

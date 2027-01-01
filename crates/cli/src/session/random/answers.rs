@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
-    World,
     client::{Edge, Transition},
     commands::{May, Meaning},
     listing::{Listing, Promise},
     messages::Delivery,
     roots::Announcing,
     steps::{Generator, OnState, StateLabel, Sync},
+    world::World,
 };
 use crate::value::{Object, Value};
 use std::{collections::BTreeSet, iter, mem};

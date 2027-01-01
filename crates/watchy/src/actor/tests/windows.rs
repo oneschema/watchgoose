@@ -5,7 +5,7 @@ use super::helpers::{
     wait_from,
 };
 use crate::{
-    actor::{Job, Message, RootActor, RootParts, Unwatched, Work},
+    actor::{Job, Message, RootActor, RootParts, Unwatched, root_actor::Work},
     error::Error,
     events::EventSources,
     reasons::CrawlReason,

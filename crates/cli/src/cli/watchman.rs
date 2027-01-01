@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
-    DAEMON_LABEL,
     daemon::{DaemonOptions, StartedBy, run_daemon},
+    imp::{DAEMON_LABEL, print_help},
     launch::{LaunchError, Launcher, Location},
-    print_help,
 };
 use crate::{
     bser,

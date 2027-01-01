@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{FIRST_RETRY, Location, SPAWN_TIMEOUT};
+use super::launcher::{FIRST_RETRY, Location, SPAWN_TIMEOUT};
 use crate::{
     paths::{LogTarget, Paths},
     system::spawn_in_background,

@@ -7,12 +7,12 @@
 // </llm-prose>
 
 use super::{
-    CLIENTS, World,
     answers::Meanwhile,
     client::Client,
     commands::{May, Meaning, Request},
     disk::{Change, Entry, PlannedChange, SeenTree, Size, TreePath},
     steps::{Command, Handover, Interruption, Pick, Trouble},
+    world::{CLIENTS, World},
 };
 use crate::{
     registry::testing::{block, rename_with_gates},

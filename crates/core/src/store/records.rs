@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
-    Delta, Doubts, Forgotten, History, NodeId, Section, Stamp, Store, Tick, UnixTime,
-    Walk,
-    nodes::{Key, LastKnown, Present, Status},
+    Delta, Doubts, Forgotten, History, NodeId, Stamp, Store, Tick, UnixTime,
+    imp::Walk,
+    nodes::{Key, LastKnown, Present, Section, Status},
 };
 use crate::{
     path::{PathRef, RelPath},

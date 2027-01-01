@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::*;
 use crate::{
+    error::CommandError,
     events::{EventReceiver, EventSender},
-    names::SubscriptionName,
+    names::{StateName, SubscriptionName},
     registry::testing::{TestRoot, block, wait_until, watched_paths},
     root::{
-        Root,
+        Root, SyncError, TimeLimit,
         actor::{
             Message,
             tests::{PATIENCE, finish_jobs, next_event, subscribe, wait_for_event},
@@ -14,6 +14,8 @@ use crate::{
         guards::{AssertedState, Registration},
         subscriber::{RootEvent, Subscriber},
     },
+    states::{Departure, StateChange, Transition},
+    value::Value,
 };
 use hegel::{TestCase, generators as gs};
 use std::{
@@ -21,12 +23,14 @@ use std::{
     fs,
     path::PathBuf,
     pin::pin,
+    sync::Arc,
     time::Duration,
 };
 use tokio::{
     sync::oneshot::{self, Receiver, error::TryRecvError},
     time::timeout,
 };
+use watchy::view::Tick;
 
 fn state_changes(events: &mut EventReceiver) -> Vec<Arc<StateChange>> {
     let mut changes = Vec::new();

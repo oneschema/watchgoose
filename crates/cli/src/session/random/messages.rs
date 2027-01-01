@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
-    CLIENTS, PATIENCE, World,
     answers::Meanwhile,
     client::{Edge, Transition},
     listing::Promise,
     roots::Announcing,
     steps::OnState,
+    world::{CLIENTS, PATIENCE, World},
 };
 use crate::{
     events::{SessionEvent, SubscriptionEvent},

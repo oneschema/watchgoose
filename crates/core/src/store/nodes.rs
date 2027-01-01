@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
-    History, NODES_PER_GROUP, Tick, Visibility,
+    History, Tick, Visibility,
+    imp::NODES_PER_GROUP,
     metadata::PackedStat,
     names::{NameSlice, Names},
 };

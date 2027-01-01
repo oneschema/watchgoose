@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{ClassItem, Pattern, Token};
+use super::{
+    Pattern,
+    pattern::{ClassItem, Token},
+};
 use crate::{caller::Caller, error::CommandError};
 use regex_automata::{
     Anchored, Input, MatchKind,
@@ -210,7 +213,7 @@ struct Entry {
 // <llm-prose>
 /// - `freely`: stars can match.
 /// - `needing_dot`: stars can't match anything until an ordinary character has matched
-///   (see "Dotfiles" in `wildmatch.rs`).
+///   (see "Dotfiles" in `wildmatch/mod.rs`).
 // </llm-prose>
 #[derive(Clone, Copy)]
 struct Entries {
@@ -429,7 +432,7 @@ mod tests {
     use super::*;
     use crate::{
         utf8::AcceptedStrings,
-        wildmatch::{MAX_PATTERN_LEN, Options, Scope},
+        wildmatch::{Options, Scope, pattern::MAX_PATTERN_LEN},
     };
     use tokio_util::sync::CancellationToken;
 

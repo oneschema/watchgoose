@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{check_known, count_uncovered};
+use super::imp::{check_known, count_uncovered};
 use crate::{
     doctor::{
         facts::{Facts, InotifyLimitFacts},

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::*;
+use super::StartError;
 use crate::{
     registry::testing::{TestRoot, block, small_runtime, wait_until},
-    trigger::TriggerDefinition,
+    root::Root,
+    trigger::{TriggerDefinition, definition::TriggerSpec},
     value::{Value, object},
 };
 use rustix::{
@@ -12,8 +13,10 @@ use rustix::{
 };
 use std::{
     collections::BTreeSet,
-    fs,
+    fs::{self, File},
+    io,
     os::unix::fs::symlink,
+    path::PathBuf,
     sync::{Arc, mpsc},
     time::Duration,
 };

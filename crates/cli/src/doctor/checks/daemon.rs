@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::check_known;
+use super::imp::check_known;
 use crate::{
     doctor::{
         facts::{Daemon, DaemonProcess, Facts, OtherDaemon},

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{RECRAWL_REASON, Root, SyncError};
+use super::{Root, SyncError, imp::RECRAWL_REASON};
 use crate::{
     clock::Clock,
     system::describe_watch_limit,

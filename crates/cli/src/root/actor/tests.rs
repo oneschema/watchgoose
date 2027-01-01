@@ -1,16 +1,25 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::*;
+use super::{RootActor, imp::Look};
 use crate::{
     events::{EventReceiver, EventSender, SessionEvent},
     names::SubscriptionName,
     registry::testing::{
         MovedAway, TestRoot, block, wait_until, watched_paths, write_unnoticed,
     },
-    root::subscriber::RootEvent,
+    root::{Root, SyncError, guards::Registration, subscriber::RootEvent},
+    value::Value,
 };
-use std::slice;
+use std::{
+    mem,
+    path::PathBuf,
+    slice,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
+use watchy::SyncMode;
 
 const FAILED: SyncError = SyncError::TimedOut(Duration::from_secs(1));
 pub(super) const PATIENCE: Duration = Duration::from_secs(30);

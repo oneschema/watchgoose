@@ -5,7 +5,7 @@ use super::helpers::{
     settle, simulate,
 };
 use crate::{
-    actor::{SyncRequest, merge_abandoned},
+    actor::{SyncRequest, root_actor::merge_abandoned},
     clock::Clock,
     error::Error,
     reasons::CrawlReason,

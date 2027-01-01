@@ -1,7 +1,27 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::*;
-use std::os::unix::fs::symlink;
+use super::imp::{FAILED_SYNC, HASH_OF_AND_AFTER, LinkedFile, files_since, has_error};
+use crate::{
+    caller::Caller,
+    clock::ClockSpec,
+    error::CommandError,
+    query::Query,
+    registry::testing::{TestRoot, block, parse_query, small_runtime},
+    root::{
+        Root,
+        actor::{RootActor, tests::finish_jobs},
+        evaluation::Scope,
+        time_limit::TimeLimit,
+    },
+    utf8::AcceptedStrings,
+    value::Value,
+};
+use std::{
+    fs, io::Write, mem, os::unix::fs::symlink, path::PathBuf, sync::Arc, time::Duration,
+};
+use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
+use watchy::SyncMode;
 
 fn hash_of_file() -> Arc<Query> {
     parse_query(&[

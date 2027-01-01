@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::Root;
+use super::actor::Root;
 use iddqd::IdOrdMap;
 
 // <llm-prose>

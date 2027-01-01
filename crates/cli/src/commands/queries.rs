@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{Command, PathArgument, parse_freshness, run, sync_failed};
+use super::{
+    Command,
+    command::{PathArgument, parse_freshness, run, sync_failed},
+};
 use crate::{
     caller::Caller,
     clock::{ClockSpec, InvalidClock},

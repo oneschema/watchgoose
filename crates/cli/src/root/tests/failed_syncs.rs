@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
+    imp::{HASH_OF_AND_AFTER, files_since, listed},
     merge_bases::{repository_root, since_main},
-    *,
 };
-use std::os::unix::fs::symlink;
+use crate::{
+    caller::Caller,
+    query::Query,
+    registry::testing::{TestRoot, block, parse_query, rename_during_failing_sync},
+    root::{QueryOutput, Root},
+    value::Value,
+};
+use std::{fs, os::unix::fs::symlink, sync::Arc};
 
 fn rename_before_search(root: &Arc<Root>, from: &'static str, to: &'static str) {
     let renamed = root.clone();

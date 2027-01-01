@@ -1,13 +1,24 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::*;
+use super::{changed_dirs::KeptChanges, *};
 use crate::{
-    platform::{ChangedDirs, ChangedFiles, Listed, WatcherStats},
-    stat::{DeviceId, Gid, Ino, Permissions, Timestamp, Uid},
-    store::{HiddenPaths, Visibility},
+    clock::Moment,
+    errno::{Errno, ErrnoKind},
+    path::{Name, RelPath},
+    platform::{
+        Barrier, ChangedDirs, ChangedFiles, Coverage, Hint, Listed, ListedId, Looked,
+        LossReason, MountState, Platform, Scope, WatcherStats,
+    },
+    stat::{DeviceId, FileId, FileKind, Gid, Ino, Permissions, Stat, Timestamp, Uid},
+    store::{Evidence, HiddenPaths, Store, Tick, UnixTime, Visibility},
+    uncovered::Uncovered,
 };
 use hegel::{TestCase, generators as gs};
-use std::{collections::VecDeque, ops::Range};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    ops::Range,
+    time::Duration,
+};
 
 const ENOENT: Errno = Errno::from_unix(2);
 

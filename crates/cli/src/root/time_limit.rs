@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::SYNC_TIMEOUT;
+use super::imp::SYNC_TIMEOUT;
 use crate::{caller::Caller, error::CommandError};
 use std::{
     fmt,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{answer, error, parse, terminal::terminal_tool, utf8};
-use crate::harness::*;
+use super::{answer, error, parse, utf8};
+use crate::harness::{terminal::terminal_tool, *};
 use serde_json::{Value, json};
 use std::{
     ffi::OsStr,

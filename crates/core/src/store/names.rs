@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::reserve;
+use super::imp::reserve;
 use crate::path::Name;
 
 #[derive(Clone, Debug, Default)]

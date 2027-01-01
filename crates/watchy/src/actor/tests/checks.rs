@@ -6,7 +6,10 @@ use super::helpers::{
     next_check_job, settle, simulate, wait_from,
 };
 use crate::{
-    actor::{MAX_SUSPECTS, Message, Suspects},
+    actor::{
+        Message,
+        root_actor::{MAX_SUSPECTS, Suspects},
+    },
     reasons::CrawlReason,
     runtime::now,
     schedule::{CHECK_INTERVAL, Checks},

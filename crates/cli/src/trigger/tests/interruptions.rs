@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::*;
+use super::imp::{TestTrigger, files_named};
+use crate::{
+    registry::testing::{block, wait_until},
+    trigger::actor::UNDISTURBED,
+    value::Value,
+};
 use rustix::fs::{CWD, Mode, mkfifoat};
+use std::{collections::BTreeSet, fs, time::Instant};
 
 const HOLDING: &str = "if [ -p \"$0.hold\" ]; then : > \"$0.held\"; read _ < \"$0.hold\"; fi; \
                        { echo \"$WATCHMAN_SINCE\"; echo \"$WATCHMAN_CLOCK\"; \

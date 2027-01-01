@@ -1,9 +1,26 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::*;
-use crate::registry::testing::{MovedAway, write_unnoticed};
+use super::imp::listed;
+use crate::{
+    caller::Caller,
+    clock::{Clock, ClockSpec},
+    query::{Audience, Position, Query},
+    registry::testing::{
+        MovedAway, TestRoot, block, parse_query, wait_until, write_unnoticed,
+    },
+    root::{QueryOutput, Root, actor::Message},
+    rows::RowName,
+    value::Value,
+};
 use rustix::process::geteuid;
-use std::time::SystemTime;
+use std::{
+    collections::BTreeMap,
+    fs,
+    os::unix::fs::PermissionsExt,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use watchy::{RelPath, SyncMode, view::Tick};
 
 #[test]
 fn a_trigger_from_before_a_forgotten_deletion_gets_everything() {

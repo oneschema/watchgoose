@@ -1,24 +1,74 @@
 // SPDX-License-Identifier: MPL-2.0
 
-pub(super) use super::*;
+pub(super) use crate::{
+    root::EventReach,
+    windows::watch::{LatePackets, NativeWindows, lost_request_blocks, request_memory},
+};
 pub(super) use std::{
     cell::{Cell, RefCell},
-    collections::BTreeMap,
-    fs::File,
-    os::windows::fs::OpenOptionsExt,
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File, OpenOptions},
+    io::{self, Write},
+    os::windows::{ffi::OsStrExt, fs::OpenOptionsExt},
+    path::{Path, PathBuf},
     rc::Rc,
     sync::Barrier as Gate,
+    thread,
+    time::{Duration, Instant},
 };
+pub(super) use tempfile::TempDir;
 pub(super) use watchy_core::{
     engine::{Engine, SyncMode},
-    path::Name,
-    platform::{FileSystem, JournalUse, ListedId},
+    errno::{Errno, ErrnoKind},
+    path::{Name, RelPath},
+    platform::{FileSystem, JournalUse, ListedId, Platform},
+    stat::{Stat, Timestamp},
     store::{State, Store},
-    windows::JournalRecord,
+    windows::{
+        Action, JournalBatch, JournalId, JournalRecord, JournalState, OpenedRoot, Packet,
+        Usn, Windows, WindowsEntry, WindowsEvent, WindowsSys,
+    },
 };
 pub(super) use windows_sys::Win32::Storage::FileSystem::{
     DELETE, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_DELETE_ON_CLOSE, FILE_READ_ATTRIBUTES,
 };
+
+pub(super) struct LateAtTheEnd(pub(super) LatePackets);
+
+impl Drop for LateAtTheEnd {
+    fn drop(&mut self) {
+        if !thread::panicking() {
+            wait_for_late_packets(&mut self.0);
+        }
+    }
+}
+
+pub(super) fn temp_root() -> (TempDir, PathBuf) {
+    let dir = TempDir::new().expect("a temporary directory can be made");
+    let root = dir.path().canonicalize().expect("the directory is there");
+    (dir, root)
+}
+
+// <llm-prose>
+// With `let (mut sys, _late) = native(..)`, `_late` drops before `sys`. At that point
+// nothing is waiting yet, so if the packet arrives only after `sys` is closed, its
+// block is leaked. Such a test has to call `sys.close_handles()` at its end, as the
+// callers do. In a struct, the watch's field has to come first (see `Watched`).
+// </llm-prose>
+pub(super) fn native(root: &Path) -> (NativeWindows, LateAtTheEnd) {
+    let (memory, late) = request_memory(|| {});
+    let sys = NativeWindows::new(root, EventReach::Tree, &memory)
+        .expect("the root is on a local drive");
+    (sys, LateAtTheEnd(late))
+}
+
+pub(super) fn wait_for_late_packets(late: &mut LatePackets) {
+    let started = Instant::now();
+    while late.poll() > 0 {
+        assert!(started.elapsed() < Duration::from_secs(60), "a packet never came");
+        thread::yield_now();
+    }
+}
 
 pub(super) fn open_for_attributes(path: &Path) -> File {
     let mut options = OpenOptions::new();

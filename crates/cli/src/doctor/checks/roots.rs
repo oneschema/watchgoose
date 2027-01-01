@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::count_uncovered;
+use super::imp::count_uncovered;
 use crate::{
     display::{triggers, uncovered::has_slow_queries},
     doctor::{

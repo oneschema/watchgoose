@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::Severity;
+use super::imp::Severity;
 use crate::{
     display::{
         command_line::{Arg, Shell},

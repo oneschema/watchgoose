@@ -1749,7 +1749,7 @@ omits these on purpose:
 Each request hands the kernel an `OVERLAPPED` structure and a 1 MiB buffer in a single allocation,
 called a _block_. The kernel writes to both later, from system calls on other threads. Reading or
 freeing a block too early causes a data race or a use after free, so all request memory handling
-lives in one private module (`crates/sys/src/requests.rs`) that holds every `unsafe` block for
+lives in one private module (`crates/sys/src/requests/watch.rs`) that holds every `unsafe` block for
 requests.
 
 **The rule:** from the start of a request call until its own packet is taken from its own port, the

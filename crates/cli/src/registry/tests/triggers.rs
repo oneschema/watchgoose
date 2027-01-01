@@ -1,8 +1,27 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::*;
-use crate::{registry::testing::trigger_spec, trigger::Origin};
-use std::sync::Barrier;
+use super::{
+    imp::{SavedWatch, load, write_state},
+    read_state, registry, state, state_entry,
+};
+use crate::{
+    names::TriggerName,
+    registry::{
+        Disposition, IfNotWatched, Registry,
+        actor::{IdleAnswer, Subscribers},
+        testing::{block, trigger, trigger_spec, watched_paths},
+    },
+    root::Root,
+    trigger::Origin,
+    value::Value,
+};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{Arc, Barrier},
+    thread,
+    time::{Duration, Instant},
+};
 
 #[test]
 fn two_clients_can_define_the_same_trigger() {

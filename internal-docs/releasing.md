@@ -23,11 +23,8 @@ Until this is done, the workflow stops at its first step.
    another name, or its owner has to hand it over. In that case, the first version has to be newer
    than 0.1.2, the last version there. Nothing checks this: `cargo release` takes a version that is
    already on crates.io for ours, and skips the crate.
-2. **Create the repository**, and set `repository = "https://github.com/OWNER/NAME"` in
-   `[workspace.package]` of the root `Cargo.toml`. Add `repository.workspace = true` to each published
-   crate.
-3. **Allow publishing.** Set `publish = true` in `[workspace.package]`, and `publish = false` in
-   `crates/sim/Cargo.toml`, because `watchy-sim` is only for tests.
+2. **Create the repository** at the address that `repository` in the root `Cargo.toml` has.
+3. **Allow publishing.** Set `publish = true` in `[workspace.package]`.
 4. **Create the GitHub environments** `release`, `release-binaries` and `site`. Let only tags that
    match `watchy-*` use the first two, and only `main` use `site`. Require an approval for `release`
    if a pushed tag alone shouldn't be enough.
@@ -48,21 +45,6 @@ Until this is done, the workflow stops at its first step.
    `"signpath"`, you need a project at SignPath with the policies `release-signing` and `test-signing`,
    and its token as the secret `SIGNPATH_API_TOKEN` in `release-binaries`.
 10. **Fill in [`scripts/release/config.toml`](../scripts/release/config.toml).**
-11. **Tell `cargo binstall` where the archives are.** Their names start with `watchy`, and not with the
-    name of the crate, so `crates/cli/Cargo.toml` needs this:
-
-    ```toml
-    [package.metadata.binstall]
-    pkg-url = "{ repo }/releases/download/watchy-{ version }/watchy-{ version }-{ target }.tar.gz"
-    bin-dir = "{ bin }{ binary-ext }"
-    pkg-fmt = "tgz"
-
-    [package.metadata.binstall.overrides.x86_64-apple-darwin]
-    pkg-url = "{ repo }/releases/download/watchy-{ version }/watchy-{ version }-universal-apple-darwin.tar.gz"
-
-    [package.metadata.binstall.overrides.aarch64-apple-darwin]
-    pkg-url = "{ repo }/releases/download/watchy-{ version }/watchy-{ version }-universal-apple-darwin.tar.gz"
-    ```
 
 To see what is still missing, run the workflow's check yourself:
 

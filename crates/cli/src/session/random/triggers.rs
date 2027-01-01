@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
-    World,
     builds::Build,
     disk::MADE,
     interest::Interest,
     steps::{Pick, TriggerStep},
+    world::World,
 };
 use crate::{registry::testing::block, value::Value};
 use std::slice;

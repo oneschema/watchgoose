@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
-    NODES_PER_GROUP, NodeId, Store,
+    NodeId, Store,
+    imp::NODES_PER_GROUP,
     nodes::{LastKnown, Present, Section, Status},
 };
 use crate::stat::FileKind;

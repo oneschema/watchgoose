@@ -9,7 +9,7 @@ use super::{
     windows::WindowsRoot,
 };
 use crate::{
-    actor::MAX_SUSPECTS,
+    actor::root_actor::MAX_SUSPECTS,
     error::Error,
     query::{Changes, FileState, Query, QueryResult},
     reasons::LossReason,

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
-    Command, PathArgument, check_count, parse_freshness, queries::query_object, run,
-    states::parse_state_name, sync_failed,
+    Command,
+    command::{PathArgument, check_count, parse_freshness, run, sync_failed},
+    queries::query_object,
+    states::parse_state_name,
 };
 use crate::{
     clock::ClockSpec,

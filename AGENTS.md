@@ -65,6 +65,9 @@
   ```sh
   RUSTC_BOOTSTRAP=1 cargo clippy --config .cargo/nightly-config.toml --workspace --all-targets --locked
   ```
+- A module with submodules is `foo/mod.rs`, never `foo.rs` beside a directory `foo/`. It only has `mod`
+  lines and re-exports, and `lib.rs` too. All other code is in leaf modules, such as `foo/imp.rs` if no
+  other name fits better.
 - Each crate has at most one integration test binary, `tests/integration/main.rs`. It only has `mod`
   lines, and the tests are in modules beside it. Don't add files directly to `tests/`.
 - Write each finding about a kernel or a system library into the platform investigations, a separate

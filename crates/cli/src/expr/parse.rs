@@ -5,7 +5,7 @@
 //! Don't fix their capitalization or quoting, even when it looks wrong.
 // </llm-prose>
 
-use super::{Expr, IntComparison, Moment, Operator, PatternId, SeenEvent, Target};
+use super::{Expr, IntComparison, Moment, PatternId, SeenEvent, Target, imp::Operator};
 use crate::{
     clock::ClockSpec,
     error::CommandError,
@@ -367,7 +367,7 @@ impl IntComparison {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::{
-        super::{Automata, Horizon, Known, Truth},
+        super::{Automata, Horizon, Known, imp::Truth},
         *,
     };
     use crate::{caller::Caller, clock::Era, filename::FileName};

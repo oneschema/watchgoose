@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::PathState;
+use super::state::PathState;
 #[cfg(unix)]
 use std::fs::Metadata;
 use std::{

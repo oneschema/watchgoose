@@ -1,17 +1,24 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::*;
+use super::imp::{Level, MAX_BATCH_LEN};
 use crate::{
     caller::Caller,
+    glob::{Glob, GlobText},
     registry::testing::{TestRoot, block},
     root::Root,
-    search::tests::find,
+    search::imp::tests::find,
     value::{Object, Value, object},
     wildmatch::{Options, SearchLimits},
 };
 use hegel::{TestCase, generators as gs};
-use std::{collections::BTreeSet, fs, path::Path, sync::Arc, time::Duration};
-use watchy::view::Tick;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+    sync::Arc,
+    time::Duration,
+};
+use watchy::{FileKind, RelPath, view::Tick};
 use watchy_sys::CaseSensitivity;
 
 fn walk(top: &Path, dir: &Path, found: &mut BTreeMap<RelPath, FileKind>) {

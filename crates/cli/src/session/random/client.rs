@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
-    PATIENCE,
     disk::{Difference, Disk, Moment, TreePath},
     listing::Listing,
     steps::{NewSubscription, OnState, StateLabel},
+    world::PATIENCE,
 };
 use crate::{
     caller::Caller,

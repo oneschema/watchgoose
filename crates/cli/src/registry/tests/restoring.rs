@@ -1,8 +1,28 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::*;
-use rustix::fs::{FileType, mknodat};
-use std::slice;
+use super::{
+    imp::{SavedWatch, load, read_state_file, write_state},
+    read_state, state, state_entry,
+};
+use crate::{
+    registry::{
+        IfNotWatched, Registry, RootInUse,
+        actor::Message,
+        testing::{block, registry_with_config, runtime, trigger, watched_paths},
+    },
+    trigger::TriggerDefinition,
+    user_config::UserConfig,
+    value::Value,
+};
+use rustix::fs::{CWD, FileType, Mode, mknodat};
+use std::{
+    fs,
+    os::unix::fs::symlink,
+    path::{Path, PathBuf},
+    slice, thread,
+};
+use tempfile::TempDir;
+use tokio::sync::oneshot;
 
 #[test]
 fn a_root_that_cant_be_watched_yet_stays_in_the_state_file() {

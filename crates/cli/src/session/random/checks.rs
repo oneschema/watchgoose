@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
-    CLIENTS, PATIENCE, Saved, World,
     commands::May,
     disk::Change,
     interest::Interest,
     listing::Promise,
     roots::Announcing,
     steps::{Command, Pick, Source, StateLabel, Sync},
+    world::{CLIENTS, PATIENCE, Saved, World},
 };
 use crate::registry::testing::block;
 use std::{collections::BTreeSet, mem, thread, time::Instant};

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{Command, PathArgument, check_count, run};
+use super::{
+    Command,
+    command::{PathArgument, check_count, run},
+};
 use crate::{
     build::VERSION,
     error::CommandError,

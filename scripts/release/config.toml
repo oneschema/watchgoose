@@ -9,7 +9,7 @@
 # </llm-prose>
 
 [release-meta]
-repository = "" # OWNER/NAME
+repository = "watchgoose-dev/release-meta"
 base-url = "https://get.watchgoose.dev"
 
 # The author of the commits in the release-meta repository.

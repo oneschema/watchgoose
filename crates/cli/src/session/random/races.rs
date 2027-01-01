@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
-    CLIENTS, PATIENCE, World,
     answers::Meanwhile,
     client::{Client, Edge},
     commands::{May, Request},
@@ -9,6 +8,7 @@ use super::{
     messages::tick_of,
     roots::Announcing,
     steps::{Command, Pick, StateLabel},
+    world::{CLIENTS, PATIENCE, World},
 };
 use crate::{
     registry::{

@@ -5,7 +5,7 @@
 //! prevent renaming directories above the file.
 // </llm-prose>
 
-use super::CHECK_INTERVAL;
+use super::imp::CHECK_INTERVAL;
 use crate::windows::{self, EventSource, errno_of, os_errno, stat_file};
 use std::{
     convert::Infallible,

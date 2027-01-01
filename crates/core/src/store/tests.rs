@@ -1,14 +1,25 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
+    imp::NODES_PER_GROUP,
+    nodes::{SLOTS_PER_BLOCK, Status},
     reference::{self, View},
     *,
 };
 #[cfg(windows)]
 use crate::stat::BirthTime;
-use crate::stat::{DeviceId, FileKind, Gid, Ino, InoHigh, Permissions, Uid};
+use crate::{
+    errno::Errno,
+    path::{Name, RelPath},
+    stat::{
+        DeviceId, FileId, FileKind, Gid, Ino, InoHigh, Permissions, Stat, Timestamp, Uid,
+    },
+};
 use hegel::{TestCase, generators as gs};
-use std::collections::{BTreeMap, VecDeque};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    iter,
+};
 
 // <llm-prose>
 // Observing `FILE` at `EARLY` makes a racy state, while observing it at `LATER` doesn't.

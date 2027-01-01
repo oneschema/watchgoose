@@ -1,31 +1,50 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::*;
+use super::{
+    IfNotWatched, Registry, RootInUse,
+    actor::{IdleAnswer, Message, RegistryActor},
+    state_file::{StateFile, StateLock},
+};
 #[cfg(target_os = "linux")]
-use crate::{clock::Clock, query::Query, value::Value};
 use crate::{
-    environment::Limits,
+    clock::Clock,
+    query::Query,
+    trigger::{TriggerDefinition, TriggerSpec},
+    value::Value,
+};
+use crate::{
+    environment::{Environment, Limits},
+    inspect::Inspect,
     logging::{Log, Threshold},
     paths::LogTarget,
+    root::Root,
     runtime::{self, Workers},
     server::{ClientList, StopRequest},
     session::{DaemonStart, Host},
     system::raise_file_limit,
+    user_config::UserConfig,
 };
 #[cfg(target_os = "linux")]
 use rustix::{
     fs::{AtFlags, CWD, Timespec, Timestamps, UTIME_NOW, utimensat},
     process::{Resource, Rlimit, getrlimit, setrlimit},
 };
-#[cfg(target_os = "linux")]
-use std::sync::mpsc as std_mpsc;
-use std::{env, fs, process::Command, sync::LazyLock, thread, time::Duration};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::{Arc, LazyLock},
+    thread,
+    time::{Duration, Instant},
+};
 #[cfg(target_os = "linux")]
 use std::{
     fs::Permissions,
     os::unix::fs::{PermissionsExt, symlink},
+    sync::mpsc as std_mpsc,
 };
 use tempfile::TempDir;
+use tokio::runtime::Handle;
 #[cfg(target_os = "linux")]
 use tokio::{
     runtime::{Builder, Runtime},
@@ -34,6 +53,8 @@ use tokio::{
 #[cfg(target_os = "linux")]
 use watchy::RelPath;
 use watchy::SyncMode;
+#[cfg(target_os = "linux")]
+use watchy_sys::CaseSensitivity;
 
 #[cfg(target_os = "linux")]
 pub(crate) fn small_runtime() -> Runtime {

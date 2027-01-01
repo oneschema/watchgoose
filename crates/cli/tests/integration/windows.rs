@@ -209,7 +209,7 @@ fn a_change_reaches_a_later_query_and_a_subscriber() {
 
 // <llm-prose>
 // ReFS doesn't report every deletion, so this test relies on the daemon crawling. See
-// `write_config` in `harness.rs`, which sets `always-crawl` to true except on Linux.
+// `write_config` in `harness/imp.rs`, which sets `always-crawl` to true except on Linux.
 // </llm-prose>
 #[test]
 fn a_deletion_reaches_a_later_query() {

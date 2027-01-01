@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{CHECK_INTERVAL, stat};
+use super::imp::{CHECK_INTERVAL, stat};
 use crate::{
     backend::{EventSource, SourceKind},
     convert::{self, errno},
