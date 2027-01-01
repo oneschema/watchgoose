@@ -3,10 +3,9 @@
 [34;1m•[0m [1mThe command[0m [36mwatchman[0m
   There is no [36mwatchman[0m in your [36mPATH[0m, so programs that are made for Watchman
   don't find watchy.
-  [36;1m→[0m To let programs such as [36mjj[0m use watchy, create a symlink called [36mwatchman[0m that
-    points to [36mwatchy[0m, in the first directory of your [36mPATH[0m that you can write to.
-    Don't use Git's [36mfsmonitor-watchman[0m sample hook with watchy, because
-    [36mgit status[0m can miss changes.
+  [36;1m→[0m To let programs such as [36mjj[0m use watchy, run [36mwatchy install[0m. Don't use Git's
+    [36mfsmonitor-watchman[0m sample hook with watchy, because [36mgit status[0m can miss
+    changes.
 
 
 [34;1m•[0m [34;1m1 note[0m · [2m12 checks[0m
@@ -14,10 +13,10 @@
 [34;1m•[0m [1mThe command[0m [36mwatchman[0m
   The first [36mwatchman[0m in your [36mPATH[0m, /usr/bin/watchman, is Watchman, so programs
   that are made for it don't use watchy.
-  [36;1m→[0m To let programs such as [36mjj[0m use watchy, create a symlink called [36mwatchman[0m that
-    points to [36mwatchy[0m, in a directory that comes before /usr/bin in your [36mPATH[0m.
-    Don't use Git's [36mfsmonitor-watchman[0m sample hook with watchy, because
-    [36mgit status[0m can miss changes.
+  [36;1m→[0m To let programs such as [36mjj[0m use watchy, run [36mwatchy install --watchman-dir DIR[0m
+    with a directory that comes before /usr/bin in your [36mPATH[0m. Don't use Git's
+    [36mfsmonitor-watchman[0m sample hook with watchy, because [36mgit status[0m can miss
+    changes.
 
 
 [33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m
@@ -27,9 +26,9 @@
   than this program.
   Programs such as [36mjj[0m use that build, which may not fit the daemon that this
   program starts.
-  [36;1m→[0m If you don't want this, make [36mwatchman[0m a symlink to the [36mwatchy[0m that you use.
-    Don't use Git's [36mfsmonitor-watchman[0m sample hook with watchy, because
-    [36mgit status[0m can miss changes.
+  [36;1m→[0m If you don't want this, delete it and run [36mwatchy install[0m. Don't use Git's
+    [36mfsmonitor-watchman[0m sample hook with watchy, because [36mgit status[0m can miss
+    changes.
 
 
 [34;1m•[0m [34;1m1 note[0m · [2m12 checks[0m

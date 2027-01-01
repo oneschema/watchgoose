@@ -1335,8 +1335,8 @@ fn a_link_that_was_only_there_while_nobody_could_look_is_excused() {
 }
 
 // <llm-prose>
-// During a check, `b` is renamed to `a/f`, the file's other link is deleted, and a new link
-// is created at `b`. If that happens around watchy's looks:
+// During a check, `b` is renamed to `a/f`, the file's other hard link is deleted, and a
+// new hard link is created at `b`. If that happens while watchy looks at those paths:
 //
 // 1. Watchy sees `a/f` with one link.
 // 2. Watchy sees `b` with two links, as before, so it doesn't look at `a/f` again.
@@ -1358,7 +1358,7 @@ fn a_link_that_comes_back_during_a_check_is_noticed_by_its_late_event() {
         checker.case = format!("linked after {linked}");
         check_and_settle(&world, &mut checker, 2);
         // <llm-prose>
-        // The first four calls are the barrier and the look at the root.
+        // Watchy uses the first four calls for the barrier and to look at the root.
         // </llm-prose>
         let during = vec![
             Scheduled::new(4, Op::Rename("root/b".into(), "root/a/f".into())),

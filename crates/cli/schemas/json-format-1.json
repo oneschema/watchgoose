@@ -834,6 +834,21 @@
         }
       ]
     },
+    "InstallationAnswer": {
+      "properties": {
+        "service": {
+          "$ref": "#/$defs/ServicePart"
+        },
+        "watchman": {
+          "$ref": "#/$defs/WatchmanPart"
+        }
+      },
+      "required": [
+        "service",
+        "watchman"
+      ],
+      "type": "object"
+    },
     "KnownPath": {
       "properties": {
         "coverage": {
@@ -1100,6 +1115,18 @@
           "type": "object"
         }
       ]
+    },
+    "PartStatus": {
+      "enum": [
+        "installed",
+        "already_installed",
+        "removed",
+        "absent",
+        "disabled",
+        "skipped",
+        "failed"
+      ],
+      "type": "string"
     },
     "PathBytes": {
       "type": "string"
@@ -1484,6 +1511,28 @@
         }
       ]
     },
+    "ServicePart": {
+      "properties": {
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PathBytes"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/PartStatus"
+        }
+      },
+      "required": [
+        "status",
+        "file"
+      ],
+      "type": "object"
+    },
     "Setting": {
       "properties": {
         "source": {
@@ -1630,6 +1679,20 @@
         "name"
       ],
       "type": "object"
+    },
+    "SkipReason": {
+      "enum": [
+        "cannot_create",
+        "cannot_delete",
+        "not_first_in_path",
+        "not_in_path",
+        "not_ours",
+        "other_watchman",
+        "package_directory",
+        "service_failed",
+        "unknown_program"
+      ],
+      "type": "string"
     },
     "SocketAnswer": {
       "properties": {
@@ -2325,6 +2388,43 @@
       ],
       "type": "object"
     },
+    "WatchmanPart": {
+      "properties": {
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PathBytes"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SkipReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/PartStatus"
+        }
+      },
+      "required": [
+        "status",
+        "file",
+        "kind",
+        "reason"
+      ],
+      "type": "object"
+    },
     "WholeTreeReads": {
       "properties": {
         "reason": {
@@ -2365,6 +2465,9 @@
     "watchy doctor": {
       "$ref": "#/$defs/DoctorAnswer"
     },
+    "watchy install": {
+      "$ref": "#/$defs/InstallationAnswer"
+    },
     "watchy list": {
       "$ref": "#/$defs/ListAnswer"
     },
@@ -2382,6 +2485,9 @@
     },
     "watchy stop": {
       "$ref": "#/$defs/StopAnswer"
+    },
+    "watchy uninstall": {
+      "$ref": "#/$defs/InstallationAnswer"
     },
     "watchy unwatch": {
       "$ref": "#/$defs/UnwatchAnswer"

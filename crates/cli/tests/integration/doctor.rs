@@ -242,7 +242,8 @@ fn a_saved_watch_that_didnt_return_is_reported_until_it_is_watched_again() {
     output(patient.watchy().arg("start"));
     let mut client = Client::connect(&socket(patient.dir.path()));
     client.send(&json!(["watch", root]));
-    client.send(&json!(["trigger", root, {"name": "t", "command": ["true"]}]));
+    client
+        .send(&json!(["trigger", root, {"name": "t", "command": [BINARY, "--version"]}]));
     drop(client);
     assert_eq!(troubles(&patient), []);
 

@@ -499,10 +499,6 @@ impl Store {
         changed.chain(older_doubts).filter(|(_, node)| !node.visibility.is_hidden())
     }
 
-    // <llm-prose>
-    /// Marks the nodes that can be written again without a sign in their metadata, and
-    /// returns them.
-    // </llm-prose>
     pub(crate) fn distrust(&mut self, setback: Setback) -> Vec<NodeId> {
         let can_repeat = |id: &NodeId| {
             self.state(*id).is_some_and(|state| {
@@ -524,9 +520,6 @@ impl Store {
         distrusted
     }
 
-    // <llm-prose>
-    /// Records a doubt about a listed path, unless it already changed at this tick.
-    // </llm-prose>
     pub(crate) fn doubt(&mut self, id: NodeId) {
         if self.nodes.get(id).history.changed < self.now() {
             self.note_earlier(id, true);

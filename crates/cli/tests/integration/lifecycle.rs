@@ -310,9 +310,10 @@ fn a_daemon_whose_directory_was_deleted_ends_by_itself() {
 
     let _dir = ToolDir(first.kill());
     fs::write(root.join("a.c"), "").expect("file written");
-    wait_until(RECEIVE_TIMEOUT, "the trigger runs", || ran.exists());
+    let output = || fs::read_to_string(&ran).unwrap_or_default();
+    wait_until(RECEIVE_TIMEOUT, "the trigger runs", || !output().is_empty());
     next.send(&json!(["shutdown-server"]));
-    assert_eq!(fs::read_to_string(&ran).expect("the trigger ran"), "ran\n");
+    assert_eq!(output(), "ran\n");
 }
 
 #[cfg(target_os = "linux")]

@@ -5,7 +5,10 @@ use super::{
     output::{Failure, Format, Output, not_utf8},
 };
 use crate::{
-    cli::launch::{LaunchError, Launcher, Location, Started},
+    cli::{
+        launch::{LaunchError, Launcher, Location, Started},
+        service,
+    },
     commands::watches::{IS_NEW, UNLESS_COVERED},
     conversation::{BSER, JSON},
     conversions,
@@ -146,7 +149,13 @@ impl Tool {
         }
         let Started { stream, is_new } = match self.launcher.connect() {
             Ok(stream) => Started { stream, is_new: false },
-            Err(LaunchError::NotRunning { .. }) => self.launcher.start()?,
+            Err(LaunchError::NotRunning { .. }) => {
+                if service::start_installed(&self.launcher.location)? {
+                    Started { stream: self.launcher.connect()?, is_new: true }
+                } else {
+                    self.launcher.start()?
+                }
+            }
             Err(error) => return Err(error.into()),
         };
         self.launcher.check(&stream)?;
@@ -158,7 +167,8 @@ impl Tool {
         // <llm-prose>
         // `watchy stop` must still stop daemons in other containers, so we skip `check`.
         // </llm-prose>
-        let was_running = self.launcher.stop()?;
+        let was_service_running = service::stop_installed(&self.launcher.location)?;
+        let was_running = self.launcher.stop()? || was_service_running;
         self.output.answer(&StopAnswer { was_running }, write_stop)
     }
 

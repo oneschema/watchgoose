@@ -98,12 +98,12 @@ impl Daemon {
     }
 
     // <llm-prose>
-    /// Returns true only when we know for sure that the daemon uses our state file.
+    /// Returns `true` only when we know for sure that the daemon uses our state file.
     ///
-    /// We know that only if the daemon has the exact arguments we would pass, which is
-    /// what `has_our_args` records. A daemon started in another way, for example by
-    /// systemd, can use our state file too, but this function returns false for any other
-    /// daemon because it can use another state file or have none.
+    /// We know that only if the daemon has the exact arguments we would pass, which
+    /// `has_our_args` records. A daemon started another way (for example, by systemd) can
+    /// use our state file too, but this returns `false` for it because it might use
+    /// another state file or none.
     // </llm-prose>
     pub fn has_our_state_file(&self) -> bool {
         self.process().has_our_args

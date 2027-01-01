@@ -1050,8 +1050,8 @@ fn a_write_after_a_setback_during_a_sync_is_reported() {
         ]);
         match reason {
             // <llm-prose>
-            // The first sync can't watch the root. The second one adds the watch, but
-            // only after the write.
+            // The first sync can't add an inotify watch on the root. The second sync
+            // adds it, but only after the write.
             // </llm-prose>
             NoEvent::WatchedTooLate => world.borrow_mut().inotify.failing_watches = 1,
             NoEvent::Overflow => world.borrow_mut().inotify.queue_limit = 1,

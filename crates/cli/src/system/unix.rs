@@ -26,9 +26,11 @@ pub use command::{
     program_in,
 };
 #[cfg(target_os = "linux")]
-pub use container::has_limits_of_host;
+pub use container::{Container, has_limits_of_host};
 pub use container::{check_vantage, vantage_fields};
 pub use errors::{describe_watch_limit, is_permanent, is_start_retryable};
+#[cfg(any(target_os = "illumos", target_os = "linux", target_os = "macos"))]
+pub use files::state_home;
 pub use files::{
     access_time_of, canonicalize, config_home, is_known_to_be_canonical, lock_path,
     open_and_lock, open_if_special, open_without_waiting, permanent_dir, plain_path,

@@ -177,6 +177,145 @@ pub fn write_socket(
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(JsonSchema))]
+pub struct InstallationAnswer {
+    pub service: ServicePart,
+    pub watchman: WatchmanPart,
+}
+
+impl InstallationAnswer {
+    pub fn unchanged() -> Self {
+        let kind = if cfg!(windows) { "copy" } else { "symlink" };
+        Self {
+            service: ServicePart::new(PartStatus::Disabled),
+            watchman: WatchmanPart {
+                status: PartStatus::Disabled,
+                file: None,
+                kind,
+                reason: None,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+pub struct ServicePart {
+    pub status: PartStatus,
+    pub file: Option<PathBytes>,
+    #[serde(skip)]
+    pub kind: &'static str,
+    #[serde(skip)]
+    pub notes: Vec<String>,
+}
+
+impl ServicePart {
+    pub fn new(status: PartStatus) -> Self {
+        Self { status, file: None, kind: "service", notes: Vec::new() }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+pub struct WatchmanPart {
+    pub status: PartStatus,
+    pub file: Option<PathBytes>,
+    pub kind: &'static str,
+    pub reason: Option<SkipReason>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum PartStatus {
+    Installed,
+    AlreadyInstalled,
+    Removed,
+    Absent,
+    Disabled,
+    Skipped,
+    Failed,
+}
+
+impl PartStatus {
+    pub fn of_install(is_new: bool) -> Self {
+        if is_new { Self::Installed } else { Self::AlreadyInstalled }
+    }
+
+    pub fn of_uninstall(was_installed: bool) -> Self {
+        if was_installed { Self::Removed } else { Self::Absent }
+    }
+
+    fn describe(self, verbs: [&'static str; 4]) -> Option<(Level, &'static str)> {
+        let [installed, already_installed, removed, absent] = verbs;
+        match self {
+            Self::Installed => Some((Level::Fine, installed)),
+            Self::AlreadyInstalled => Some((Level::Fine, already_installed)),
+            Self::Removed => Some((Level::Fine, removed)),
+            Self::Absent => Some((Level::Note, absent)),
+            Self::Disabled | Self::Skipped | Self::Failed => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum SkipReason {
+    CannotCreate,
+    CannotDelete,
+    NotFirstInPath,
+    NotInPath,
+    NotOurs,
+    OtherWatchman,
+    PackageDirectory,
+    ServiceFailed,
+    UnknownProgram,
+}
+
+pub fn write_installation(
+    out: &mut dyn fmt::Write,
+    InstallationAnswer { service, watchman }: &InstallationAnswer,
+    options: &Options<'_>,
+) -> fmt::Result {
+    let mut page = Page::new(out, options);
+    let styles = page.styles();
+    let line = |page: &mut Page<'_>, status: PartStatus, verbs, style, text| {
+        let Some((level, verb)) = status.describe(verbs) else { return Ok(()) };
+        let text = Text::new().plain(verb).word(style, text);
+        page.line(page.marked(0, level), &text.attached(Style::new(), "."))
+    };
+    let verbs = [
+        "Installed and started the",
+        "There is already a running",
+        "Stopped and removed the",
+        "There was no",
+    ];
+    line(&mut page, service.status, verbs, Style::new(), Printable::new(service.kind))?;
+    for note in &service.notes {
+        page.line(Lead::indent(2), &Text::new().prose(styles, note))?;
+    }
+    if let Some(file) = &watchman.file {
+        let verbs = ["Created", "There is already", "Deleted", "There was no"];
+        let file = page.path(file);
+        line(&mut page, watchman.status, verbs, styles.path, file)?;
+    }
+    if watchman.status == PartStatus::Installed && watchman.kind == "copy" {
+        page.plain(
+            2,
+            "Each time you update watchy, delete that copy and run this command again.",
+        )?;
+    }
+    if [PartStatus::Removed, PartStatus::Absent]
+        .iter()
+        .any(|status| [service.status, watchman.status].contains(status))
+    {
+        page.plain(0, "Your settings, saved watches and triggers are unchanged.")?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(JsonSchema))]
 pub struct VersionAnswer {
     pub version: String,
     pub program_modified: Option<Timestamp>,

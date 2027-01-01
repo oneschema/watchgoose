@@ -6,8 +6,9 @@ use super::samples::root::{
 use crate::{
     display::{
         answers::{
-            ListAnswer, ListedRoot, SocketAnswer, StartAnswer, StopAnswer, UnwatchAnswer,
-            VersionAnswer, WatchAnswer,
+            InstallationAnswer, ListAnswer, ListedRoot, PartStatus, ServicePart,
+            SkipReason, SocketAnswer, StartAnswer, StopAnswer, UnwatchAnswer,
+            VersionAnswer, WatchAnswer, WatchmanPart,
         },
         overview::Overview,
     },
@@ -63,12 +64,14 @@ fn format_1() -> Value {
     add("watchy", of::<Overview>);
     add("watchy daemon-status", of::<DaemonStatus>);
     add("watchy doctor", of::<DoctorAnswer>);
+    add("watchy install", of::<InstallationAnswer>);
     add("watchy list", of::<ListAnswer>);
     add("watchy path-status", of::<PathStatus>);
     add("watchy root-status", of::<RootStatus>);
     add("watchy socket", of::<SocketAnswer>);
     add("watchy start", of::<StartAnswer>);
     add("watchy stop", of::<StopAnswer>);
+    add("watchy uninstall", of::<InstallationAnswer>);
     add("watchy unwatch", of::<UnwatchAnswer>);
     add("watchy version", of::<VersionAnswer>);
     add("watchy watch", of::<WatchAnswer>);
@@ -160,6 +163,21 @@ fn golden_answers_only_get_additions() {
         json!([
             "watchy watch",
             WatchAnswer { path: home("src/a"), root: home("src"), is_new: false },
+        ]),
+        json!([
+            "watchy install",
+            InstallationAnswer {
+                service: ServicePart {
+                    file: Some(home(".config/systemd/user/watchy.service")),
+                    ..ServicePart::new(PartStatus::Installed)
+                },
+                watchman: WatchmanPart {
+                    status: PartStatus::Skipped,
+                    file: Some(home("bin/watchman")),
+                    kind: "symlink",
+                    reason: Some(SkipReason::NotInPath),
+                },
+            },
         ]),
     ];
     if ProtocolVersion::NEWEST_RELEASED.is_some() {

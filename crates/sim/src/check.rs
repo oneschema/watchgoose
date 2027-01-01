@@ -87,11 +87,11 @@ pub struct Checker<P> {
     has_setback: bool,
     known_links: Vec<(RelPath, Stat)>,
     // <llm-prose>
-    /// Files that lost a link and got it back while watchy looked at them, with a path and
-    /// its link count that watchy saw both before and after that.
+    /// Files that lost a hard link and got it back while watchy looked at them, mapped to
+    /// a path and link count that watchy saw both before and after.
     ///
-    /// Watchy only learns from the event that the link count of the file's other paths may
-    /// have changed.
+    /// Watchy only learns from the event that the link count of the file's other paths
+    /// may have changed.
     // </llm-prose>
     returned_links: BTreeMap<Object, (RelPath, u64)>,
     discoverable: BTreeMap<Object, Vec<RelPath>>,
@@ -441,9 +441,9 @@ impl<P: SimPlatform> Checker<P> {
         let undelivered = world.fsevents.unread().collect();
         self.owed.events_collected(world.take_reports(), undelivered);
         // <llm-prose>
-        // If a write keeps a file's size and timestamps, watchy misses it if its record is
-        // lost and no event names the file, which is a known limit. P1 still covers every
-        // file whose metadata changed.
+        // When a write's journal record is lost and no event names the file, watchy
+        // misses the write if it leaves the file's size and timestamps unchanged. That is
+        // a known limit, though P1 still applies to every file whose metadata changed.
         // </llm-prose>
         if self.engine.platform().changed_dirs.contains(&ChangedDirs::All) {
             for path in self.owed.forget_journal() {

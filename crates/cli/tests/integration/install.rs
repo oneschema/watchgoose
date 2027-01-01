@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use crate::harness::*;
+use serde_json::{Value, json};
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
+use std::{
+    env::{consts::EXE_SUFFIX, join_paths},
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+use tempfile::TempDir;
+
+struct Computer {
+    dir: TempDir,
+}
+
+impl Computer {
+    fn new() -> Self {
+        let this = Self { dir: TempDir::new().expect("directory created") };
+        for name in ["first", "bin", "last"] {
+            fs::create_dir(this.path(name)).expect("directory created");
+        }
+        fs::copy(BINARY, this.program("bin", "watchy")).expect("program copied");
+        this
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    fn program(&self, dir: &str, name: &str) -> PathBuf {
+        self.path(dir).join(format!("{name}{EXE_SUFFIX}"))
+    }
+
+    fn command<P: AsRef<Path>>(&self, program: P) -> Command {
+        let path = ["first", "bin", "last"].map(|name| self.path(name));
+        let mut command = Command::new(program.as_ref());
+        command
+            .env("PATH", join_paths(path).expect("there is no separator in them"))
+            .env("HOME", self.dir.path());
+        command
+    }
+
+    fn change(&self, action: &str, args: &[&str]) -> Command {
+        let mut command = self.command(self.program("bin", "watchy"));
+        command.args([action, "--no-service", "--json"]).args(args);
+        command
+    }
+
+    fn assert_changes(&self, action: &str, args: &[&str], status: &str) {
+        let answer = Outcome::of_success(&mut self.change(action, args));
+        assert_eq!(parts(&answer), ["disabled", status], "{answer}");
+        let answer: Value = serde_json::from_str(&answer).expect("it is JSON");
+        let file = self.program("bin", "watchman");
+        let file = file.to_str().expect("it is UTF-8").replace('\\', "/");
+        let kind = if cfg!(windows) { "copy" } else { "symlink" };
+        let expected =
+            json!({"status": status, "file": file, "kind": kind, "reason": null});
+        assert_eq!(answer["watchman"], expected);
+    }
+
+    fn refused(&self, action: &str, args: &[&str], reason: &str) -> String {
+        let Outcome { code, stdout, stderr } =
+            Outcome::of(&mut self.change(action, args));
+        assert_eq!(code, Some(1), "{stderr}");
+        assert_eq!(parts(&stdout), ["disabled", "failed"], "{stdout}");
+        let answer: Value = serde_json::from_str(&stdout).expect("it is JSON");
+        assert_eq!(answer["watchman"]["reason"], json!(reason), "{stderr}");
+        stderr
+    }
+}
+
+fn parts(answer: &str) -> [String; 2] {
+    let answer: Value = serde_json::from_str(answer).expect("it is JSON");
+    ["service", "watchman"]
+        .map(|part| answer[part]["status"].as_str().expect("it is a text").to_owned())
+}
+
+fn write_program(path: &Path) {
+    fs::write(path, "#!/bin/sh\n").expect("file written");
+    #[cfg(unix)]
+    set_mode(path, 0o700);
+}
+
+#[test]
+fn clients_find_watchy_as_watchman_until_it_is_removed() {
+    let computer = Computer::new();
+    let mut bare = computer.command("watchy");
+    let answer = Outcome::of_success(bare.args(["install", "--no-service", "--json"]));
+    assert_eq!(parts(&answer), ["disabled", "installed"], "{answer}");
+    computer.assert_changes("install", &[], "already_installed");
+
+    let mut passed_through = computer.command(BINARY);
+    let expected = Outcome::of_success(passed_through.args(["watchman", "--version"]));
+    let version = Outcome::of_success(computer.command("watchman").arg("--version"));
+    assert_eq!(version, expected);
+
+    let mut uninstall = computer.change("uninstall", &[]);
+    uninstall.env("PATH", "");
+    let answer = Outcome::of_success(&mut uninstall);
+    assert_eq!(parts(&answer), ["disabled", "removed"], "PATH doesn't matter here");
+    assert!(!computer.program("bin", "watchman").exists());
+    computer.assert_changes("uninstall", &[], "absent");
+    assert!(computer.program("bin", "watchy").exists());
+}
+
+#[test]
+fn a_service_that_fails_leaves_watchman_alone() {
+    let computer = Computer::new();
+    for (action, advice) in [("install", true), ("uninstall", false)] {
+        // <llm-prose>
+        // This option makes the service fail before anything is asked of the real service manager.
+        // </llm-prose>
+        let state = format!("--test-state-dir={}", computer.dir.path().display());
+        let mut command = computer.command(computer.program("bin", "watchy"));
+        let outcome = Outcome::of(command.args([action, "--json", &state]));
+        assert_eq!(outcome.code, Some(1));
+        assert_eq!(parts(&outcome.stdout), ["failed", "skipped"], "{}", outcome.stdout);
+        assert!(outcome.stdout.contains("\"service_failed\""), "{}", outcome.stdout);
+        assert!(outcome.stderr.contains("always uses the default socket"));
+        let has_advice = outcome.stderr.contains("watchy install --no-service");
+        assert_eq!(has_advice, advice, "{}", outcome.stderr);
+        assert!(!computer.program("bin", "watchman").exists());
+    }
+}
+
+#[test]
+fn a_directory_that_programs_dont_search_first_is_refused() {
+    let computer = Computer::new();
+    let elsewhere = computer.path("elsewhere");
+    fs::create_dir(&elsewhere).expect("directory created");
+    let dir = |path: &Path| format!("--watchman-dir={}", path.display());
+    let error = computer.refused("install", &[&dir(&elsewhere)], "not_in_path");
+    assert!(error.contains("isn't in PATH"), "{error}");
+    let missing = computer.path("missing");
+    for not_a_dir in [Path::new("bin"), &missing, &computer.program("bin", "watchy")] {
+        let mut install = computer.change("install", &[&dir(not_a_dir)]);
+        let error = Outcome::of_failure(&mut install, 2);
+        assert!(error.contains("a directory that exists"), "{error}");
+    }
+    assert!(!missing.exists());
+
+    let bin = dir(&computer.path("bin"));
+    let earlier = computer.program("first", "watchman");
+    write_program(&earlier);
+    for args in [&[][..], &[&*bin]] {
+        let error = computer.refused("install", args, "other_watchman");
+        assert!(error.contains("left untouched"), "{error}");
+    }
+    fs::remove_file(&earlier).expect("file removed");
+
+    write_program(&computer.program("last", "watchman"));
+    computer.refused("install", &[], "other_watchman");
+    assert_eq!(fs::read_dir(computer.path("bin")).expect("directory read").count(), 1);
+    computer.assert_changes("install", &[&bin], "installed");
+    computer.assert_changes("uninstall", &[&bin], "removed");
+}
+
+#[test]
+fn a_file_that_exists_stays_as_it_is() {
+    let computer = Computer::new();
+    let file = computer.program("bin", "watchman");
+    write_program(&file);
+    for action in ["install", "uninstall"] {
+        computer.refused(action, &[], "not_ours");
+        assert_eq!(fs::read(&file).expect("file read"), b"#!/bin/sh\n");
+    }
+    assert_eq!(fs::read_dir(computer.path("bin")).expect("directory read").count(), 2);
+
+    fs::remove_file(&file).expect("file removed");
+    fs::create_dir(&file).expect("directory created");
+    for action in ["install", "uninstall"] {
+        computer.refused(action, &[], "not_ours");
+        assert!(file.is_dir());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_to_something_else_stays_as_it_is() {
+    let computer = Computer::new();
+    let file = computer.path("bin/watchman");
+    for target in [Path::new("/no/such/file"), Path::new("watchy"), Path::new(BINARY)] {
+        symlink(target, &file).expect("symlink created");
+        for action in ["install", "uninstall"] {
+            computer.refused(action, &[], "not_ours");
+            assert_eq!(fs::read_link(&file).expect("it is a symlink"), target);
+        }
+        fs::remove_file(&file).expect("symlink removed");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_directory_of_a_package_manager_is_only_used_by_name() {
+    let computer = Computer::new();
+    let nix = computer.path(".nix-profile");
+    fs::create_dir(&nix).expect("directory created");
+    fs::copy(BINARY, nix.join("watchy")).expect("program copied");
+    let run = |args: &[&str]| {
+        let mut command = computer.command(nix.join("watchy"));
+        command.env("PATH", &nix).args(["install", "--no-service", "--json"]).args(args);
+        command
+    };
+    let outcome = Outcome::of(&mut run(&[]));
+    assert_eq!(outcome.code, Some(1));
+    assert!(outcome.stdout.contains("\"package_directory\""), "{}", outcome.stdout);
+    assert!(!nix.join("watchman").exists());
+    let chosen = format!("--watchman-dir={}", nix.display());
+    let answer = Outcome::of_success(&mut run(&[&chosen]));
+    assert_eq!(parts(&answer), ["disabled", "installed"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_symlink_survives_an_update_through_another_symlink() {
+    let computer = Computer::new();
+    let watchy = computer.path("bin/watchy");
+    for version in ["1", "2"] {
+        fs::create_dir(computer.path(version)).expect("directory created");
+        fs::copy(BINARY, computer.path(version).join("watchy")).expect("program copied");
+    }
+    let point_to = |version: &str| {
+        fs::remove_file(&watchy).expect("file removed");
+        symlink(computer.path(version).join("watchy"), &watchy).expect("symlink created");
+    };
+    point_to("1");
+    computer.assert_changes("install", &[], "installed");
+    assert_eq!(fs::read_link(computer.path("bin/watchman")).expect("a symlink"), watchy);
+    point_to("2");
+    fs::remove_dir_all(computer.path("1")).expect("directory deleted");
+    Outcome::of_success(computer.command("watchman").arg("--version"));
+    computer.assert_changes("install", &[], "already_installed");
+    computer.assert_changes("uninstall", &[], "removed");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_copy_of_an_older_build_is_reported() {
+    let computer = Computer::new();
+    let mut old = fs::read(BINARY).expect("program read");
+    old.push(0);
+    let file = computer.program("bin", "watchman");
+    fs::write(&file, &old).expect("file written");
+    for action in ["install", "uninstall"] {
+        computer.refused(action, &[], "not_ours");
+        assert_eq!(fs::read(&file).expect("file read"), old);
+    }
+}

@@ -31,6 +31,7 @@ mod harness;
 #[expect(dead_code)]
 #[path = "../../../watchy/tests/integration/helpers.rs"]
 mod helpers;
+mod install;
 #[cfg(unix)]
 mod lifecycle;
 #[cfg(target_os = "linux")]

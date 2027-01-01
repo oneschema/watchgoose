@@ -3,6 +3,7 @@
 mod command_lines;
 mod daemon;
 mod output;
+mod service;
 mod stop;
 mod strange_daemons;
 mod style;

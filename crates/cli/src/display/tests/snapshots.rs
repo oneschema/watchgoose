@@ -20,8 +20,9 @@ use super::samples::{
 };
 use crate::display::{
     answers::{
-        StartAnswer, StopAnswer, UnwatchAnswer, WatchAnswer, write_start, write_stop,
-        write_unwatch, write_watch,
+        InstallationAnswer, PartStatus, ServicePart, StartAnswer, StopAnswer,
+        UnwatchAnswer, WatchAnswer, WatchmanPart, write_installation, write_start,
+        write_stop, write_unwatch, write_watch,
     },
     daemon_status::{write_daemon_status, write_list},
     overview::{Overview, write_overview},
@@ -158,6 +159,38 @@ fn start_and_stop() {
     check("start", WIDTH, write_start, &started);
     let stopped = [true, false].map(|was_running| StopAnswer { was_running });
     check("stop", WIDTH, write_stop, &stopped);
+}
+
+#[test]
+fn install_and_uninstall() {
+    let watchman = |status, kind| WatchmanPart {
+        status,
+        file: Some(bytes("/home/user/.local/bin/watchman")),
+        kind,
+        reason: None,
+    };
+    let log = "To see its log, run `journalctl --user --unit=watchy.service`.";
+    let service = |status| ServicePart {
+        kind: "systemd user service",
+        notes: vec![log.to_owned()],
+        ..ServicePart::new(status)
+    };
+    let installed = [
+        (PartStatus::Installed, PartStatus::Installed, "symlink"),
+        (PartStatus::AlreadyInstalled, PartStatus::AlreadyInstalled, "symlink"),
+        (PartStatus::Installed, PartStatus::Skipped, "symlink"),
+        (PartStatus::Installed, PartStatus::Installed, "copy"),
+    ];
+    let installed = installed.map(|(of_service, of_watchman, kind)| InstallationAnswer {
+        service: service(of_service),
+        watchman: watchman(of_watchman, kind),
+    });
+    check("install", WIDTH, write_installation, &installed);
+    let uninstalled = [PartStatus::Removed, PartStatus::Absent].map(|status| {
+        let watchman = watchman(status, "symlink");
+        InstallationAnswer { service: ServicePart::new(status), watchman }
+    });
+    check("uninstall", WIDTH, write_installation, &uninstalled);
 }
 
 // --- The overview ---

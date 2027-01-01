@@ -963,8 +963,7 @@ fn on_windows_a_gap_in_the_journal_can_hide_a_write_that_keeps_the_times() {
         checker.expect_round(Vec::new(), SyncMode::Normal);
     }
     // <llm-prose>
-    // The journal only has room for one record, so the new file's record pushes out the
-    // write's.
+    // The journal holds only one record, so creating `out/a` evicts the write's record.
     // </llm-prose>
     let write = || Op::WriteKeepingTimes("root/d/f".into());
     apply_and_settle(&world, &[write(), Op::Create("out/a".into())]);

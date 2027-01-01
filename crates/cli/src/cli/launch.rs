@@ -8,7 +8,7 @@ use crate::{
     conversation::{Conversation, JSON, request},
     conversions,
     display::{
-        command_line::{CommandLine, Shell},
+        command_line::{Arg, CommandLine, Shell},
         human::in_parentheses,
     },
     lock::{LockError, LockOwner},
@@ -33,7 +33,7 @@ use thiserror::Error;
 use watchy_sys::absolute;
 use watchy_types::units::ProcessId;
 
-const SPAWN_TIMEOUT: Duration = Duration::from_secs(20);
+pub const SPAWN_TIMEOUT: Duration = Duration::from_secs(20);
 const STOP_TIMEOUT: Duration = Duration::from_secs(60);
 const FIRST_RETRY: Duration = Duration::from_millis(10);
 const LAST_RETRY: Duration = Duration::from_millis(500);
@@ -123,7 +123,7 @@ impl Stopping {
 }
 
 pub struct Launcher {
-    location: Location,
+    pub location: Location,
     warn: Warn,
     pub paths: Paths,
     config_file: Option<PathBuf>,
@@ -170,8 +170,9 @@ impl Launcher {
     }
 
     // <llm-prose>
-    /// A new daemon exits immediately if another holds the lock, which can happen while
-    /// another `watchy start` is starting one or an old one is shutting down, so we retry.
+    /// Starts the daemon, retrying if the new daemon exits immediately because another
+    /// holds the lock. That can happen while another `watchy start` is starting a daemon
+    /// or an old daemon is shutting down.
     // </llm-prose>
     pub fn start(&self) -> Result<Started, LaunchError> {
         let config = &**self.config.as_ref().map_err(Clone::clone)?;
@@ -364,10 +365,15 @@ fn warn_about_other_settings(used: &Path, ours: &Path, warn: Warn) {
     let ours_as_word = conversions::path(ours);
     let shell = Shell { socket: None, config_file: Some(&ours_as_word), home: None };
     let [stop, start] = shell.restart();
+    let install = shell.watchy(&[
+        Arg::Is("--config-file"),
+        Arg::Path(&ours_as_word),
+        Arg::Is("install"),
+    ]);
     warn(&format!(
         "the daemon has its settings from {}, but for this command they are in {}. To use the \
-         second file, run `{stop}`, and then `{start}`. If something else starts your daemon, such as \
-         systemd, add the option `--config-file` there",
+         second file, run `{stop}`, and then `{start}`. If watchy is installed as a \
+         service, run `watchy uninstall`, and then `{install}`",
         used.display(),
         ours.display(),
     ));

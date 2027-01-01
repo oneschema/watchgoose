@@ -606,8 +606,8 @@ fn a_mount_without_an_event_is_noticed() {
 }
 
 // <llm-prose>
-// `root/remote` is on a network file system, and a local volume is mounted on the
-// directory `d` in it. Creating a file in `d` generates no event because its mtime is
+// `root/remote` is on a network file system, with a local volume mounted at
+// `root/remote/d`. Creating a file in `d` generates no event because `d`'s mtime is
 // ahead, so only the event for the new mtime tells watchy to look.
 // </llm-prose>
 #[test]

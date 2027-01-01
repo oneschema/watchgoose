@@ -400,19 +400,16 @@ impl Problem {
             ),
             Self::LimitReached(limit) | Self::LimitNearlyReached(limit) => limit.fix(),
             Self::RealWatchman(path) => Fix::advice(format!(
-                "To let programs such as `jj` use watchy, create a symlink called `watchman` \
-                 that points to `watchy`, in a directory that comes before {} in your `PATH`. \
-                 {NO_GIT_HOOK}",
+                "To let programs such as `jj` use watchy, run `watchy install --watchman-dir DIR` \
+                 with a directory that comes before {} in your `PATH`. {NO_GIT_HOOK}",
                 reader.file(path.parent().unwrap_or(path))
             )),
             Self::NoWatchman => Fix::advice(format!(
-                "To let programs such as `jj` use watchy, create a symlink called `watchman` \
-                 that points to `watchy`, in the first directory of your `PATH` that you can \
-                 write to. {NO_GIT_HOOK}"
+                "To let programs such as `jj` use watchy, run `watchy install`. \
+                 {NO_GIT_HOOK}"
             )),
             Self::OtherWatchyAsWatchman(_) => Fix::advice(format!(
-                "If you don't want this, make `watchman` a symlink to the `watchy` that you use. \
-                 {NO_GIT_HOOK}"
+                "If you don't want this, delete it and run `watchy install`. {NO_GIT_HOOK}"
             )),
             Self::OtherWatchy { .. } => {
                 Fix::advice("If you don't want this, keep only one of them.")

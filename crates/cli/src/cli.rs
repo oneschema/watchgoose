@@ -2,6 +2,7 @@
 
 mod daemon;
 pub mod launch;
+pub mod service;
 mod watchman;
 mod watchy;
 
@@ -29,8 +30,8 @@ pub fn main() -> ExitCode {
             watchman::main("watchy watchman", args)
         }
         // <llm-prose>
-        // Service managers and `spawn_daemon` launch the daemon with `watchy --foreground`
-        // and options in any order.
+        // Service managers and `spawn_daemon` launch the daemon with
+        // `watchy --foreground` and options in any order.
         // </llm-prose>
         args if watchman::runs_the_daemon(args) => watchman::main("watchy", args),
         args => watchy::main(args),

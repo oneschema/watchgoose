@@ -88,7 +88,7 @@ impl ProgramKind {
     }
 }
 
-fn first_in_path(name: &str) -> Option<PathBuf> {
+pub fn first_in_path(name: &str) -> Option<PathBuf> {
     let path = env::var_os("PATH")?;
     let name = format!("{name}{}", env::consts::EXE_SUFFIX);
     let mut paths = env::split_paths(&path).map(|directory| directory.join(&name));

@@ -1,0 +1,8 @@
+✓ Stopped and removed the service.
+✓ Deleted ~/.local/bin/watchman.
+Your settings, saved watches and triggers are unchanged.
+
+
+• There was no service.
+• There was no ~/.local/bin/watchman.
+Your settings, saved watches and triggers are unchanged.

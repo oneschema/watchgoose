@@ -42,8 +42,8 @@ const KEPT_VARIABLES: [&str; 19] = [
     "no_proxy",
 ];
 // <llm-prose>
-/// These say which Git and jj settings to use, unlike the variables that point Git at a
-/// repository, so the daemon needs them for its own calls of Git and jj.
+/// These variables select Git and jj settings, unlike the variables that point Git at a
+/// repository, so the daemon needs them when it runs `git` and `jj` itself.
 // </llm-prose>
 pub const SCM_CONFIG_VARIABLES: [&str; 4] =
     ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_SYSTEM", "JJ_CONFIG"];
@@ -69,8 +69,8 @@ const KEPT_ON_WINDOWS: [&str; 17] = [
 ];
 
 // <llm-prose>
-/// The daemon outlives the shell or Git hook that starts it, so it must not get variables
-/// that are only meant for them, such as `GIT_DIR`.
+/// The daemon outlives the shell or Git hook that starts it, so it must not inherit
+/// variables meant only for them, such as `GIT_DIR`.
 // </llm-prose>
 fn is_kept(variable: &OsStr) -> bool {
     let Some(name) = variable.to_str() else { return false };

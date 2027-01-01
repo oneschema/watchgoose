@@ -3,6 +3,7 @@
 mod client;
 mod commands;
 mod doctor;
+mod install;
 mod output;
 
 use super::{
@@ -29,6 +30,7 @@ use clap::{
 };
 use commands::Tool;
 use doctor::DoctorOptions;
+use install::{Action, InstallOptions};
 use output::{Failure, Format, Output, cannot_print, styled_text};
 use std::{
     ffi::OsString,
@@ -49,8 +51,8 @@ const STYLES: clap::builder::Styles = clap::builder::Styles::styled()
 
 const AFTER_HELP: &str = "\
 Without a command, `watchy` shows a short status of the current directory
-or, if it isn't watched, of the daemon. Only `watchy start` and
-`watchy daemon` start the daemon.
+or, if it isn't watched, of the daemon. Only `watchy install`,
+`watchy start` and `watchy daemon` start the daemon.
 Human-readable output can change in any release, so scripts should use `--json`.
 New fields can appear in the JSON, so ignore those that you don't know.
 
@@ -188,8 +190,39 @@ enum Command {
     /// Print the version of this program
     Version,
 
+    #[cfg_attr(
+        not(target_os = "illumos"),
+        doc = "Install watchy as a service that starts when you log in, and as `watchman`"
+    )]
+    #[cfg_attr(
+        target_os = "illumos",
+        doc = "Install watchy as a service that starts when the system boots, and as `watchman`"
+    )]
+    ///
+    /// Run this from your normal login shell. The service keeps that shell's PATH so that the
+    /// daemon and your triggers find the same programs. It also keeps the environment variables
+    /// that say where Git and jj's settings are. If you change PATH or those variables, or if you
+    /// move watchy, run `watchy uninstall` and then `watchy install`.
+    ///
+    /// Programs made for Watchman look for `watchman` in PATH. If possible, this command also
+    /// creates `watchman` next to `watchy`. It never replaces an existing file.
+    Install(InstallOptions),
+
+    /// Undo `watchy install`, but keep your settings, saved watches and triggers
+    ///
+    /// If you installed `watchman` with `--watchman-dir`, use the same option here.
+    Uninstall(InstallOptions),
+
     /// Run the daemon in this process, for service managers
-    Daemon(DaemonOptions),
+    #[cfg_attr(windows, command(args_conflicts_with_subcommands = true))]
+    Daemon {
+        #[command(flatten)]
+        options: DaemonOptions,
+
+        #[cfg(windows)]
+        #[command(subcommand)]
+        command: Option<DaemonCommand>,
+    },
 
     /// Use Watchman's command line, as in `watchy watchman watch-list`
     #[command(disable_help_flag = true, override_usage = "watchy watchman [ARGS]...")]
@@ -198,6 +231,13 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<OsString>,
     },
+}
+
+#[cfg(windows)]
+#[derive(Debug, Subcommand)]
+enum DaemonCommand {
+    #[command(hide = true)]
+    Supervise,
 }
 
 pub fn main(args: &[OsString]) -> ExitCode {
@@ -233,7 +273,26 @@ pub fn main(args: &[OsString]) -> ExitCode {
             let error = Cli::command().error(ErrorKind::ArgumentConflict, message);
             return report_mistake(&error, args);
         }
-        Command::Daemon(options) => globals
+        Command::Install(options) => globals
+            .location()
+            .map_err(Failure::Failed)
+            .and_then(|location| options.run(Action::Install, &location, &output)),
+        Command::Uninstall(options) => globals
+            .location()
+            .map_err(Failure::Failed)
+            .and_then(|location| options.run(Action::Uninstall, &location, &output)),
+        #[cfg(windows)]
+        Command::Daemon { options: _, command: Some(DaemonCommand::Supervise) } => {
+            globals
+                .location()
+                .and_then(|location| super::service::supervise(&location))
+                .map_err(Failure::Failed)
+        }
+        Command::Daemon {
+            options,
+            #[cfg(windows)]
+                command: None,
+        } => globals
             .location()
             .and_then(|location| {
                 run_daemon(&location, &options, StartedBy::SomethingElse)

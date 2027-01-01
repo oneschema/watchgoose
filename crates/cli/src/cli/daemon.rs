@@ -150,8 +150,8 @@ pub fn run_daemon(
         match ready.write_all(READY).and_then(|()| ready.flush()) {
             Ok(()) => {}
             // <llm-prose>
-            // Whoever ran `watchy start` stopped it early, but the daemon stays up for the
-            // next attempt.
+            // Whoever ran `watchy start` stopped it early, but we keep the daemon
+            // running for the next attempt.
             // </llm-prose>
             Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}
             Err(error) => {

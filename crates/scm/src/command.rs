@@ -18,10 +18,10 @@ pub(crate) const TIME_LIMIT: Duration = Duration::from_secs(10 * 60);
 
 // <llm-prose>
 /// These variables would point Git at another repository (for example, if a Git hook
-/// starts the daemon) or change how it reads paths, so we strip them from Git, jj and the
-/// commands of triggers.
+/// starts the daemon) or change how it reads paths, so we strip them when running `git`,
+/// `jj`, and trigger commands.
 ///
-/// Most come from `git rev-parse --local-env-vars`. That also lists
+/// Most come from `git rev-parse --local-env-vars`. That command also lists
 /// `GIT_NO_REPLACE_OBJECTS`, which we set instead.
 // </llm-prose>
 pub const LOCAL_VARIABLES: [&str; 19] = [

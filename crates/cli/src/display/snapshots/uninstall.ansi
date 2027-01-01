@@ -1,0 +1,8 @@
+[32;1m✓[0m Stopped and removed the service.
+[32;1m✓[0m Deleted [1m~/.local/bin/watchman[0m.
+Your settings, saved watches and triggers are unchanged.
+
+
+[34;1m•[0m There was no service.
+[34;1m•[0m There was no [1m~/.local/bin/watchman[0m.
+Your settings, saved watches and triggers are unchanged.
