@@ -198,7 +198,7 @@ fn a_command_can_trust_pwd() {
 fn a_command_doesnt_get_the_repository_of_whoever_started_the_daemon() {
     let dir = TempDir::new().expect("directory created");
     let mut command = command(dir.path());
-    command.env("GIT_DIR", "/somewhere/.git").env("UNKNOWN_TO_WATCHY", "1");
+    command.env("GIT_DIR", "/somewhere/.git").env("UNKNOWN_TO_WATCHGOOSE", "1");
     let daemon = Daemon::start_with(dir, command);
     let mut client = daemon.connect();
     let root = watched_root(&mut client);
@@ -209,7 +209,7 @@ fn a_command_doesnt_get_the_repository_of_whoever_started_the_daemon() {
     set_trigger(&mut client, &root, &trigger, "created");
     let env = runs.wait_for(|output| !output.is_empty());
     assert!(!env.contains("GIT_DIR="), "{env}");
-    let inherited = env.lines().any(|line| line == "UNKNOWN_TO_WATCHY=1");
+    let inherited = env.lines().any(|line| line == "UNKNOWN_TO_WATCHGOOSE=1");
     assert!(inherited, "a daemon in the foreground keeps its environment: {env}");
 }
 
@@ -321,7 +321,7 @@ fn only_json_input_lacks_names_that_arent_utf8() {
     // <llm-prose>
     // We pipe stdin through `od` because the test reads the pipe as UTF-8.
     // </llm-prose>
-    let script = "{ od -An -c; echo \"$#: $WATCHY_WARNING\"; } > \"$0\"";
+    let script = "{ od -An -c; echo \"$#: $WATCHGOOSE_WARNING\"; } > \"$0\"";
     for (number, (expression, stdin, input, args, warning)) in [
         (json!(["true"]), json!(["name"]), "[\"a\"]\n", 2, one),
         (json!(["not", ["name", "a"]]), json!(["name", "size"]), "[]\n", 1, one),

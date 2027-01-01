@@ -13,13 +13,13 @@ use crate::{
     },
     rows::{Matches, RenderContext, Rows},
 };
+use gander::{
+    FileKind, PathRef, RelPath,
+    view::{Doubts, Latest, Past, Stamp, Tick, UnixTime, View, Which},
+};
 use std::{
     collections::{BTreeMap, HashSet},
     sync::Arc,
-};
-use watchy::{
-    FileKind, PathRef, RelPath,
-    view::{Doubts, Latest, Past, Stamp, Tick, UnixTime, View, Which},
 };
 
 #[derive(Debug)]
@@ -290,7 +290,7 @@ pub(super) mod tests {
         value::{Object, Value, object},
     };
     use std::fs;
-    use watchy_sys::CaseSensitivity;
+    use watchgoose_sys::CaseSensitivity;
 
     pub(in crate::search) fn find(
         root: &Arc<Root>,

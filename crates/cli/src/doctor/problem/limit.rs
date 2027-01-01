@@ -15,7 +15,7 @@ pub struct LimitUse {
     pub limit: InotifyLimit,
     pub facts: InotifyLimitFacts,
     // <llm-prose>
-    /// Number of directories the limit kept watchy from watching.
+    /// Number of directories the limit kept watchgoose from watching.
     // </llm-prose>
     pub refused: u64,
     pub is_host_limit: bool,
@@ -47,12 +47,12 @@ impl LimitUse {
     pub(super) fn meaning(self) -> &'static str {
         match self.limit {
             InotifyLimit::Watches => {
-                "Once they're used up, watchy can't watch more directories, and other programs \
-                 can't either."
+                "Once they're used up, watchgoose can't watch more directories, and \
+                 other programs can't either."
             }
             InotifyLimit::Instances => {
-                "Each watched directory needs one. Once they're used up, watchy can't watch \
-                 another one."
+                "Each watched directory needs one. Once they're used up, watchgoose \
+                 can't watch another one."
             }
         }
     }

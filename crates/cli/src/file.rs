@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use watchy::{
+use gander::{
     FileKind, Stat,
     view::{File, Latest, Past, Stamp, Tick},
 };
@@ -105,7 +105,7 @@ impl Found<'_> {
 #[cfg(test)]
 pub(crate) mod testing {
     use super::*;
-    use watchy::{
+    use gander::{
         DeviceId, FileId, Gid, Ino, PathState, Permissions, Timestamp, Uid,
         view::{Tick, UnixTime},
     };

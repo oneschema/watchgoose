@@ -60,7 +60,7 @@ use std::{
         mpsc,
     },
 };
-use watchy_core::errno::{TOO_MANY_LOST_REQUESTS, UNKNOWN_PACKET, WATCH_ENDED};
+use watchgoose_core::errno::{TOO_MANY_LOST_REQUESTS, UNKNOWN_PACKET, WATCH_ENDED};
 
 // <llm-prose>
 /// Buffer size in 4-byte units (1 MiB on Windows). The first request on a handle fixes

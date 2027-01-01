@@ -15,7 +15,7 @@
   ▲ The system lost events 3 times, most
     recently 2 minutes ago
     Too many events were waiting, and
-    the system dropped some. Watchy
+    the system dropped some. Watchgoose
     reads the whole tree again when this
     happens, so the next query can be
     slow.
@@ -28,9 +28,9 @@
 
   ▲ 1,505 paths may change without a
     report from the system
-    Watchy looks at them before each
+    Watchgoose looks at them before each
     response. Responses can take longer,
-    and lack what watchy can't read.
+    and lack what watchgoose can't read.
     Subscriptions and triggers hear
     about such changes after the next
     check. The pause between checks is
@@ -43,7 +43,7 @@
              → The limit is 8,192. To
                see what you can do about
                it, run:
-                 watchy doctor
+                 watchgoose doctor
     ▲     1  can't be read: Permission
              denied (os error 13)
               ~/dev/illumos-gate/private
@@ -79,8 +79,8 @@
   Ignored        target
 
   • 12 paths may have been changing when
-    watchy began to watch them
-    Watchy only looks at them in a
+    watchgoose began to watch them
+    Watchgoose only looks at them in a
     check, so responses can miss a
     change until then. The pause between
     checks is 10 seconds.

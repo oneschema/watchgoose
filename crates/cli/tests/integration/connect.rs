@@ -5,6 +5,11 @@ use crate::harness::{
     relay::{Relay, contains},
     *,
 };
+use gander::{
+    Changes, ConnectError, EndReason, Errno, ErrnoKind, Error, Gander, IgnoreRule,
+    IgnoreSource, IgnoredPart, Query, RelPath, SyncMode, Wait, WaitOutcome, WatchedRoot,
+    mounts::mount_points_below, wire::Wire,
+};
 use rustix::process::{
     Pid, Resource, Rlimit, Signal, getrlimit, kill_process, setrlimit,
 };
@@ -36,13 +41,8 @@ use tokio::{
     task::{block_in_place, yield_now},
     time::{Instant, timeout},
 };
-use watchy::{
-    Changes, ConnectError, EndReason, Errno, ErrnoKind, Error, IgnoreRule, IgnoreSource,
-    IgnoredPart, Query, RelPath, SyncMode, Wait, WaitOutcome, WatchedRoot, Watchy,
-    mounts::mount_points_below, wire::Wire,
-};
-use watchy_sys::stat_path;
-use watchy_types::{
+use watchgoose_sys::stat_path;
+use watchgoose_types::{
     error::{OtherBuild, RequestError, UnsupportedVersion},
     hello::{HelloAnswer, InstanceId},
     native_stat::NativeFileId,
@@ -52,7 +52,7 @@ use watchy_types::{
     watch::StartedWatch,
 };
 
-fn wait_after(root_clock: watchy::Clock) -> Wait {
+fn wait_after(root_clock: gander::Clock) -> Wait {
     let timeout = Some(RECEIVE_TIMEOUT);
     Wait { after: root_clock, settle: Duration::ZERO, timeout }
 }
@@ -101,8 +101,8 @@ async fn a_program_and_a_watchman_client_share_one_watch() {
     let mut client = daemon.connect();
     let root = watched_root(&mut client);
     let clock = client.query(&root, &json!({}))["clock"].clone();
-    let watchy = connected(&daemon).await;
-    let editor = watchy.watch(&root).await.expect("root watched");
+    let gander = connected(&daemon).await;
+    let editor = gander.watch(&root).await.expect("root watched");
     let after = editor.clock().await.expect("query answered");
 
     let waiting = {
@@ -118,7 +118,7 @@ async fn a_program_and_a_watchman_client_share_one_watch() {
 
     assert_eq!(client.send(&json!(["watch-list"]))["roots"], json!([root]));
     let status = client.send(&json!(["debug-root-status", root]));
-    let reads = &status["root_status"]["watchy_syncs"]["full_rereads"];
+    let reads = &status["root_status"]["watchgoose_syncs"]["full_rereads"];
     assert_eq!(*reads, json!({"the first read of the tree": 1}), "{status}");
 }
 
@@ -127,9 +127,9 @@ async fn a_deleted_watch_ends_every_handle() {
     let daemon = Daemon::start();
     let mut client = daemon.connect();
     let root = watched_root(&mut client);
-    let watchy = connected(&daemon).await;
-    let editor = watchy.watch(&root).await.expect("root watched");
-    assert_eq!(watchy.roots().await, Ok(vec![root.to_path_buf()]));
+    let gander = connected(&daemon).await;
+    let editor = gander.watch(&root).await.expect("root watched");
+    assert_eq!(gander.roots().await, Ok(vec![root.to_path_buf()]));
     let after = editor.clock().await.expect("query answered");
     let waiting = spawn(wait_forever(editor.clone(), after));
     client.send(&json!(["watch-del", root]));
@@ -137,9 +137,9 @@ async fn a_deleted_watch_ends_every_handle() {
     assert_eq!(waiting.await.expect("no panic"), Err(ended.clone()));
     assert_eq!(editor.clock().await, Err(ended.clone()));
     assert_eq!(editor.look_again(Vec::new()).await, Err(ended.clone()));
-    wait_for_no_roots(&watchy).await;
+    wait_for_no_roots(&gander).await;
 
-    let again = watchy.watch(&root).await.expect("root watched");
+    let again = gander.watch(&root).await.expect("root watched");
     assert_eq!(editor.clock().await, Err(ended));
     let result = again.since(after).await.expect("query answered");
     assert_eq!(paths(&result.changes), set_of(&["."]), "the clock is from another watch");
@@ -154,20 +154,20 @@ async fn no_call_succeeds_after_the_end_of_the_watch() {
     let (release, released) = mpsc::channel();
     let released = Mutex::new(released);
     let relay = Relay::start(&daemon, move |request, answer, mut client| {
-        if contains(request, "watchy-query") {
+        if contains(request, "watchgoose-query") {
             has_answer.send(()).expect("the test waits for this");
             let released = released.lock().expect("no thread has panicked");
             released.recv().expect("the test sends this");
         }
         client.write_all(&answer).expect("the client reads this");
     });
-    let watchy = Watchy::connect_to(&relay.socket).await.expect("connected");
-    let editor = watchy.watch(&root).await.expect("root watched");
+    let gander = Gander::connect_to(&relay.socket).await.expect("connected");
+    let editor = gander.watch(&root).await.expect("root watched");
     let asking = spawn(async move { editor.query(Query::default()).await });
     let answered = block_in_place(|| answered.recv_timeout(RECEIVE_TIMEOUT));
     answered.expect("the daemon answers");
     client.send(&json!(["watch-del", root]));
-    wait_for_no_roots(&watchy).await;
+    wait_for_no_roots(&gander).await;
     release.send(()).expect("the answer is held");
     assert_eq!(asking.await.expect("no panic"), Err(deleted(&root)));
 }
@@ -176,8 +176,8 @@ async fn no_call_succeeds_after_the_end_of_the_watch() {
 async fn a_deleted_root_ends_the_watch() {
     let daemon = Daemon::start();
     let root = temp_root();
-    let watchy = connected(&daemon).await;
-    let editor = watchy.watch(&root).await.expect("root watched");
+    let gander = connected(&daemon).await;
+    let editor = gander.watch(&root).await.expect("root watched");
     let after = editor.clock().await.expect("query answered");
     let waiting = spawn(wait_forever(editor.clone(), after));
     let path = root.to_path_buf();
@@ -186,11 +186,11 @@ async fn a_deleted_root_ends_the_watch() {
     let gone = Error::WatchEnded { root: path.clone(), reason };
     assert_eq!(waiting.await.expect("no panic"), Err(gone.clone()));
     assert_eq!(editor.clock().await, Err(gone.clone()));
-    wait_for_no_roots(&watchy).await;
+    wait_for_no_roots(&gander).await;
     assert_eq!(editor.query(Query::default()).await, Err(gone));
 
     fs::create_dir(&path).expect("directory created");
-    let again = watchy.watch(&path).await.expect("root watched");
+    let again = gander.watch(&path).await.expect("root watched");
     again.clock().await.expect("query answered");
     drop((again, editor));
     fs::remove_dir(&path).expect("directory removed");
@@ -202,9 +202,9 @@ async fn the_daemons_settings_apply() {
     let config = "ignore-dirs = [\"build\"]\nonly-watch-directories-with = [\".git\"]";
     write_config(dir.path(), config);
     let daemon = Daemon::start_in(dir);
-    let watchy = connected(&daemon).await;
+    let gander = connected(&daemon).await;
     let root = temp_root();
-    let error = watchy.watch(&root).await.expect_err("it has no `.git`");
+    let error = gander.watch(&root).await.expect_err("it has no `.git`");
     let Error::CantWatch { path, reason, error: None } = &error else {
         panic!("{error:?}")
     };
@@ -212,7 +212,7 @@ async fn the_daemons_settings_apply() {
     assert!(reason.contains("only-watch-directories-with"), "{reason}");
     fs::create_dir(root.join(".git")).expect("directory created");
     fs::create_dir(root.join("build")).expect("directory created");
-    let editor = watchy.watch(&root).await.expect("root watched");
+    let editor = gander.watch(&root).await.expect("root watched");
     let rules = editor.ignore_rules().expect("the daemon has rules");
     let build = IgnoreRule {
         directory: RelPath::new(b"build").expect("path is valid"),
@@ -253,13 +253,13 @@ fn a_lease_doesnt_need_the_runtime_that_asked_for_it() {
     let root = temp_root();
     let ours = runtime();
     let theirs = runtime();
-    let watchy = ours.block_on(connected(&daemon));
-    let editor = theirs.block_on(watchy.watch(&root)).expect("root watched");
+    let gander = ours.block_on(connected(&daemon));
+    let editor = theirs.block_on(gander.watch(&root)).expect("root watched");
     drop(theirs);
     let limit = RECEIVE_TIMEOUT;
     wait_until(limit, "only the lease is left", || connections(&mut client) == 2);
     ours.block_on(editor.clock()).expect("the root is watched");
-    assert_eq!(ours.block_on(watchy.roots()), Ok(vec![root.to_path_buf()]));
+    assert_eq!(ours.block_on(gander.roots()), Ok(vec![root.to_path_buf()]));
     wait_until(limit, "the lease is still there", || connections(&mut client) == 2);
 
     client.send(&json!(["watch-del", root]));
@@ -275,11 +275,11 @@ fn waits_on_another_runtime_end_with_the_one_that_connected() {
     let root = temp_root();
     let ours = runtime();
     let theirs = runtime();
-    let watchy = ours.block_on(connected(&daemon));
+    let gander = ours.block_on(connected(&daemon));
     let (editor, clock, file, seen) = ours.block_on(async {
-        let editor = watchy.watch(&root).await.expect("root watched");
+        let editor = gander.watch(&root).await.expect("root watched");
         let clock = editor.clock().await.expect("query answered");
-        let file = watchy.watch_file(root.join("file")).await.expect("file watched");
+        let file = gander.watch_file(root.join("file")).await.expect("file watched");
         let seen = file.query().await.expect("query answered");
         (editor, clock, file, seen)
     });
@@ -292,9 +292,9 @@ fn waits_on_another_runtime_end_with_the_one_that_connected() {
     drop(ours);
     theirs.block_on(async {
         let ended = timeout(limit, waiting).await.expect("the wait ends");
-        assert_eq!(ended.expect("no panic"), Err(Error::WatchyStopped));
+        assert_eq!(ended.expect("no panic"), Err(Error::GanderStopped));
         let ended = timeout(limit, waiting_for_file).await.expect("the wait ends");
-        assert_eq!(ended.expect("no panic"), Err(Error::WatchyStopped));
+        assert_eq!(ended.expect("no panic"), Err(Error::GanderStopped));
     });
 }
 
@@ -302,10 +302,10 @@ fn waits_on_another_runtime_end_with_the_one_that_connected() {
 async fn the_end_of_the_daemon_doesnt_replace_an_earlier_reason() {
     let daemon = Daemon::start();
     let root = temp_root();
-    let watchy = connected(&daemon).await;
-    let editor = watchy.watch(&root).await.expect("root watched");
+    let gander = connected(&daemon).await;
+    let editor = gander.watch(&root).await.expect("root watched");
     daemon.connect().send(&json!(["watch-del", root]));
-    wait_for_no_roots(&watchy).await;
+    wait_for_no_roots(&gander).await;
     drop(daemon);
     assert_eq!(editor.clock().await, Err(deleted(&root)));
 }
@@ -315,14 +315,14 @@ async fn a_directory_that_is_watched_again_keeps_one_lease() {
     let daemon = Daemon::start();
     let mut client = daemon.connect();
     let root = temp_root();
-    let watchy = connected(&daemon).await;
-    let first = watchy.watch(&root).await.expect("root watched");
+    let gander = connected(&daemon).await;
+    let first = gander.watch(&root).await.expect("root watched");
     for _ in 0..5 {
-        watchy.watch(&root).await.expect("root watched");
+        gander.watch(&root).await.expect("root watched");
     }
     let limit = RECEIVE_TIMEOUT;
     wait_until(limit, "one lease is left", || connections(&mut client) == 2);
-    assert_eq!(watchy.roots().await, Ok(vec![root.to_path_buf()]));
+    assert_eq!(gander.roots().await, Ok(vec![root.to_path_buf()]));
     client.send(&json!(["watch-del", root]));
     let ended = deleted(&root);
     assert_eq!(first.clock().await, Err(ended), "the first handle hears of it too");
@@ -414,8 +414,8 @@ fn a_mount_that_only_the_program_sees_is_an_error() {
 #[tokio::main]
 async fn watch_with_mounts(paths: &[PathBuf]) {
     let [socket, root] = paths else { panic!("the outer test passes two paths") };
-    let watchy = Watchy::connect_to(socket).await.expect("connected");
-    let watched = watchy.watch(root).await.map(drop);
+    let gander = Gander::connect_to(socket).await.expect("connected");
+    let watched = gander.watch(root).await.map(drop);
     let other = root.join("other/below");
     let sees_other = mount_points_below(root)
         .expect("the mounts can be listed")
@@ -444,8 +444,8 @@ async fn a_mount_that_only_the_daemon_sees_is_an_error() {
     }
     let daemon = run_with(unshare, &command(dir.path()));
     let daemon = Daemon::start_with(dir, daemon);
-    let watchy = connected(&daemon).await;
-    let error = watchy.watch(&root).await.expect_err("the daemon sees something else");
+    let gander = connected(&daemon).await;
+    let error = gander.watch(&root).await.expect_err("the daemon sees something else");
     assert_eq!(error, Error::DaemonSeesSomethingElse { path: root.join("other") });
 }
 
@@ -464,8 +464,8 @@ async fn a_client_that_doesnt_read_delays_nobody() {
         has_request.send(request.to_vec()).expect("the test reads this");
         let _ = client.write_all(&answer);
     });
-    let watchy = Watchy::connect_to(&relay.socket).await.expect("connected");
-    let editor = watchy.watch(&root).await.expect("root watched");
+    let gander = Gander::connect_to(&relay.socket).await.expect("connected");
+    let editor = gander.watch(&root).await.expect("root watched");
     let result = editor.query(Query::default()).await.expect("query answered");
     assert_eq!(paths(&result.changes).len(), FILES + 1);
 
@@ -486,7 +486,7 @@ async fn a_client_that_doesnt_read_delays_nobody() {
 
 // --- Daemons that go away ---
 
-async fn every_request_fails(root: &WatchedRoot, clock: watchy::Clock) {
+async fn every_request_fails(root: &WatchedRoot, clock: gander::Clock) {
     async fn check<T: Debug, F: Future<Output = Result<T, Error>>>(name: &str, ask: F) {
         let answer = timeout(RECEIVE_TIMEOUT, ask).await.expect("the call ends");
         let error = answer.expect_err(name);
@@ -506,8 +506,8 @@ async fn every_request_fails(root: &WatchedRoot, clock: watchy::Clock) {
 async fn a_daemon_that_is_gone_or_replaced_is_an_error() {
     let daemon = Daemon::start();
     let root = temp_root();
-    let watchy = connected(&daemon).await;
-    let editor = watchy.watch(&root).await.expect("root watched");
+    let gander = connected(&daemon).await;
+    let editor = gander.watch(&root).await.expect("root watched");
     let clock = editor.clock().await.expect("query answered");
     let waiting = spawn(wait_forever(editor.clone(), clock));
     let dir = daemon.kill();
@@ -517,7 +517,7 @@ async fn a_daemon_that_is_gone_or_replaced_is_an_error() {
 
     let daemon = Daemon::start_in(dir);
     every_request_fails(&editor, clock).await;
-    let error = watchy.watch(&root).await.expect_err("the daemon is another one");
+    let error = gander.watch(&root).await.expect_err("the daemon is another one");
     let Error::DaemonGone { .. } = &error else { panic!("{error:?}") };
     let editor = connected(&daemon).await.watch(&root).await.expect("root watched");
     let result = editor.since(clock).await.expect("query answered");
@@ -528,11 +528,11 @@ async fn a_daemon_that_is_gone_or_replaced_is_an_error() {
 async fn the_known_end_of_the_daemon_comes_before_a_timeout() {
     let daemon = Daemon::start();
     let root = temp_root();
-    let watchy = connected(&daemon).await;
-    let editor = watchy.watch(&root).await.expect("root watched");
+    let gander = connected(&daemon).await;
+    let editor = gander.watch(&root).await.expect("root watched");
     let clock = editor.clock().await.expect("query answered");
     let dir = daemon.kill();
-    wait_for_no_roots(&watchy).await;
+    wait_for_no_roots(&gander).await;
     let socket = socket(dir.path());
     fs::remove_file(&socket).expect("the old socket is left");
     let _next = UnixListener::bind(&socket).expect("socket created");
@@ -558,7 +558,7 @@ async fn a_wait_doesnt_keep_the_daemon_from_exiting() {
     let mut client = daemon.connect();
     client.send(&json!(["log-level", "debug"]));
     let waiting = spawn(wait_forever(editor, after));
-    client.wait_for_command("watchy-wait");
+    client.wait_for_command("watchgoose-wait");
     daemon.stop();
     let error = waiting.await.expect("no panic").expect_err("the daemon is gone");
     let Error::DaemonGone { reason, .. } = &error else { panic!("{error:?}") };
@@ -581,8 +581,8 @@ async fn an_answer_that_ends_early_is_an_error() {
             let _ = client.shutdown(Shutdown::Both);
         }
     });
-    let watchy = Watchy::connect_to(&relay.socket).await.expect("connected");
-    let editor = watchy.watch(&root).await.expect("root watched");
+    let gander = Gander::connect_to(&relay.socket).await.expect("connected");
+    let editor = gander.watch(&root).await.expect("root watched");
     let clock = editor.clock().await.expect("query answered");
     for left in [0, 1, 6, 7, 10] {
         max_answer.store(left, Ordering::Relaxed);
@@ -628,7 +628,7 @@ impl FakeDaemon {
                 let request = &request[..len];
                 let answer = if len > 0 { answer(request) } else { Vec::new() };
                 let _ = stream.write_all(&answer);
-                if answer.is_empty() || contains(request, "watchy-watch") {
+                if answer.is_empty() || contains(request, "watchgoose-watch") {
                     open.push(stream);
                 }
             }
@@ -653,7 +653,8 @@ fn hello() -> HelloAnswer {
 }
 
 fn command_in(request: &[u8]) -> &'static str {
-    let names = ["watchy-hello", "watchy-watch", "watchy-wait", "watchy-query"];
+    let names =
+        ["watchgoose-hello", "watchgoose-watch", "watchgoose-wait", "watchgoose-query"];
     names
         .into_iter()
         .find(|name| contains(request, name))
@@ -679,7 +680,7 @@ fn started_watch(
             ignore_rules: Vec::new(),
         }),
         error: None,
-        watchy_error: None,
+        watchgoose_error: None,
     }
 }
 
@@ -689,7 +690,7 @@ fn elsewhere() -> NativeFileId {
 
 async fn connect_error(answer: Vec<u8>) -> ConnectError {
     let fake = FakeDaemon::start(move |_| answer.clone());
-    let error = Watchy::connect_to(&fake.socket).await.expect_err("it can't be used");
+    let error = Gander::connect_to(&fake.socket).await.expect_err("it can't be used");
     let Error::CantConnect(error) = error else { panic!("{error:?}") };
     error
 }
@@ -701,10 +702,13 @@ async fn a_daemon_without_a_common_version_is_refused() {
     for (answer, expected) in [
         (
             encode(&newer),
-            "the daemon is watchy 9.9.9, which speaks version 99 of the protocol. Update this \
-             program",
+            "the daemon is watchgoose 9.9.9, which speaks version 99 of the protocol. \
+             Update this program",
         ),
-        (encode(&unknown), "doesn't know watchy's protocol. It said: unknown command."),
+        (
+            encode(&unknown),
+            "doesn't know watchgoose's protocol. It said: unknown command.",
+        ),
     ] {
         let error = connect_error(answer).await;
         let ConnectError::Incompatible { reason, .. } = &error else {
@@ -721,12 +725,12 @@ async fn a_daemon_that_sees_other_files_is_refused() {
     let ConnectError::OtherFileSystem { .. } = &error else { panic!("{error:?}") };
 
     let fake = FakeDaemon::start(|request| match command_in(request) {
-        "watchy-hello" => encode(&hello()),
+        "watchgoose-hello" => encode(&hello()),
         _ => encode(&started_watch(request, Some(elsewhere()))),
     });
-    let watchy = Watchy::connect_to(&fake.socket).await.expect("connected");
+    let gander = Gander::connect_to(&fake.socket).await.expect("connected");
     let root = temp_root();
-    let error = watchy.watch(&root).await.expect_err("it's another directory");
+    let error = gander.watch(&root).await.expect_err("it's another directory");
     assert_eq!(error, Error::DaemonSeesSomethingElse { path: root.path });
 }
 
@@ -734,15 +738,15 @@ async fn a_daemon_that_sees_other_files_is_refused() {
 async fn a_directory_that_was_just_replaced_is_looked_at_again() {
     let is_first = AtomicBool::new(true);
     let fake = FakeDaemon::start(move |request| match command_in(request) {
-        "watchy-hello" => encode(&hello()),
+        "watchgoose-hello" => encode(&hello()),
         _ => {
             let earlier = is_first.swap(false, Ordering::Relaxed).then(elsewhere);
             encode(&started_watch(request, earlier))
         }
     });
-    let watchy = Watchy::connect_to(&fake.socket).await.expect("connected");
+    let gander = Gander::connect_to(&fake.socket).await.expect("connected");
     let root = temp_root();
-    watchy.watch(&root).await.expect("the second answer fits");
+    gander.watch(&root).await.expect("the second answer fits");
 }
 
 #[tokio::test]
@@ -770,17 +774,18 @@ async fn an_error_of_the_daemon_isnt_taken_for_an_old_version() {
 fn a_request_for_another_daemon_is_refused_whatever_it_contains() {
     let daemon = Daemon::start();
     let mut client = daemon.connect();
-    let hello: HelloAnswer = client.send_bser(&["watchy-hello"]);
+    let hello: HelloAnswer = client.send_bser(&["watchgoose-hello"]);
     let mut ask = |command: &str, instance: &InstanceId, version: u32, request: Value| {
         let envelope = json!({
             "protocol_version": version, "instance_id": instance, "request": request,
         });
         let answer: Answer<()> = client.send_bser(&(command, envelope));
-        answer.watchy_error
+        answer.watchgoose_error
     };
     let latest = ProtocolVersion::LATEST.0;
     let other = InstanceId("other".to_owned());
-    for command in ["watchy-query", "watchy-watch", "watchy-from-the-future"] {
+    for command in ["watchgoose-query", "watchgoose-watch", "watchgoose-from-the-future"]
+    {
         for version in [latest, latest + 1] {
             for request in [Value::Null, json!({"path": 5}), json!([1])] {
                 let error = ask(command, &other, version, request);
@@ -792,7 +797,7 @@ fn a_request_for_another_daemon_is_refused_whatever_it_contains() {
             }
         }
     }
-    let ours = ask("watchy-query", &hello.instance_id, latest, Value::Null);
+    let ours = ask("watchgoose-query", &hello.instance_id, latest, Value::Null);
     assert_eq!(ours, None, "a bad request for this daemon isn't refused like that");
 }
 
@@ -814,20 +819,20 @@ async fn a_daemon_of_another_version_or_build_has_replaced_ours() {
             protocol_version: Some(ProtocolVersion(99)),
             answer: None,
             error: Some("no".to_owned()),
-            watchy_error: Some(refusal.clone()),
+            watchgoose_error: Some(refusal.clone()),
         };
         let fake = FakeDaemon::start(move |request| {
-            if contains(request, "watchy-hello") {
+            if contains(request, "watchgoose-hello") {
                 encode(&hello())
-            } else if contains(request, "watchy-watch") {
+            } else if contains(request, "watchgoose-watch") {
                 encode(&started_watch(request, None))
             } else {
                 encode(&refused)
             }
         });
-        let watchy = Watchy::connect_to(&fake.socket).await.expect("connected");
+        let gander = Gander::connect_to(&fake.socket).await.expect("connected");
         let root = temp_root();
-        let editor = watchy.watch(&root).await.expect("root watched");
+        let editor = gander.watch(&root).await.expect("root watched");
         let gone = Error::DaemonGone {
             socket: fake.socket.clone(),
             reason: "another daemon has taken its place".to_owned(),
@@ -847,15 +852,15 @@ async fn a_daemon_of_another_version_or_build_has_replaced_ours() {
 
 async fn watch_with_hanging_daemon(root: &Path) -> (FakeDaemon, WatchedRoot) {
     let fake = FakeDaemon::start(|request| match command_in(request) {
-        "watchy-hello" => encode(&hello()),
-        "watchy-watch" => encode(&started_watch(request, None)),
+        "watchgoose-hello" => encode(&hello()),
+        "watchgoose-watch" => encode(&started_watch(request, None)),
         _ => {
             thread::park();
             Vec::new()
         }
     });
-    let watchy = Watchy::connect_to(&fake.socket).await.expect("connected");
-    let watched = watchy.watch(root).await.expect("root watched");
+    let gander = Gander::connect_to(&fake.socket).await.expect("connected");
+    let watched = gander.watch(root).await.expect("root watched");
     (fake, watched)
 }
 
@@ -890,16 +895,16 @@ async fn watch_with_answers(
     after_start: Vec<u8>,
 ) -> (FakeDaemon, WatchedRoot) {
     let fake = FakeDaemon::start(move |request| {
-        if contains(request, "watchy-hello") {
+        if contains(request, "watchgoose-hello") {
             encode(&hello())
-        } else if contains(request, "watchy-watch") {
+        } else if contains(request, "watchgoose-watch") {
             [encode(&started_watch(request, None)), after_start.clone()].concat()
         } else {
             encode(&answer)
         }
     });
-    let watchy = Watchy::connect_to(&fake.socket).await.expect("connected");
-    let watched = watchy.watch(root).await.expect("root watched");
+    let gander = Gander::connect_to(&fake.socket).await.expect("connected");
+    let watched = gander.watch(root).await.expect("root watched");
     (fake, watched)
 }
 
@@ -912,7 +917,7 @@ async fn an_answer_has_to_be_in_the_version_that_was_asked_for_and_say_one_thing
         (
             json!({
                 "protocol_version": latest, "error": "too many queries",
-                "watchy_error": {"quota": 7},
+                "watchgoose_error": {"quota": 7},
             }),
             "too many queries".to_owned(),
         ),
@@ -926,7 +931,7 @@ async fn an_answer_has_to_be_in_the_version_that_was_asked_for_and_say_one_thing
             format!("{unreadable}it isn't either a response or an error"),
         ),
         (
-            json!({"protocol_version": latest, "watchy_error": "not_watched"}),
+            json!({"protocol_version": latest, "watchgoose_error": "not_watched"}),
             format!("{unreadable}it isn't either a response or an error"),
         ),
         (
@@ -945,8 +950,7 @@ async fn an_answer_has_to_be_in_the_version_that_was_asked_for_and_say_one_thing
 async fn a_strange_last_message_ends_the_watch() {
     let latest = ProtocolVersion::LATEST;
     let ended = |end: Value| encode(&json!({"protocol_version": latest, "answer": end}));
-    let refused =
-        json!({"protocol_version": latest, "error": "x", "watchy_error": "not_watched"});
+    let refused = json!({"protocol_version": latest, "error": "x", "watchgoose_error": "not_watched"});
     let unreadable = "its reason can't be read: ";
     for (end, expected) in [
         (ended(json!({"other": "a new reason"})), "a new reason".to_owned()),
@@ -981,18 +985,18 @@ async fn a_directory_that_cant_be_watched_gives_the_same_error_as_in_process() {
     let root = temp_root();
     let file = root.join("file");
     fs::write(&file, "").expect("file written");
-    let watchy = connected(&daemon).await;
+    let gander = connected(&daemon).await;
     for path in [file, root.join("missing")] {
-        let ours = watchy.watch(&path).await.expect_err("it isn't a directory");
-        let theirs = Watchy::new().watch(&path).await.expect_err("it isn't a directory");
+        let ours = gander.watch(&path).await.expect_err("it isn't a directory");
+        let theirs = Gander::new().watch(&path).await.expect_err("it isn't a directory");
         assert_eq!(ours, theirs);
     }
     let config = root.join(".watchmanconfig");
     fs::write(&config, "no").expect("file written");
     for mode in [0o644, 0] {
         set_mode(&config, mode);
-        let ours = watchy.watch(&root).await.expect_err("the config is invalid");
-        let theirs = Watchy::new().watch(&root).await.expect_err("the config is invalid");
+        let ours = gander.watch(&root).await.expect_err("the config is invalid");
+        let theirs = Gander::new().watch(&root).await.expect_err("the config is invalid");
         let without_prefix = |error: &Error| {
             let Error::CantWatch { reason, error, .. } = error else {
                 panic!("{error:?}")
@@ -1007,8 +1011,8 @@ async fn a_directory_that_cant_be_watched_gives_the_same_error_as_in_process() {
 async fn running_out_of_descriptors_only_fails_that_call() {
     let daemon = Daemon::start();
     let root = temp_root();
-    let watchy = connected(&daemon).await;
-    let editor = watchy.watch(&root).await.expect("root watched");
+    let gander = connected(&daemon).await;
+    let editor = gander.watch(&root).await.expect("root watched");
     editor.clock().await.expect("query answered");
 
     let no_descriptors = NoDescriptors::new();
@@ -1027,7 +1031,7 @@ async fn a_directory_that_comes_and_goes_is_gone_or_watched() {
     let daemon = Daemon::start();
     let root = temp_root();
     let path = root.join("dir");
-    let watchy = connected(&daemon).await;
+    let gander = connected(&daemon).await;
     let is_over = Arc::new(AtomicBool::new(false));
     let toggling = thread::spawn({
         let path = path.clone();
@@ -1040,8 +1044,8 @@ async fn a_directory_that_comes_and_goes_is_gone_or_watched() {
         }
     });
     for _ in 0..ROUNDS {
-        #[cfg_attr(watchy_nightly, expect(non_exhaustive_omitted_patterns))]
-        match watchy.watch(&path).await {
+        #[cfg_attr(watchgoose_nightly, expect(non_exhaustive_omitted_patterns))]
+        match gander.watch(&path).await {
             Ok(_) | Err(Error::DaemonSeesSomethingElse { .. }) => {}
             Err(Error::CantWatch { error: Some(error), .. }) => {
                 assert_eq!(error.kind(), ErrnoKind::Gone, "{error:?}");
@@ -1054,8 +1058,8 @@ async fn a_directory_that_comes_and_goes_is_gone_or_watched() {
 }
 
 // <llm-prose>
-// `Watchy::connect` checks the daemon itself, so even when it runs `watchy`, it
-// returns its own error rather than the text of `watchy`'s check.
+// `Gander::connect_watchgoose` checks the daemon itself, so even when it runs
+// `watchgoose`, it returns its own error rather than the text of `watchgoose`'s check.
 // </llm-prose>
 #[test]
 fn connecting_through_the_program_gives_the_same_errors() {
@@ -1063,7 +1067,7 @@ fn connecting_through_the_program_gives_the_same_errors() {
     if env::var_os(FINDS_THE_PROGRAM).is_some() {
         let runtime = Builder::new_current_thread().enable_all().build();
         let runtime = runtime.expect("it starts");
-        let error = runtime.block_on(Watchy::connect());
+        let error = runtime.block_on(Gander::connect_watchgoose());
         let error = error.expect_err("the daemon is elsewhere");
         let Error::CantConnect(ConnectError::OtherFileSystem { .. }) = &error else {
             panic!("{error:?}")
@@ -1090,13 +1094,13 @@ fn an_invalid_request_is_answered_in_its_own_encoding() {
 #[test]
 fn native_commands_are_refused_as_json() {
     let daemon = Daemon::start();
-    let answer = daemon.connect().send(&json!(["watchy-query", {}]));
+    let answer = daemon.connect().send(&json!(["watchgoose-query", {}]));
     let error = answer["error"].as_str().expect("there is an error");
     assert!(error.contains("BSER"), "{error}");
 }
 
 // <llm-prose>
-/// Connecting looks up `watchy` in `PATH`, so tests re-run themselves with `PATH`
+/// Connecting looks up `watchgoose` in `PATH`, so tests re-run themselves with `PATH`
 /// restricted to `path`.
 // </llm-prose>
 fn run_again(name: &str, path: &Path) {
@@ -1111,7 +1115,7 @@ fn run_again(name: &str, path: &Path) {
 
 fn program_in_path(dir: &Path) -> TempDir {
     let quote = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
-    let command = watchy(dir);
+    let command = watchgoose(dir);
     let mut script = "#!/bin/sh\n".to_owned();
     for (name, value) in command.get_envs() {
         let name = name.to_str().expect("it is UTF-8");
@@ -1124,13 +1128,13 @@ fn program_in_path(dir: &Path) -> TempDir {
     let words = words.map(|word| quote(word.to_str().expect("it is UTF-8")));
     script += &format!("exec {} \"$@\"\n", words.collect::<Vec<_>>().join(" "));
     let bin = TempDir::new().expect("directory created");
-    let watchy = bin.path().join("watchy");
-    fs::write(&watchy, script).expect("file written");
-    set_mode(&watchy, 0o755);
+    let watchgoose = bin.path().join("watchgoose");
+    fs::write(&watchgoose, script).expect("file written");
+    set_mode(&watchgoose, 0o755);
     bin
 }
 
-const FINDS_THE_PROGRAM: &str = "WATCHY_TEST_FINDS_THE_PROGRAM";
+const FINDS_THE_PROGRAM: &str = "WATCHGOOSE_TEST_FINDS_THE_PROGRAM";
 
 #[test]
 fn connecting_finds_the_daemon_but_never_starts_it() {
@@ -1149,10 +1153,10 @@ fn connecting_finds_the_daemon_but_never_starts_it() {
 #[test]
 fn a_dropped_connect_ends_the_program_that_it_runs() {
     if let Some(bin) = env::var_os(FINDS_THE_PROGRAM) {
-        return drop_connect(&Path::new(&bin).join("watchy.pid"));
+        return drop_connect(&Path::new(&bin).join("watchgoose.pid"));
     }
     let bin = TempDir::new().expect("directory created");
-    let program = bin.path().join("watchy");
+    let program = bin.path().join("watchgoose");
     fs::write(&program, "#!/bin/sh\necho $$ > \"$0.pid\"\nkill -STOP $$\n")
         .expect("file written");
     set_mode(&program, 0o755);
@@ -1171,7 +1175,7 @@ async fn drop_connect(pid_file: &Path) {
         }
     };
     let pid = select! {
-        _ = Watchy::connect() => panic!("the program never answers"),
+        _ = Gander::connect_watchgoose() => panic!("the program never answers"),
         pid = timeout(RECEIVE_TIMEOUT, pid) => pid.expect("the program starts"),
     };
     let process = Path::new("/proc").join(&pid);
@@ -1190,8 +1194,8 @@ async fn drop_connect(pid_file: &Path) {
 #[tokio::main]
 async fn connect_through_the_program() {
     let bin = env::var_os(FINDS_THE_PROGRAM).expect("the outer test sets it");
-    let is_installed = Path::new(&bin).join("watchy").exists();
-    let error = Watchy::connect().await.expect_err("nothing runs");
+    let is_installed = Path::new(&bin).join("watchgoose").exists();
+    let error = Gander::connect_watchgoose().await.expect_err("nothing runs");
     if !is_installed {
         let Error::CantConnect(ConnectError::NoProgram { .. }) = &error else {
             panic!("{error:?}")
@@ -1202,8 +1206,8 @@ async fn connect_through_the_program() {
         panic!("{error:?}")
     };
     let expected = format!(
-        "watchy isn't running on {}. Run `watchy start` (with `--socket` if that isn't its default \
-         socket), then try again",
+        "watchgoose isn't running on {}. Run `watchgoose start` (with `--socket` if that \
+         isn't its default socket), then try again",
         socket.display()
     );
     assert!(error.to_string().contains(&expected), "{error}");
@@ -1212,10 +1216,11 @@ async fn connect_through_the_program() {
     let files = fs::read_dir(state_dir).expect("directory read").count();
     assert_eq!(files, 0, "nothing tried to start");
 
-    output(Command::new("watchy").arg("start"));
+    output(Command::new("watchgoose").arg("start"));
     let root = temp_root();
-    let [started, found] = [Watchy::connect().await, Watchy::connect().await]
-        .map(|watchy| watchy.expect("it runs now"));
+    let [started, found] =
+        [Gander::connect_watchgoose().await, Gander::connect_watchgoose().await]
+            .map(|watchgoose| watchgoose.expect("it runs now"));
     let started = started.watch(&root).await.expect("root watched");
     let found = found.watch(&root).await.expect("root watched");
     let clock = started.clock().await.expect("query answered");

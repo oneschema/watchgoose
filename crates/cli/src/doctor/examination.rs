@@ -19,7 +19,7 @@ pub struct Examination {
     // </llm-prose>
     pub names_socket: bool,
     // <llm-prose>
-    /// Arguments that `watchy start` passes to a daemon.
+    /// Arguments that `watchgoose start` passes to a daemon.
     // </llm-prose>
     pub daemon_args: Vec<OsString>,
     pub limits: LookLimits,
@@ -32,8 +32,8 @@ impl Examination {
 }
 
 // <llm-prose>
-/// Maximum time `watchy doctor` waits to collect each fact. Anything that takes longer is
-/// reported as "unknown".
+/// Maximum time `watchgoose doctor` waits to collect each fact. Anything that takes
+/// longer is reported as "unknown".
 // </llm-prose>
 #[derive(Clone, Copy, Debug)]
 pub struct LookLimits {

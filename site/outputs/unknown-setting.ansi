@@ -1,4 +1,4 @@
-$ watchy start
-[31;1merror:[0m /home/alex/.config/watchy/config.toml:1: there is no setting [36mignore_dirs[0m. Names have hyphens here: [36mignore-dirs[0m
+$ watchgoose start
+[31;1merror:[0m /home/alex/.config/watchgoose/config.toml:1: there is no setting [36mignore_dirs[0m. Names have hyphens here: [36mignore-dirs[0m
 
     ignore_dirs = ["x"]

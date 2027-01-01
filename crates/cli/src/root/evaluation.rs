@@ -15,13 +15,13 @@ use crate::{
     search::Search,
     value::join_warnings,
 };
-use std::{iter, sync::Arc, time::Duration};
-use tracing::warn;
-use watchy::{
+use gander::{
     RelPath,
     view::{Doubts, Tick, View},
 };
-use watchy_scm::Comparison;
+use std::{iter, sync::Arc, time::Duration};
+use tracing::warn;
+use watchgoose_scm::Comparison;
 
 // <llm-prose>
 /// A busy file such as a log may never stop changing, so we cap how many times a query

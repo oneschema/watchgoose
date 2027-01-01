@@ -9,7 +9,7 @@ use crate::{
 };
 use std::io::{self, BufWriter, Read, Write};
 use thiserror::Error;
-use watchy_types::bser::{MAGIC_V2, MAX_REQUEST_LEN, MessageLen, decode_len};
+use watchgoose_types::bser::{MAGIC_V2, MAX_REQUEST_LEN, MessageLen, decode_len};
 
 const MIN_READ_SIZE: usize = 4 * 1024;
 const MAX_READ_SIZE: usize = 64 * 1024;

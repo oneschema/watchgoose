@@ -6,7 +6,7 @@ use std::{
     os::windows::ffi::{OsStrExt, OsStringExt},
     path::Path,
 };
-use watchy_core::wtf8;
+use watchgoose_core::wtf8;
 
 pub fn bytes_of(name: &OsStr) -> Cow<'_, [u8]> {
     match name.to_str() {
@@ -61,7 +61,7 @@ mod tests {
             (r"C:\src\repo", "C:/src/repo"),
             (r"..\a\b", "../a/b"),
             ("a", "a"),
-            (r"\\.\pipe\watchy", r"\\.\pipe\watchy"),
+            (r"\\.\pipe\watchgoose", r"\\.\pipe\watchgoose"),
         ] {
             assert_eq!(shown_path(Path::new(path)), shown.as_bytes());
         }

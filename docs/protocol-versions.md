@@ -3,7 +3,7 @@
 # Daemon protocol versions
 
 Besides Watchman's commands, the daemon has commands of its own. Their messages are Rust types in
-`watchy-types-versions`, and each set of these types is a _protocol version_. This page explains
+`watchgoose-types-versions`, and each set of these types is a _protocol version_. This page explains
 what a version promises and how to change a message type.
 
 **A change in meaning also requires a new version**, even if no type changes. For example, if
@@ -13,8 +13,8 @@ number and no test would catch it. The schemas only reflect changes to the types
 ## Version guarantees
 
 - The daemon and a client can be updated in any order, so either one can be newer. The client sends
-  `watchy-hello` to learn which versions the daemon speaks, picks the newest version both support,
-  and includes that version with each command:
+  `watchgoose-hello` to learn which versions the daemon speaks, picks the newest version both
+  support, and includes that version with each command:
 
   ```json
   ["root-status", "/home/me/project", {"protocol_version": 1}]
@@ -32,48 +32,50 @@ number and no test would catch it. The schemas only reflect changes to the types
   speaks and which one to update.
 - Once a version is released, its types never change. Until release, they can change from one build
   to the next, so the daemon and client also compare a hash of the version's schema called its
-  _fingerprint_. The daemon puts it in the `fingerprint` field of `watchy-hello` responses, status
-  command responds, and error responses to native commands (except `other_instance`, which is sent
-  before the daemon checks the version). Successful responses to native commands never include it.
-  In a release, `fingerprint` is `null` or omitted. In a status command, a client can send
+  _fingerprint_. The daemon puts it in the `fingerprint` field of `watchgoose-hello` responses,
+  status command responds, and error responses to native commands (except `other_instance`, which is
+  sent before the daemon checks the version). Successful responses to native commands never include
+  it. In a release, `fingerprint` is `null` or omitted. In a status command, a client can send
   `fingerprint` alongside `protocol_version`, and the request fails if the daemon has a different
-  one. Watchy's own programs do this, and on a mismatch they report that the daemon is from another
-  development build and what to do about it.
+  one. Watchgoose's own programs do this, and on a mismatch they report that the daemon is from
+  another development build and what to do about it.
 - An unknown field or duplicate key in a request is an error. Otherwise, a client could ask for
   something an old daemon doesn't support and get a response without it. Responses ignore unknown
   fields. Unknown enum variants are an error, so adding a new variant requires a new version. The
   exceptions are names a client can do without, such as the source of events, the reason a path is
   uncovered, or why the whole tree was read. Those enums have an `Other` variant that accepts any
   name without details, and the library's own types have it too.
-- `watchy-hello` itself has no version, because the client doesn't know which versions the daemon
-  speaks until it gets the response. Never remove or change any field of `HelloAnswer`.
+- `watchgoose-hello` itself has no version, because the client doesn't know which versions the
+  daemon speaks until it gets the response. Never remove or change any field of `HelloAnswer`.
 
-These promises apply only to the messages between a program and the daemon. [The `watchy` command
-line](watchman-compatibility.md#the-watchy-command-line) documents what scripts can rely on.
+These promises apply only to the messages between a program and the daemon. [The `watchgoose`
+command line](watchman-compatibility.md#the-watchgoose-command-line) documents what scripts can rely
+on.
 
 ## Command types
 
 - **Status commands** are for people and any program. They work in both JSON and BSER and don't
-  require `watchy-hello` first.
-- **Native commands**, such as `watchy-query`, are only for `Watchy::connect`. They work only in
-  BSER, because BSER can represent any path. Their requests and responses use a fixed frame:
+  require `watchgoose-hello` first.
+- **Native commands**, such as `watchgoose-query`, are only for `Gander::connect_watchgoose`. They
+  work only in BSER, because BSER can represent any path. Their requests and responses use a fixed
+  frame:
 
   ```json
-  ["watchy-query", {"protocol_version": 1, "instance_id": "...", "request": {...}}]
+  ["watchgoose-query", {"protocol_version": 1, "instance_id": "...", "request": {...}}]
   {"protocol_version": 1, "answer": {...}}
   ```
 
-  As with status commands, an error response has `error` and `watchy_error` instead of `answer`. The
-  client sends the `instance_id` from `watchy-hello`, so that a daemon that has replaced an earlier
-  one refuses the request. Because of this, native requests don't need `fingerprint`. The daemon
-  checks `instance_id` before anything else in the request, even if the command or version is
+  As with status commands, an error response has `error` and `watchgoose_error` instead of `answer`.
+  The client sends the `instance_id` from `watchgoose-hello`, so that a daemon that has replaced an
+  earlier one refuses the request. Because of this, native requests don't need `fingerprint`. The
+  daemon checks `instance_id` before anything else in the request, even if the command or version is
   unknown, or if another key is duplicated elsewhere in the request. If `instance_id` itself is
   duplicated, the daemon returns the duplicate-key error instead. (When several keys are repeated,
   only the first one counts for this.) When a request is refused with `other_instance`, the
   program's handles fail with `DaemonGone`, regardless of which version the new daemon speaks. So
   never change or move `instance_id` or the `other_instance` error.
 
-  `watchy-watch` starts a watch and keeps its connection open as a _lease_. Every other native
+  `watchgoose-watch` starts a watch and keeps its connection open as a _lease_. Every other native
   request uses its own connection and identifies the watch by its ID.
 
   Because BSER supports only signed integers, any unsigned number that can exceed 2^63 - 1, such as
@@ -82,9 +84,9 @@ line](watchman-compatibility.md#the-watchy-command-line) documents what scripts 
   used by status commands is easier to read, but it is larger and omits some of those values.
 
 Two development builds can share both a version number and a fingerprint while still behaving
-differently. To tell them apart, the responses to `watchy-hello` and `daemon-status` include
-`program_modified`, the last modification time of the daemon's executable, and `watchy version`
-prints that time for the `watchy` executable itself. In a release, `program_modified` is `null`.
+differently. To tell them apart, the responses to `watchgoose-hello` and `daemon-status` include
+`program_modified`, the last modification time of the daemon's executable, and `watchgoose version`
+prints that time for the `watchgoose` executable itself. In a release, `program_modified` is `null`.
 
 ## Source layout
 
@@ -97,9 +99,9 @@ prints that time for the `watchy` executable itself. In a release, `program_modi
 | `crates/types/versions/schemas/` | A JSON Schema for each version. BSER messages have the same shape. |
 | `crates/types/versions/golden/` | Examples of every message in JSON and BSER. `first-contact` holds the messages that no version can change. |
 | `crates/cli/golden/frames-v1.jsonl` | Full messages from a real daemon, including the fields it adds to each response, such as `version`. |
-| `crates/watchy/src/wire/convert.rs` | Conversions in both directions between the library's types and the newest message types. |
+| `crates/gander/src/wire/convert.rs` | Conversions in both directions between the library's types and the newest message types. |
 | `crates/types/` | The newest types for all other crates. Only code that speaks the protocol names a specific version such as `v1`. |
-| `crates/cli/src/commands/command.rs` | The tables of all commands. `WATCHY_COMMANDS` lists the commands in this protocol, each either `status` or `native`. |
+| `crates/cli/src/commands/command.rs` | The tables of all commands. `WATCHGOOSE_COMMANDS` lists the commands in this protocol, each either `status` or `native`. |
 
 ## Changing a type
 
@@ -109,7 +111,7 @@ only the types that differ from the version before it, and each new type has con
 from its predecessor.
 
 There is one difference. At Oxide, the server is always at least as new as its clients, whereas a
-watchy daemon can be older than the program connecting to it. So **each conversion is needed in
+watchgoose daemon can be older than the program connecting to it. So **each conversion is needed in
 both directions**: the daemon needs one for an older client, and the client needs the other for an
 older daemon.
 
@@ -140,8 +142,8 @@ Suppose version 1 is released and you want to add a new field to `QueryStatus`.
    pub mod v2;
    ```
 
-   Also add `pub use watchy_types_versions::v1;` to `watchy-types`, so the daemon and client can
-   name the old types.
+   Also add `pub use watchgoose_types_versions::v1;` to `watchgoose-types`, so the daemon and client
+   can name the old types.
 3. Copy `QueryStatus` into `query_details/root_status.rs` (using the same file name as in version
    1) and change it there.
 4. Copy every type that contains `QueryStatus`, up to the top-level messages: `WatchedRoot`,
@@ -157,8 +159,8 @@ Suppose version 1 is released and you want to add a new field to `QueryStatus`.
 
    | | Daemon | Client |
    | --- | --- | --- |
-   | Status command | `protocol.rs`, to `session.protocol_version` | `cli/watchy/client.rs` and `doctor/collect.rs` |
-   | Native command | `native.rs` | `daemon/imp.rs` in `crates/watchy/src/` |
+   | Status command | `protocol.rs`, to `session.protocol_version` | `cli/watchgoose/client.rs` and `doctor/collect.rs` |
+   | Native command | `native.rs` | `daemon/imp.rs` in `crates/gander/src/` |
    | End of a watch | `native.rs`, to the version of the lease | `daemon/leases.rs` |
 
    Also extend `wire/convert.rs`, which knows only the newest message types.
@@ -166,8 +168,9 @@ Suppose version 1 is released and you want to add a new field to `QueryStatus`.
    version to `schemas.rs` and `golden.rs` in `tests/integration/`. The golden file needs only the
    messages that differ from the previous version. Add any new statuses to
    `a_status_has_none_of_the_fields_that_every_answer_can_have` too.
-9. Run `EXPECTORATE=overwrite cargo nextest run -p watchy-types-versions`, and then run the same
-   command for `watchy-cli`, because `--json` prints the newest types and gets the new field too.
+9. Run `EXPECTORATE=overwrite cargo nextest run -p watchgoose-types-versions`, and then run the same
+   command for `watchgoose-cli`, because `--json` prints the newest types and gets the new field
+   too.
 10. Compare each new schema with the one before it. It should contain only the change you intended.
 
 So far only version 1 exists, so nothing in the daemon or client chooses between versions yet.
@@ -245,14 +248,14 @@ the two meanings up and the schema shows the change. The conversion has to compu
 that isn't always possible, make the new field an `Option` so that only this value is unknown rather
 than the whole response.
 
-**A new command.** Add it to `WATCHY_COMMANDS` in `commands/command.rs`. A client must not send it to a
-daemon that only speaks an older version. Instead, it fails with an error that names the feature. A
-script has to send `protocol_version`, because version 1 doesn't have the command, and the daemon's
-error should say so. The name of a native command must start with `watchy-`.
+**A new command.** Add it to `WATCHGOOSE_COMMANDS` in `commands/command.rs`. A client must not send
+it to a daemon that only speaks an older version. Instead, it fails with an error that names the
+feature. A script has to send `protocol_version`, because version 1 doesn't have the command, and
+the daemon's error should say so. The name of a native command must start with `watchgoose-`.
 
 **A removed command.** The daemon keeps supporting the command for as long as it speaks any version
 that includes it. A subcommand of the command-line tool stays even longer, because scripts run
-`watchy NAME --json`.
+`watchgoose NAME --json`.
 
 Don't use enum variants with named fields, such as `Failing { error: SystemError }`, because
 `serde_bser` 0.4 writes them in a format that it can't read back. Wrap the fields in their own
@@ -289,13 +292,13 @@ and **it only gets additions**. A script written for one release works with ever
 - The schema is in `crates/cli/schemas/`, and examples are in `crates/cli/golden/`. After the first
   release, a test fails if a change could break a script, even with `EXPECTORATE=overwrite`. New
   enum variants are allowed only in the places listed in
-  [the command-line documentation](watchman-compatibility.md#the-watchy-command-line).
+  [the command-line documentation](watchman-compatibility.md#the-watchgoose-command-line).
 - A bare string, number, or `true` can never gain another field, so lists contain objects even when
   those objects only have one field at first.
 - If a protocol version removes or renames a field, format 1 still needs it. If the value can't be
-  calculated from the newest version, `watchy --json` has to ask for the last version that has it.
-  Keep that version for as long as format 1 exists.
-- The library runs `watchy socket --json` to find the daemon. Because the library and the
+  calculated from the newest version, `watchgoose --json` has to ask for the last version that has
+  it. Keep that version for as long as format 1 exists.
+- The library runs `watchgoose socket --json` to find the daemon. Because the library and the
   command-line tool can come from different releases and this response has no version, never change
   this command, its options, or `socket` in its response. If the command fails, the last line on
   stderr has the `error`.
@@ -316,10 +319,11 @@ object, because otherwise an older daemon can't find `state_version` and treats 
 
 ## Releasing a version
 
-When watchy is released, set `NEWEST_RELEASED` in `version.rs` to the newest protocol version and
-set the release version in `Cargo.toml`. Right after the release, bump the version in `Cargo.toml`
-to the next `-dev` version, such as `0.3.0-dev`. Otherwise, `doctor` can't tell later builds apart
-from the release, because they have no fingerprint until a new protocol version is added.
+When watchgoose is released, set `NEWEST_RELEASED` in `version.rs` to the newest protocol version
+and set the release version in `Cargo.toml`. Right after the release, bump the version in
+`Cargo.toml` to the next `-dev` version, such as `0.3.0-dev`. Otherwise, `doctor` can't tell later
+builds apart from the release, because they have no fingerprint until a new protocol version is
+added.
 
 From then on, a test fails if that version's schema or any of its golden messages changes, even
 with `EXPECTORATE=overwrite`. Because `schemars` writes a variant or newtype with a doc comment

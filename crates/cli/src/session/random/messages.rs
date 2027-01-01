@@ -14,9 +14,9 @@ use crate::{
     root::RootEvent,
     value::{Object, Value},
 };
+use gander::{RelPath, view::Tick};
 use std::{collections::BTreeSet, time::Duration};
 use tokio::time::timeout;
-use watchy::{RelPath, view::Tick};
 
 // <llm-prose>
 /// The first background check, after at least 10 seconds, can report a recent write

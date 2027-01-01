@@ -21,7 +21,7 @@ use std::{
     process,
 };
 use tempfile::TempDir;
-use watchy_types::{
+use watchgoose_types::{
     config::{IgnoreRule, IgnoreSource, IgnoredPart, Setting, SettingSource},
     daemon_status::{DaemonStatus, LogTarget},
     error::{OtherBuild, RequestError, UnsupportedVersion},
@@ -61,9 +61,9 @@ fn the_status_has_every_root_and_client() {
     second.send(&json!(["version"]));
     client.query(&root, &json!({}));
     let status = client.send(&json!(["debug-status"]));
-    assert_eq!(keys(&status), ["clients", "roots", "version", "watchy_process"]);
+    assert_eq!(keys(&status), ["clients", "roots", "version", "watchgoose_process"]);
     assert_eq!(
-        keys(&status["watchy_process"]),
+        keys(&status["watchgoose_process"]),
         ["memory_bytes", "peak_memory_bytes"],
         "{status}"
     );
@@ -87,15 +87,15 @@ fn the_status_has_every_root_and_client() {
             "recrawl_info",
             "uptime",
             "watcher",
-            "watchy_checks",
-            "watchy_queries",
-            "watchy_syncs",
-            "watchy_uncovered",
-            "watchy_view",
+            "watchgoose_checks",
+            "watchgoose_queries",
+            "watchgoose_syncs",
+            "watchgoose_uncovered",
+            "watchgoose_view",
         ]
     );
     let pid = json!(process::id());
-    assert_eq!(queried["watchy_queries"]["recent"][0]["client-pid"], pid, "{status}");
+    assert_eq!(queried["watchgoose_queries"]["recent"][0]["client-pid"], pid, "{status}");
     let clients = status["clients"].as_array().expect("clients is a list");
     let pids: Vec<_> = clients.iter().map(|client| &client["peer"]["pid"]).collect();
     assert_eq!(pids, [&pid, &pid], "{status}");
@@ -130,14 +130,14 @@ fn the_watcher_info_has_watchmans_outer_shape() {
         keys(&info["watcher"]),
         [
             "total_event_count",
-            "watchy_journal",
-            "watchy_lost_events",
-            "watchy_uncovered",
-            "watchy_volume",
-            "watchy_watches"
+            "watchgoose_journal",
+            "watchgoose_lost_events",
+            "watchgoose_uncovered",
+            "watchgoose_volume",
+            "watchgoose_watches"
         ]
     );
-    assert_eq!(info["watcher"]["watchy_watches"], json!(2), "{answer}");
+    assert_eq!(info["watcher"]["watchgoose_watches"], json!(2), "{answer}");
 }
 
 // --- The protocol ---
@@ -151,7 +151,7 @@ fn ask<T: DeserializeOwned>(client: &mut Client, request: &Value) -> T {
 
 fn in_newest_version(mut request: Value) -> Value {
     let arguments = request.as_array_mut().expect("a request is a list");
-    if arguments[0] != "watchy-hello" {
+    if arguments[0] != "watchgoose-hello" {
         arguments.push(json!({"protocol_version": ProtocolVersion::LATEST}));
     }
     request
@@ -164,7 +164,7 @@ fn bytes(path: &Path) -> PathBytes {
 #[test]
 fn hello_says_which_versions_the_daemon_speaks_and_which_daemon_it_is() {
     let hello = |daemon: &Daemon| -> HelloAnswer {
-        ask(&mut daemon.connect(), &json!(["watchy-hello"]))
+        ask(&mut daemon.connect(), &json!(["watchgoose-hello"]))
     };
     let first = Daemon::start();
     let answer = hello(&first);
@@ -194,8 +194,9 @@ fn a_status_says_its_version_and_other_versions_are_refused() {
     assert_eq!(answer["protocol_version"], json!(latest));
     let error = answer["error"].as_str().expect("there is an error");
     assert!(error.contains("doesn't speak version 1000 of the protocol"), "{error}");
-    let details: RequestError = serde_json::from_value(answer["watchy_error"].clone())
-        .expect("the error has details");
+    let details: RequestError =
+        serde_json::from_value(answer["watchgoose_error"].clone())
+            .expect("the error has details");
     let expected = UnsupportedVersion {
         requested: ProtocolVersion(1000),
         supported: ProtocolVersion::ALL.to_vec(),
@@ -208,8 +209,8 @@ fn a_status_says_its_version_and_other_versions_are_refused() {
     assert_eq!((answer.get("error"), &answer["fingerprint"]), (None, &json!(ours)));
     let other = json!({"protocol_version": latest, "fingerprint": "another one"});
     let other = client.send(&json!(["daemon-status", other]));
-    let details: RequestError =
-        serde_json::from_value(other["watchy_error"].clone()).expect("it has details");
+    let details: RequestError = serde_json::from_value(other["watchgoose_error"].clone())
+        .expect("it has details");
     let requested = SchemaFingerprint("another one".to_owned());
     let expected = OtherBuild { requested, supported: ours };
     assert_eq!(details, RequestError::OtherBuild(expected));
@@ -265,7 +266,7 @@ fn the_daemon_status_is_about_this_daemon() {
     let settle = Setting { value: Millis(30), source: SettingSource::User };
     assert_eq!(status.config.settings.settle_ms, settle);
     let [limit] = status.limits.as_slice() else { panic!("Linux has one limit") };
-    assert_eq!((&limit.kind, limit.used_by_watchy), (&LimitKind::InotifyWatches, 1));
+    assert_eq!((&limit.kind, limit.used_by_watchgoose), (&LimitKind::InotifyWatches, 1));
     let allowed = fs::read_to_string("/proc/sys/fs/inotify/max_user_watches");
     let allowed = allowed.expect("the limit is known").trim().parse().ok();
     assert_eq!(limit.allowed, allowed);
@@ -718,7 +719,7 @@ fn a_path_has_what_the_view_and_the_disk_have() {
 
     let gone = ask_path(&mut client, &root.join("gone"));
     let InView::Deleted(deleted) = known(&gone).in_view else { panic!("{gone:?}") };
-    let last_known = deleted.last_known.expect("watchy has seen the file");
+    let last_known = deleted.last_known.expect("watchgoose has seen the file");
     assert_eq!((last_known.kind, last_known.size), (FileKind::File, ByteSize(0)));
     assert_eq!(gone.on_disk, OnDisk::Missing);
     let never = ask_path(&mut client, &root.join("missing/file"));

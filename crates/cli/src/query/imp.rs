@@ -14,13 +14,13 @@ use crate::{
     names::RequestId,
     value::{Object, Value},
 };
-use std::time::Duration;
-use watchy::{
+use gander::{
     PathRef, RelPath,
     view::{Doubts, Tick},
 };
-use watchy_scm::Differences;
-use watchy_sys::CaseSensitivity;
+use std::time::Duration;
+use watchgoose_scm::Differences;
+use watchgoose_sys::CaseSensitivity;
 
 pub const DEFAULT_SYNC_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -146,9 +146,10 @@ impl Query {
     }
 
     // <llm-prose>
-    /// A subscription or trigger needs a complete list if watchy has forgotten a deletion
-    /// newer than `oldest`, or if a clock in the expression became too old to use since
-    /// the last search (when watchy had forgotten deletions up to `forgotten`).
+    /// A subscription or trigger needs a complete list if watchgoose has forgotten a
+    /// deletion newer than `oldest`, or if a clock in the expression became too old to
+    /// use since the last search (when watchgoose had forgotten deletions up to
+    /// `forgotten`).
     ///
     /// The second check can't use `oldest` because a subscription that drops changes
     /// advances `oldest` without searching.
@@ -210,7 +211,7 @@ pub struct Position {
     // </llm-prose>
     pub since: Tick,
     // <llm-prose>
-    /// Watchy had forgotten deletions up to this tick at the last search. See
+    /// Watchgoose had forgotten deletions up to this tick at the last search. See
     /// `Query::needs_complete_list`.
     // </llm-prose>
     pub forgotten: Tick,
@@ -309,8 +310,8 @@ fn milliseconds(spec: &Object, name: &str) -> Result<Option<Duration>, CommandEr
 }
 
 // <llm-prose>
-/// Watchman uses `bench` to repeat a query for timing. Watchy runs it only once, though
-/// we still reject out-of-range integers.
+/// Watchman uses `bench` to repeat a query for timing. Watchgoose runs it only once,
+/// though we still reject out-of-range integers.
 // </llm-prose>
 fn check_bench(spec: &Object) -> Result<(), CommandError> {
     match spec.get("bench").and_then(Value::as_int) {

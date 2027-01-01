@@ -9,7 +9,7 @@
 ✓ Limit on inotify watches: about 27,300 of 524,288 in use
 ✓ Limit on inotify instances: about 12 of 128 in use
 ✓ The command `watchman`: ~/.local/bin/watchman is this program
-✓ The command `watchy`: ~/.local/bin/watchy
+✓ The command `watchgoose`: ~/.local/bin/watchgoose
 ✓ Watched directory (~/dev/omicron): no problems found
 ✓ Project settings (~/dev/omicron): valid
 
@@ -19,7 +19,7 @@
 • Daemon
   The daemon is stopped, and only starts when you start it.
   → To start it now, run:
-      watchy start
+      watchgoose start
 
 ✓ Other daemons: none
 ✓ Directory for the daemon's files: only you can use it
@@ -28,6 +28,6 @@
 ✓ Limit on inotify watches: about 27,300 of 524,288 in use
 ✓ Limit on inotify instances: about 12 of 128 in use
 ✓ The command `watchman`: ~/.local/bin/watchman is this program
-✓ The command `watchy`: ~/.local/bin/watchy
+✓ The command `watchgoose`: ~/.local/bin/watchgoose
 ✓ Watched directory (~/dev/omicron): no problems found
 ✓ Project settings (~/dev/omicron): valid

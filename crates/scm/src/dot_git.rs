@@ -9,7 +9,7 @@ use std::{
     io::{self, Read},
     path::Path,
 };
-use watchy_sys::open_regular_file;
+use watchgoose_sys::open_regular_file;
 
 // <llm-prose>
 /// Git refuses to work below a `.git` file that doesn't name a repository, so that

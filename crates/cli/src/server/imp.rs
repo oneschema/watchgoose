@@ -24,6 +24,7 @@ use crate::{
     user_config::UserConfig,
     value::Value,
 };
+use gander::mailbox::Inbox;
 #[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{
@@ -44,8 +45,7 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, error, info, info_span, warn};
-use watchy::mailbox::Inbox;
-use watchy_types::units::ProcessId;
+use watchgoose_types::units::ProcessId;
 
 const HARMLESS_ACCEPT_ERRORS: [io::ErrorKind; 2] =
     [io::ErrorKind::Interrupted, io::ErrorKind::ConnectionAborted];
@@ -190,7 +190,7 @@ impl Server {
     pub fn run(mut self) -> Result<(), String> {
         let _span = info_span!("listener", label = "listener").entered();
         let pid = ProcessId::current();
-        info!("Watchy {WATCHMAN_VERSION} starting up as process {pid}");
+        info!("Watchgoose {WATCHMAN_VERSION} starting up as process {pid}");
         self.runtime.clone().block_on(async {
             let registry = self.service.host.registry.clone();
             #[cfg(test)]
@@ -275,8 +275,8 @@ impl Server {
             // </llm-prose>
             if timeout(limit, clients.shutdown()).await.is_err() {
                 error!(
-                    "the tasks of {} clients don't end, which is a bug in watchy. The daemon \
-                     exits without them",
+                    "the tasks of {} clients don't end, which is a bug in watchgoose. \
+                     The daemon exits without them",
                     clients.len()
                 );
             }
@@ -657,7 +657,7 @@ mod tests {
         let stuck = server.dir.path().join("stuck");
         fs::create_dir(&stuck).expect("directory created");
         let mode = FileMode::RUSR | FileMode::WUSR;
-        mknodat(CWD, stuck.join(".watchy-test-stuck"), FileType::Fifo, mode, 0)
+        mknodat(CWD, stuck.join(".watchgoose-test-stuck"), FileType::Fifo, mode, 0)
             .expect("FIFO created");
         let stuck = stuck.to_str().expect("the path is UTF-8");
         let mut client = server.connect();

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! The watchy daemon and command-line tool. The daemon speaks Watchman's protocol so
+//! The watchgoose daemon and command-line tool. The daemon speaks Watchman's protocol so
 //! programs written for Watchman work with it.
 // </llm-prose>
 

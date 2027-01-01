@@ -17,7 +17,7 @@ use crate::{
     utf8::LeftOut,
     value::{Value, add_warning},
 };
-use watchy_types::{daemon_status, units::ProcessId};
+use watchgoose_types::{daemon_status, units::ProcessId};
 
 pub async fn daemon_status(
     session: &mut Session,

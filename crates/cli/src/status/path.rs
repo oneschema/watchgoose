@@ -18,19 +18,19 @@ use crate::{
     utf8::AcceptedStrings,
     value::Value,
 };
+use gander::{
+    FileKind, PathState as Known, RelPath, Stat, Uncovered, Visibility,
+    view::{File, Latest, UnixTime, View, Which},
+    wire::Wire,
+};
 use std::{
     io,
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::task::block_in_place;
-use watchy::{
-    FileKind, PathState as Known, RelPath, Stat, Uncovered, Visibility,
-    view::{File, Latest, UnixTime, View, Which},
-    wire::Wire,
-};
-use watchy_sys::{Link, stat_path};
-use watchy_types::{
+use watchgoose_sys::{Link, stat_path};
+use watchgoose_types::{
     config::IgnoreRule,
     path_status::{
         self, DeletedPath, Directory, DirectoryContents, Entry, IgnoredPath, InView,

@@ -19,6 +19,7 @@ use crate::{
     root::{Root, TestHook},
     value::{Object, Value},
 };
+use gander::SyncMode;
 use std::{
     collections::{BTreeSet, VecDeque},
     fs, mem,
@@ -26,7 +27,6 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, mpsc},
     thread,
 };
-use watchy::SyncMode;
 
 impl World {
     pub(super) fn interrupt(

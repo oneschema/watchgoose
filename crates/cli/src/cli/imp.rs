@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{watchman, watchy};
+use super::{watchgoose, watchman};
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -14,7 +14,7 @@ pub(super) const DAEMON_LABEL: &str = "main";
 pub fn main() -> ExitCode {
     let args: Vec<OsString> = env::args_os().collect();
     let (program, args) = match args.as_slice() {
-        [] => (OsStr::new("watchy"), &[][..]),
+        [] => (OsStr::new("watchgoose"), &[][..]),
         [program, args @ ..] => (program.as_os_str(), args),
     };
     #[cfg(windows)]
@@ -24,9 +24,9 @@ pub fn main() -> ExitCode {
     }
     match args {
         [first, args @ ..] if first == "watchman" => {
-            watchman::main("watchy watchman", args)
+            watchman::main("watchgoose watchman", args)
         }
-        args => watchy::main(args),
+        args => watchgoose::main(args),
     }
 }
 
@@ -51,7 +51,8 @@ mod tests {
         for program in ["watchman", "/usr/bin/watchman", "./watchman", "Watchman.EXE"] {
             assert!(is_watchman(OsStr::new(program)), "{program}");
         }
-        for program in ["watchy", "", "/", "watchman/watchy", "watchman2", "my-watchman"]
+        for program in
+            ["watchgoose", "", "/", "watchman/watchgoose", "watchman2", "my-watchman"]
         {
             assert!(!is_watchman(OsStr::new(program)), "{program}");
         }

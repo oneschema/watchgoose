@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use gander::view::View;
 use std::{ops::Deref, sync::Arc};
-use watchy::view::View;
 
 // <llm-prose>
 /// A request gets this view from its own sync and must pass it through every step of

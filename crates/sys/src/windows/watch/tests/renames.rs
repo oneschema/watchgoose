@@ -77,8 +77,8 @@ impl ChildChange {
 // </llm-prose>
 #[test]
 fn a_change_that_a_rename_overtakes_is_in_the_view_after_the_next_sync() {
-    let scale = std::env::var("WATCHY_TEST_SCALE")
-        .map_or(1, |scale| scale.parse().expect("WATCHY_TEST_SCALE is a number"));
+    let scale = std::env::var("WATCHGOOSE_TEST_SCALE")
+        .map_or(1, |scale| scale.parse().expect("WATCHGOOSE_TEST_SCALE is a number"));
     let rounds = 50_u64 * scale;
     let (_dir, root) = temp_root();
     if skips_other_volumes(&root) {
@@ -127,7 +127,7 @@ fn a_change_that_a_rename_overtakes_is_in_the_view_after_the_next_sync() {
                     fs::create_dir(&old).expect("the directory is made again");
                 }
                 // <llm-prose>
-                // Syncing before `changing` finishes lets watchy read the moved directory
+                // Syncing before `changing` finishes lets gander read the moved directory
                 // before the other thread's change lands there.
                 // </llm-prose>
                 watcher.sync(SyncMode::Events);

@@ -5,6 +5,7 @@ use crate::{
     peer::ClientId,
     value::{Value, object},
 };
+use gander::mailbox::{Inbox, ask, mailbox};
 use jiff::Timestamp;
 use std::{
     cmp,
@@ -37,7 +38,6 @@ use tracing_subscriber::{
     layer::{Context, Layer, SubscriberExt},
     registry::LookupSpan,
 };
-use watchy::mailbox::{Inbox, ask, mailbox};
 
 // <llm-prose>
 /// This must be larger than the longest log line, because the `log` command can produce

@@ -12,7 +12,7 @@ use super::{
 };
 use owo_colors::Style;
 use std::{fmt, time::Duration};
-use watchy_types::{
+use watchgoose_types::{
     config::{IgnoreSource, RootConfig},
     paths::PathBytes,
     root_status::{
@@ -40,7 +40,7 @@ pub fn write_root_status(
         }
         RootState::Ended(reason) => {
             page.plain(2, &format!("The reason: {reason}."))?;
-            let watch = page.watchy(&[Arg::Is("watch"), Arg::Path(&root.path)]);
+            let watch = page.watchgoose(&[Arg::Is("watch"), Arg::Path(&root.path)]);
             page.action_with_commands(2, "To watch it again, run:", &[watch])
         }
         RootState::Watched(watched) => write_watched(&mut page, watched),
@@ -57,8 +57,8 @@ pub fn write_headline(page: &mut Page<'_>, root: &RootStatus) -> fmt::Result {
 }
 
 pub fn write_not_watched(page: &mut Page<'_>) -> fmt::Result {
-    page.plain(2, "It isn't in a directory that watchy watches.")?;
-    let watch = page.watchy(&[Arg::Is("watch"), Arg::Is("PATH")]);
+    page.plain(2, "It isn't in a directory that watchgoose watches.")?;
+    let watch = page.watchgoose(&[Arg::Is("watch"), Arg::Is("PATH")]);
     page.action_with_commands(2, "To watch a directory, run:", &[watch])
 }
 
@@ -79,13 +79,13 @@ fn write_watched(page: &mut Page<'_>, root: &WatchedRoot) -> fmt::Result {
         }
         TreeVerdict::LacksChanges => {
             page.blank()?;
-            write_losses(page, root, "Watchy has to read the whole tree again.")?;
+            write_losses(page, root, "Watchgoose has to read the whole tree again.")?;
         }
         TreeVerdict::WithoutEvents(reads) => {
             page.blank()?;
             let explanation = format!(
-                "{} So watchy has read the whole tree in the last {} syncs, and every query \
-                 is slow.",
+                "{} So watchgoose has read the whole tree in the last {} syncs, and \
+                 every query is slow.",
                 loss::explanation(&reads.reason),
                 human::number(reads.syncs_in_a_row.into())
             );
@@ -95,8 +95,8 @@ fn write_watched(page: &mut Page<'_>, root: &WatchedRoot) -> fmt::Result {
         TreeVerdict::WithoutJournal(error) => {
             page.blank()?;
             let explanation = format!(
-                "The error is: {}. Without it, watchy can find a deletion late, and can miss a \
-                 change that has no event.",
+                "The error is: {}. Without it, watchgoose can find a deletion late, and \
+                 can miss a change that has no event.",
                 error.message
             );
             let heading = "The change journal of the drive can't be used";
@@ -112,8 +112,8 @@ fn write_watched(page: &mut Page<'_>, root: &WatchedRoot) -> fmt::Result {
         }
         TreeVerdict::Reliable if recent_losses(&root.events).is_some() => {
             page.blank()?;
-            let consequence = "Watchy reads the whole tree again when this happens, so \
-                               the next query can be slow.";
+            let consequence = "Watchgoose reads the whole tree again when this happens, \
+                               so the next query can be slow.";
             write_losses(page, root, consequence)?;
         }
         TreeVerdict::Reliable => {}
@@ -135,8 +135,8 @@ fn write_watched(page: &mut Page<'_>, root: &WatchedRoot) -> fmt::Result {
 }
 
 pub fn write_failing(page: &mut Page<'_>, failing: &FailingTree) -> fmt::Result {
-    page.plain(2, &format!("Watchy can't read it: {}.", failing.error.message))?;
-    let watch = page.watchy(&[Arg::Is("watch")]);
+    page.plain(2, &format!("Watchgoose can't read it: {}.", failing.error.message))?;
+    let watch = page.watchgoose(&[Arg::Is("watch")]);
     page.action(
         2,
         &format!(

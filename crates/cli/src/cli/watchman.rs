@@ -38,9 +38,9 @@ Common commands:
   clock <DIR>                Print a token for this point in the watch's history
   shutdown-server            Stop the daemon
 
-`watchy watchman list-capabilities` prints all capabilities, including the commands.
+`watchgoose watchman list-capabilities` prints all capabilities, including the commands.
 Each command appears with the prefix `cmd-`, which isn't part of its name.
-watchy also has commands of its own. To see them, run `watchy --help`.";
+Watchgoose also has commands of its own. To see them, run `watchgoose --help`.";
 
 /// Watches files and tells you when they change, using Watchman's commands
 #[derive(Debug, Parser)]
@@ -75,7 +75,7 @@ struct Args {
     #[command(flatten)]
     daemon: DaemonOptions,
 
-    /// Path to your settings (default: ~/.config/watchy/config.toml)
+    /// Path to your settings (default: ~/.config/watchgoose/config.toml)
     #[arg(long, value_name = "PATH")]
     config_file: Option<PathBuf>,
 
@@ -112,7 +112,7 @@ struct Args {
 
     // <llm-prose>
     // Watchman's clients and scripts pass these options, and all of them ask for what
-    // watchy always does.
+    // watchgoose always does.
     // </llm-prose>
     #[arg(long, hide = true)]
     no_spawn: bool,
@@ -413,12 +413,12 @@ mod tests {
         Args::parse_as("watchman", &args).expect("the options exist").location().socket
     }
 
-    const NAMED_PIPE: &str = r"--named-pipe-path=\\.\pipe\watchy-named";
+    const NAMED_PIPE: &str = r"--named-pipe-path=\\.\pipe\watchgoose-named";
 
     #[cfg(windows)]
     #[test]
     fn a_named_pipe_wins_over_a_socket() {
-        let named_pipe = Some(PathBuf::from(r"\\.\pipe\watchy-named"));
+        let named_pipe = Some(PathBuf::from(r"\\.\pipe\watchgoose-named"));
         assert_eq!(socket(&[NAMED_PIPE]), named_pipe);
         for option in ["--sockname=other", "--unix-listener-path=None"] {
             assert_eq!(socket(&[option, NAMED_PIPE]), named_pipe);

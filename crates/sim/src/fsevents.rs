@@ -4,7 +4,7 @@
 //! A model of macOS's FSEvents.
 //!
 //! The model may deliver fewer events than the real FSEvents service, but it shouldn't
-//! deliver one that the real service doesn't. Otherwise tests could pass even when watchy
+//! deliver one that the real service doesn't. Otherwise tests could pass even when gander
 //! depends on an event that never arrives.
 // </llm-prose>
 
@@ -17,7 +17,7 @@ use crate::{
     world::SharedWorld,
 };
 use std::collections::{BTreeSet, VecDeque};
-use watchy_core::{
+use watchgoose_core::{
     errno::Errno,
     fsevents::{Cookie, Fsevents, StreamEvent, StreamSys, Wait},
     path::{Name, RelPath},
@@ -214,7 +214,7 @@ impl FseventsKernel {
     }
 
     // <llm-prose>
-    /// Returns the event number that notifies watchy of this change, which can be an
+    /// Returns the event number that notifies gander of this change, which can be an
     /// earlier merged event or a `MustScan`.
     // </llm-prose>
     fn send(&mut self, event: StreamEvent) -> Option<EventNumber> {

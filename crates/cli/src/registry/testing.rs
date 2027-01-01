@@ -25,6 +25,9 @@ use crate::{
     user_config::UserConfig,
 };
 #[cfg(target_os = "linux")]
+use gander::RelPath;
+use gander::SyncMode;
+#[cfg(target_os = "linux")]
 use rustix::{
     fs::{AtFlags, CWD, Timespec, Timestamps, UTIME_NOW, utimensat},
     process::{Resource, Rlimit, getrlimit, setrlimit},
@@ -51,10 +54,7 @@ use tokio::{
     sync::OwnedSemaphorePermit,
 };
 #[cfg(target_os = "linux")]
-use watchy::RelPath;
-use watchy::SyncMode;
-#[cfg(target_os = "linux")]
-use watchy_sys::CaseSensitivity;
+use watchgoose_sys::CaseSensitivity;
 
 #[cfg(target_os = "linux")]
 pub(crate) fn small_runtime() -> Runtime {

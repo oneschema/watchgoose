@@ -1,8 +1,8 @@
-$ watchy path-status src/main.rs
+$ watchgoose path-status src/main.rs
 [32;1m✓[0m [1m~/project/src/main.rs[0m [32;1mis watched, and the system reports changes to it[0m
   A file in ~/project · found or changed just now
 
-  On the disk and in watchy's view:
+  On the disk and in watchgoose's view:
   [2mSize[0m           22 bytes
   [2mPermissions[0m    rw-r--r-- (644)
   [2mOwner[0m          alex (1000), group alex (1000)

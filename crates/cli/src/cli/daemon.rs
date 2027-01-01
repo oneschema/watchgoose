@@ -20,6 +20,7 @@ use crate::{
         permanent_dir, priority_problem, raise_file_limit, redirect_output,
     },
 };
+use gander::OpenFileLimits;
 use std::{
     env,
     io::{self, Write},
@@ -30,8 +31,7 @@ use std::{
     time::Duration,
 };
 use tracing::{info, info_span, warn};
-use watchy::OpenFileLimits;
-use watchy_sys::open_file_limits;
+use watchgoose_sys::open_file_limits;
 
 const PANIC_LIMITS: PanicLimits =
     PanicLimits { all: Duration::from_secs(2), log: FINISH_TIMEOUT };
@@ -150,7 +150,7 @@ pub fn run_daemon(
         match ready.write_all(READY).and_then(|()| ready.flush()) {
             Ok(()) => {}
             // <llm-prose>
-            // Whoever ran `watchy start` stopped it early, but we keep the daemon
+            // Whoever ran `watchgoose start` stopped it early, but we keep the daemon
             // running for the next attempt.
             // </llm-prose>
             Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}
@@ -239,7 +239,7 @@ mod tests {
         time::Instant,
     };
 
-    const PANICS: &str = "WATCHY_TEST_PANICS";
+    const PANICS: &str = "WATCHGOOSE_TEST_PANICS";
     const WENT_ON: &[u8] = b"the process went on";
     const MESSAGE: &str = "the test wants this";
     const LAST_LINE: &str = "logged right before the panic";

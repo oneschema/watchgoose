@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0
 
 [package]
-name = "watchy-sim"
-description = "Simulated kernels and file systems that test watchy"
+name = "watchgoose-sim"
+description = "Simulated kernels and file systems that test gander"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,11 +11,11 @@ publish = false
 
 [dependencies]
 unicode-normalization.workspace = true
-watchy-core.workspace = true
+watchgoose-core.workspace = true
 
 [dev-dependencies]
 hegeltest.workspace = true
-watchy-core = { workspace = true, features = ["mistakes", "testing"] }
+watchgoose-core = { workspace = true, features = ["mistakes", "testing"] }
 
 [lints]
 workspace = true

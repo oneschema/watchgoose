@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
     ptr::{null, null_mut},
 };
-use watchy_core::stat::{FileKind, Stat};
+use watchgoose_core::stat::{FileKind, Stat};
 use windows_sys::Win32::{
     Foundation::{ERROR_FILE_NOT_FOUND, ERROR_INVALID_NAME, ERROR_PATH_NOT_FOUND},
     Storage::FileSystem::{

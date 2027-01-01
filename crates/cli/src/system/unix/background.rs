@@ -19,7 +19,7 @@ use std::{
     process::{Child, Command},
     time::Duration,
 };
-use watchy_sys::max_files_per_process;
+use watchgoose_sys::max_files_per_process;
 
 // <llm-prose>
 /// On Unix, the daemon closes inherited file descriptors itself in

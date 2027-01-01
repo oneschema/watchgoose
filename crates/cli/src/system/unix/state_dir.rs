@@ -57,7 +57,7 @@ impl StateDir {
             return Self::new(&base, None);
         }
         let state_home = state_home().ok_or(StateDirError::NoHome)?;
-        Self::new(&state_home.join("watchy"), Container::current().as_ref())
+        Self::new(&state_home.join("watchgoose"), Container::current().as_ref())
     }
 
     fn new(base: &Path, container: Option<&Container>) -> Result<Self, StateDirError> {

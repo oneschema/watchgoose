@@ -1,18 +1,18 @@
 ✗ ~/dev/omicron can't be read
-  Watchy can't read it: No such file or directory (os error 2).
+  Watchgoose can't read it: No such file or directory (os error 2).
   → Queries fail until this is fixed. If the watch has ended by then, run
-    `watchy watch` again.
+    `watchgoose watch` again.
 
 
 ✗ ~/dev/omicron/notes.txt is in a directory that can't be read
   The watched directory is ~/dev/omicron.
-  Watchy can't read it: No such file or directory (os error 2).
+  Watchgoose can't read it: No such file or directory (os error 2).
   → Queries fail until this is fixed. If the watch has ended by then, run
-    `watchy watch` again.
+    `watchgoose watch` again.
 
 
 ○ ~/dev/omicron/notes.txt hasn't been read yet
-  Watchy is still reading ~/dev/omicron for the first time.
+  Watchgoose is still reading ~/dev/omicron for the first time.
 
   On the disk:
   Size         5 bytes
@@ -27,7 +27,7 @@
 ▲ ~/dev/omicron/notes.txt may change without a report from the system
   A file in ~/dev/omicron · no change found for 3 minutes
 
-  On the disk and in watchy's view:
+  On the disk and in watchgoose's view:
   Size           5 bytes
   Permissions    rw-r--r-- (644)
   Owner          user (1000), group users (100)
@@ -36,19 +36,19 @@
   Changed        2026-12-28 15:00:00.125 (1 day 1 hour ago)
   Inode          8675309 on device 0:49
 
-  Why            The system lost events, and watchy hasn't read the tree again
-                 yet.
+  Why            The system lost events, and watchgoose hasn't read the tree
+                 again yet.
   Queries        read the whole tree again before they respond.
   Subscriptions  hear about lost changes once the tree has been read again.
 
   → To see more about the whole directory, run:
-      watchy root-status ~/dev/omicron
+      watchgoose root-status ~/dev/omicron
 
 
 ▲ ~/dev/omicron/notes.txt may change without a report from the system
   A file in ~/dev/omicron · no change found for 3 minutes
 
-  On the disk and in watchy's view:
+  On the disk and in watchgoose's view:
   Size           5 bytes
   Permissions    rw-r--r-- (644)
   Owner          user (1000), group users (100)
@@ -63,13 +63,13 @@
   Subscriptions  can hear about a change late.
 
   → To see more about the whole directory, run:
-      watchy root-status ~/dev/omicron
+      watchgoose root-status ~/dev/omicron
 
 
 ▲ ~/dev/omicron/notes.txt may change without a report from the system
   A file in ~/dev/omicron · no change found for 3 minutes
 
-  On the disk and in watchy's view:
+  On the disk and in watchgoose's view:
   Size           5 bytes
   Permissions    rw-r--r-- (644)
   Owner          user (1000), group users (100)
@@ -84,13 +84,13 @@
   Subscriptions  can hear about a change late, or not at all.
 
   → To see more about the whole directory, run:
-      watchy root-status ~/dev/omicron
+      watchgoose root-status ~/dev/omicron
 
 
 ▲ ~/dev/omicron/notes.txt may change without a report from the system
   A file in ~/dev/omicron · no change found for 3 minutes
 
-  On the disk and in watchy's view:
+  On the disk and in watchgoose's view:
   Size           5 bytes
   Permissions    rw-r--r-- (644)
   Owner          user (1000), group users (100)
@@ -105,4 +105,4 @@
   Subscriptions  may hear about a change late, or not at all.
 
   → To see more about the whole directory, run:
-      watchy root-status ~/dev/omicron
+      watchgoose root-status ~/dev/omicron

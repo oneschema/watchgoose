@@ -35,12 +35,12 @@ pub enum Uncovered {
     Refused(Errno),
     // <llm-prose>
     /// The path is on a file system that can change without events (such as NFS or FUSE)
-    /// or whose type watchy doesn't recognize. On macOS, this also applies to directories
+    /// or whose type gander doesn't recognize. On macOS, this also applies to directories
     /// on a different volume than the cookie files.
     // </llm-prose>
     NoEvents,
     // <llm-prose>
-    /// Watchy couldn't stat the path or list the directory.
+    /// Gander couldn't stat the path or list the directory.
     // </llm-prose>
     Unreadable,
     // <llm-prose>
@@ -54,13 +54,13 @@ pub enum Uncovered {
     // </llm-prose>
     MountPoint,
     // <llm-prose>
-    /// Watchy doesn't treat the path as covered yet because a change in progress when
+    /// Gander doesn't treat the path as covered yet because a change in progress when
     /// watching starts may not generate an event. Only illumos uses this reason, and it
     /// can take a long time to go away or never go away.
     // </llm-prose>
     Unsettled,
     // <llm-prose>
-    /// The directory isn't registered in a kqueue, which watchy uses because FSEvents
+    /// The directory isn't registered in a kqueue, which gander uses because FSEvents
     /// misses some file removals. Only macOS uses this reason.
     // </llm-prose>
     Unregistered,

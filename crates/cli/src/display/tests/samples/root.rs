@@ -7,7 +7,7 @@ use super::{
 };
 use serde_json::{Value as Json, json};
 use std::time::Duration;
-use watchy_types::{
+use watchgoose_types::{
     config::{RootConfig, Setting, SettingSource},
     limits::{Limit, LimitKind},
     paths::PathBytes,
@@ -132,7 +132,7 @@ fn troubled() -> WatchedRoot {
         }],
     };
     let kind = LimitKind::InotifyWatches;
-    watched.limits = vec![Limit { kind, used_by_watchy: 8190, allowed: Some(8192) }];
+    watched.limits = vec![Limit { kind, used_by_watchgoose: 8190, allowed: Some(8192) }];
     watched
 }
 

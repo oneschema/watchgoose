@@ -6,7 +6,7 @@ use crate::convert::{self, errno};
 use rustix::fs::{AtFlags, CWD, statat};
 use std::time::Duration;
 #[cfg(unix)]
-use watchy_core::{
+use watchgoose_core::{
     errno::Errno,
     file_watch::{FilePath, LastLink},
     stat::Stat,

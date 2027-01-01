@@ -1,12 +1,12 @@
 ✓ Installed and started the systemd user service.
-  To see its log, run `journalctl --user --unit=watchy.service`.
+  To see its log, run `journalctl --user --unit=watchgoose.service`.
 ✓ Created ~/.local/bin/watchman.
 
 
 ✓ There is already a running systemd user service.
-  To see its log, run `journalctl --user --unit=watchy.service`.
+  To see its log, run `journalctl --user --unit=watchgoose.service`.
 ✓ There is already ~/.local/bin/watchman.
 
 
 ✓ Installed and started the systemd user service.
-  To see its log, run `journalctl --user --unit=watchy.service`.
+  To see its log, run `journalctl --user --unit=watchgoose.service`.

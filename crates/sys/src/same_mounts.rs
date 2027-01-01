@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use std::{collections::BTreeSet, io, path::Path};
-use watchy_core::path::RelPath;
+use watchgoose_core::path::RelPath;
 
 // <llm-prose>
 /// Only Linux has mount namespaces, so there is nothing to compare on other systems.

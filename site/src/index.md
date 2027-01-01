@@ -1,6 +1,6 @@
 ---
 template: home.html
-title: watchy
+title: watchgoose
 hide:
     - navigation
     - toc
@@ -13,26 +13,26 @@ hide:
 
 # What changed since I last asked?
 
-Watchy watches a directory tree and answers this question. It's a Rust library that can run
+Watchgoose watches a directory tree and answers this question. It's a Rust library that can run
 entirely in your process, and a daemon that speaks [Watchman's](watchman/index.md) protocol.
 
-[Install watchy](start.md){ .md-button .md-button--primary }
+[Install watchgoose](start.md){ .md-button .md-button--primary }
 [Use with jj](jj.md){ .md-button }
 
 </div>
 
-Use watchy to:
+Use watchgoose to:
 
 - let `jj status` [ask which files changed](jj.md) instead of looking at every file,
 - [reload a settings file or follow a directory tree](rust.md) from Rust,
-- run an existing [Watchman client](watchman/index.md) with watchy, or
+- run an existing [Watchman client](watchman/index.md) with watchgoose, or
 - find out [why a build used an old file](troubleshooting.md#stale).
 
 Let's say your program watches `src` and reads everything in it once:
 
 ```rust
-let watchy = Watchy::new();
-let root = watchy.watch("src").await?;
+let gander = Gander::new();
+let root = gander.watch("src").await?;
 let first = root.query(Query::default()).await?;
 ```
 
@@ -70,5 +70,5 @@ features.
 - [Architecture and guarantees](guarantees.md)
 - [Known limits](guarantees.md#limits)
 
-Watchy is licensed under the Mozilla Public License 2.0 (MPL 2.0), and the examples and code
-snippets are licensed under 0BSD. Watchy doesn't have a release yet.
+Watchgoose is licensed under the Mozilla Public License 2.0 (MPL 2.0), and the examples and code
+snippets are licensed under 0BSD. Watchgoose doesn't have a release yet.

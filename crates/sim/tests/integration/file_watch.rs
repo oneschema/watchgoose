@@ -15,7 +15,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use watchy_core::{
+use watchgoose_core::{
     errno::{Errno, ErrnoKind},
     file_watch::{
         Answer, FileChange, FileClock, FileKey, FileMistake, FilePath, FileQueue,
@@ -25,7 +25,7 @@ use watchy_core::{
     stat::{Permissions, Timestamp},
     store::Tick,
 };
-use watchy_sim::{
+use watchgoose_sim::{
     file_watch::{FileOp, FileWorld, SimFileQueue, SimFileSys, Truth},
     fs::{CaseRule, Descriptor, Object, Op},
     path::SimPath,
@@ -430,7 +430,7 @@ impl Harness {
             let before = file.past.last().expect("there is always one").truth;
             let is_touched = effects.iter().any(|effect| places.are_touched(effect));
             // <llm-prose>
-            // After a hidden change, watchy may be watching the wrong places until the
+            // After a hidden change, gander may be watching the wrong places until the
             // next look.
             // </llm-prose>
             let is_hidden = !is_touched || file.hidden.is_some();

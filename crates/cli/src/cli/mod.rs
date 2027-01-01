@@ -6,7 +6,7 @@ pub mod launch;
 pub mod service;
 #[cfg(windows)]
 mod starter;
+mod watchgoose;
 mod watchman;
-mod watchy;
 
 pub use imp::main;

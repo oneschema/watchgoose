@@ -24,18 +24,18 @@ use std::{
     time::Instant,
 };
 
-const LABEL: &str = "dev.watchy.daemon";
+const LABEL: &str = "dev.watchgoose.daemon";
 const LAUNCHCTL: &str = "/bin/launchctl";
 const HEADER: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Installed by `watchy install`"#;
+<!-- Installed by `watchgoose install`"#;
 const NO_SESSION: &str = "macOS only runs this service while you're logged in on the screen of \
-                          the Mac, and you aren't. Log in there, and try again. To use watchy \
-                          without that, run `watchy uninstall` if you installed the \
-                          service, and then `watchy start`";
+                          the Mac, and you aren't. Log in there, and try again. To use \
+                          watchgoose without that, run `watchgoose uninstall` if you \
+                          installed the service, and then `watchgoose start`";
 const PRIVACY: &str = "If macOS doesn't let it read a directory, such as Documents or one on an \
-                       external drive, allow that for `watchy` in System Settings, under Privacy \
-                       & Security.";
+                       external drive, allow that for `watchgoose` in System Settings, \
+                       under Privacy & Security.";
 
 // <llm-prose>
 /// `launchctl print` exits with 112 when there is no graphical session, and with 113
@@ -165,7 +165,7 @@ impl Service {
     }
 
     // <llm-prose>
-    /// Returns `false` for a service that isn't ours, because `watchy stop` can still
+    /// Returns `false` for a service that isn't ours, because `watchgoose stop` can still
     /// ask its daemon to stop.
     // </llm-prose>
     fn stop_installed(&self) -> Result<bool, String> {
@@ -183,8 +183,9 @@ impl Service {
         match fs::read(&self.plist) {
             Ok(contents) if contents.starts_with(HEADER.as_bytes()) => Ok(Some(contents)),
             Ok(_) => Err(format!(
-                "{plist} wasn't installed by watchy, so watchy doesn't use or change it. To \
-                 replace it, run `launchctl bootout {}`, delete it, and try again",
+                "{plist} wasn't installed by watchgoose, so watchgoose doesn't use or \
+                 change it. To replace it, run `launchctl bootout {}`, delete it, and \
+                 try again",
                 self.target()
             )),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -202,8 +203,8 @@ impl Service {
             match self.job_unless_foreign()? {
                 Job::Runs => Ok(true),
                 // <llm-prose>
-                // Right after `watchy stop`, launchd can still treat the old process as
-                // running, so `kickstart` does nothing.
+                // Right after `watchgoose stop`, launchd can still treat the old process
+                // as running, so `kickstart` does nothing.
                 // </llm-prose>
                 Job::Stopped => self.kickstart().map(|()| true),
                 Job::NoSession | Job::Absent | Job::WaitsForRestart => Ok(false),
@@ -230,8 +231,8 @@ impl Service {
             )
         } else {
             format!(
-                "{error}\n\nIf watchy is switched off in System Settings, under General, Login \
-                 Items & Extensions, switch it on there, and try again"
+                "{error}\n\nIf watchgoose is switched off in System Settings, under \
+                 General, Login Items & Extensions, switch it on there, and try again"
             )
         })
     }
@@ -387,7 +388,7 @@ fn render(settings: &Settings, log: &Path) -> Result<String, String> {
             &format!("        <key>{name}</key>\n        <string>{value}</string>\n");
     }
     Ok(format!(
-        r#"{HEADER}. `watchy uninstall` deletes this file. -->
+        r#"{HEADER}. `watchgoose uninstall` deletes this file. -->
 <plist version="1.0">
 <dict>
     <key>Label</key>
@@ -443,10 +444,10 @@ case "$1" in print*) ;; *) echo "$*" >> calls ;; esac
 if [ -e "fail-$1" ]; then echo "$1 went wrong" >&2; echo "Try again as root" >&2; exit 5; fi
 case "$1" in
     print)
-        [ "$2" = gui/7/dev.watchy.daemon ] || exit 9
+        [ "$2" = gui/7/dev.watchgoose.daemon ] || exit 9
         [ ! -e no-session ] || exit 112
         [ -e state ] || exit 113
-        printf 'gui/7/dev.watchy.daemon = {\n\tpath = %s\n\tstate = %s\n\n' \
+        printf 'gui/7/dev.watchgoose.daemon = {\n\tpath = %s\n\tstate = %s\n\n' \
             "$(cat file)" "$(cat state)"
         printf '\tresource coalition = {\n\t\tstate = active\n\t}\n}\n' ;;
     print-disabled) if [ -e disabled ]; then cat disabled; fi ;;
@@ -460,7 +461,7 @@ case "$1" in
     bootout) rm state; if [ -e slow ]; then exit 36; fi ;;
 esac
 "#;
-    const TARGET: &str = "gui/7/dev.watchy.daemon";
+    const TARGET: &str = "gui/7/dev.watchgoose.daemon";
 
     struct Launchd {
         dir: TempDir,
@@ -475,7 +476,7 @@ esac
             fs::set_permissions(&launchctl, fs::Permissions::from_mode(0o700))
                 .expect("mode set");
             let service = Service {
-                plist: dir.path().join("agents/dev.watchy.daemon.plist"),
+                plist: dir.path().join("agents/dev.watchgoose.daemon.plist"),
                 launchctl,
                 domain: "gui/7".to_owned(),
                 log: "Its log is /its/log".to_owned(),
@@ -564,7 +565,7 @@ esac
             launchd.start_installed(),
         ] {
             let error = used.expect_err("the file isn't ours");
-            assert!(error.contains("wasn't installed by watchy"), "{error}");
+            assert!(error.contains("wasn't installed by watchgoose"), "{error}");
         }
         assert_eq!(launchd.plist().as_deref(), Some("<plist/>"));
 
@@ -582,7 +583,7 @@ esac
         let _lock =
             DaemonLock::acquire(&launchd.path("lock")).expect("nobody has the lock");
         let error = launchd.install(&plist_with("")).expect_err("a daemon is running");
-        assert!(error.contains("Stop it with `watchy stop`"), "{error}");
+        assert!(error.contains("Stop it with `watchgoose stop`"), "{error}");
         assert_eq!((launchd.plist(), launchd.calls()), (None, Vec::new()));
     }
 
@@ -654,13 +655,13 @@ esac
         let launchd = Launchd::new();
         launchd.set("fail-bootstrap", "");
         let failed = format!(
-            "`launchctl {}` failed: bootstrap went wrong\n\nIf watchy is \
+            "`launchctl {}` failed: bootstrap went wrong\n\nIf watchgoose is \
              switched off in System Settings, under General, Login Items & Extensions, switch it \
              on there, and try again\n\nThe service isn't installed",
             launchd.bootstrap_call()
         );
         assert_eq!(launchd.install(&plist_with("")), Err(failed));
-        launchd.set("disabled", "\t\t\"dev.watchy.daemon\" => disabled\n");
+        launchd.set("disabled", "\t\t\"dev.watchgoose.daemon\" => disabled\n");
         let error = launchd.install(&plist_with("")).expect_err("it is disabled");
         assert!(error.contains(&format!("run `launchctl enable {TARGET}`")), "{error}");
         assert_eq!(launchd.plist(), None);
@@ -674,7 +675,7 @@ esac
         launchd.set("fail-bootout", "");
         let error = launchd.install(&plist_with("")).expect_err("the daemon has ended");
         assert!(error.contains("bootout went wrong"), "{error}");
-        assert!(error.ends_with("run `watchy uninstall`"), "{error}");
+        assert!(error.ends_with("run `watchgoose uninstall`"), "{error}");
         assert_eq!(launchd.plist(), Some(plist_with("")));
     }
 
@@ -715,26 +716,26 @@ esac
     #[test]
     fn the_file_has_the_settings_of_this_shell() {
         let settings = Settings {
-            program: "/my & bin/watchy".into(),
-            config_file: "/home/<me>/watchy.toml".into(),
+            program: "/my & bin/watchgoose".into(),
+            config_file: "/home/<me>/watchgoose.toml".into(),
             environment: vec![("PATH", "/bin:/a \"b\" 5%".into())],
         };
         let rendered = render(&settings, Path::new("/state/log"));
         let rendered = rendered.expect("a plist can represent these paths");
         let expected = r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Installed by `watchy install`. `watchy uninstall` deletes this file. -->
+<!-- Installed by `watchgoose install`. `watchgoose uninstall` deletes this file. -->
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>dev.watchy.daemon</string>
+    <string>dev.watchgoose.daemon</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/my &amp; bin/watchy</string>
+        <string>/my &amp; bin/watchgoose</string>
         <string>start</string>
         <string>--foreground</string>
         <string>--logfile=-</string>
-        <string>--config-file=/home/&lt;me&gt;/watchy.toml</string>
+        <string>--config-file=/home/&lt;me&gt;/watchgoose.toml</string>
     </array>
     <key>EnvironmentVariables</key>
     <dict>

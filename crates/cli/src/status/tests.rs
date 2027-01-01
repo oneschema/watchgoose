@@ -15,7 +15,7 @@ use crate::{
 };
 use serde::de::DeserializeOwned;
 use std::{fs, path::Path};
-use watchy_types::{
+use watchgoose_types::{
     config::{IgnoreRule, IgnoreSource, IgnoredPart},
     path_status::{
         DirectoryContents, Entry, InView, KnownPath, OnDisk, PathCoverage, PathState,
@@ -169,7 +169,7 @@ fn a_directory_with_ignored_contents_isnt_compared_with_the_disk() {
     fs::rename(&objects, root.path().join("old")).expect("directory renamed");
     fs::rename(&other, &objects).expect("directory renamed");
     let replaced = text();
-    assert!(replaced.contains("has changed since watchy looked"), "{replaced}");
+    assert!(replaced.contains("has changed since watchgoose looked"), "{replaced}");
 }
 
 #[test]

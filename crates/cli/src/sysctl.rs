@@ -34,7 +34,7 @@ impl InotifyLimit {
     /// with `99-`.
     // </llm-prose>
     pub fn file(self, system_root: &Path) -> PathBuf {
-        let name = format!("99-watchy-{}.conf", self.name());
+        let name = format!("99-watchgoose-{}.conf", self.name());
         system_root.join("etc/sysctl.d").join(name)
     }
 
@@ -95,7 +95,7 @@ impl Sysctl {
         match self.limit {
             InotifyLimit::Watches => {
                 "New watches can use the higher limit immediately. At its next background check, \
-                 watchy will try again to watch the directories it couldn't watch."
+                 watchgoose will try again to watch the directories it couldn't watch."
             }
             InotifyLimit::Instances => "Programs can use it at once.",
         }

@@ -28,8 +28,8 @@ use std::{
     time::{Duration, Instant},
 };
 use thiserror::Error;
-use watchy_sys::absolute;
-use watchy_types::units::ProcessId;
+use watchgoose_sys::absolute;
+use watchgoose_types::units::ProcessId;
 
 pub const SPAWN_TIMEOUT: Duration = Duration::from_secs(20);
 const STOP_TIMEOUT: Duration = Duration::from_secs(60);
@@ -81,7 +81,7 @@ pub fn load_config(path: Option<&Path>) -> Result<Arc<UserConfig>, String> {
 
 #[derive(Debug, Error)]
 pub enum LaunchError {
-    #[error("watchy isn't running. Run `{start}`, then try again")]
+    #[error("watchgoose isn't running. Run `{start}`, then try again")]
     NotRunning { start: CommandLine },
     #[error(
         "can't connect to the daemon on {}: {error}{}",
@@ -169,8 +169,8 @@ impl Launcher {
 
     // <llm-prose>
     /// Starts the daemon, retrying if the new daemon exits immediately because another
-    /// holds the lock. That can happen while another `watchy start` is starting a daemon
-    /// or an old daemon is shutting down.
+    /// holds the lock. That can happen while another `watchgoose start` is starting a
+    /// daemon or an old daemon is shutting down.
     // </llm-prose>
     pub fn start(&self) -> Result<Started, LaunchError> {
         let config = &**self.config.as_ref().map_err(Clone::clone)?;
@@ -179,7 +179,7 @@ impl Launcher {
         })?;
         // <llm-prose>
         // The daemon logs all old settings, but we also warn the user here if a setting
-        // that restricted what watchy may watch no longer applies.
+        // that restricted what watchgoose may watch no longer applies.
         // </llm-prose>
         for file in OldFile::find_all() {
             if let Some(message) = file.lost_restriction(config) {
@@ -363,15 +363,15 @@ fn warn_about_other_settings(used: &Path, ours: &Path, warn: Warn) {
     let ours_as_word = conversions::path(ours);
     let shell = Shell { socket: None, config_file: Some(&ours_as_word), home: None };
     let [stop, start] = shell.restart();
-    let install = shell.watchy(&[
+    let install = shell.watchgoose(&[
         Arg::Is("--config-file"),
         Arg::Path(&ours_as_word),
         Arg::Is("install"),
     ]);
     warn(&format!(
         "the daemon has its settings from {}, but for this command they are in {}. To use the \
-         second file, run `{stop}`, and then `{start}`. If watchy is installed as a \
-         service, run `watchy uninstall`, and then `{install}`",
+         second file, run `{stop}`, and then `{start}`. If watchgoose is installed as a \
+         service, run `watchgoose uninstall`, and then `{install}`",
         used.display(),
         ours.display(),
     ));

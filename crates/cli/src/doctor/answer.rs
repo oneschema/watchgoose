@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Output format for `watchy doctor --json`.
+//! Output format for `watchgoose doctor --json`.
 //!
 //! Existing fields keep their names and meanings. Lists hold objects instead of strings
 //! so entries can gain new fields later.
@@ -15,7 +15,7 @@ use super::{
 #[cfg(test)]
 use schemars::JsonSchema;
 use serde::Serialize;
-use watchy_types::{paths::PathBytes, units::ProcessId};
+use watchgoose_types::{paths::PathBytes, units::ProcessId};
 
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(test, derive(JsonSchema))]
@@ -111,7 +111,7 @@ impl FixAnswer {
             Fix::Automatic(change) => {
                 let (by, who) = match change {
                     Change::RaiseLimit(_) => ("administrator", "An administrator"),
-                    Change::MakePrivate(_) => ("watchy", "Watchy"),
+                    Change::MakePrivate(_) => ("watchgoose", "Watchgoose"),
                 };
                 (by, format!("{who} can {change}."), change.commands())
             }

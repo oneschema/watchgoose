@@ -5,7 +5,7 @@ use std::{
     collections::BTreeSet,
     sync::{Mutex, PoisonError},
 };
-use watchy_core::{
+use watchgoose_core::{
     path::{Name, RelPath},
     stat::{DeviceId, FileId, FileKind, Gid, Ino, Permissions, Stat, Timestamp, Uid},
     store::{Evidence, State, Store},

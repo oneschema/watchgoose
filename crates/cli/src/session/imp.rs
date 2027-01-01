@@ -29,7 +29,7 @@ use std::{
 use tokio::time;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info};
-use watchy_types::{hello::InstanceId, stat::Timestamp, version::ProtocolVersion};
+use watchgoose_types::{hello::InstanceId, stat::Timestamp, version::ProtocolVersion};
 
 // <llm-prose>
 /// Clients compare this against the Watchman release that introduced a feature to decide
@@ -49,8 +49,8 @@ pub struct Session {
     states: Vec<AssertedState>,
     pub lease: Option<Lease>,
     // <llm-prose>
-    /// Canceled when the daemon exits, ending any wait in watchy's own commands with an
-    /// error.
+    /// Canceled when the daemon exits, ending any wait in watchgoose's own commands with
+    /// an error.
     // </llm-prose>
     pub daemon_exits: CancellationToken,
 }

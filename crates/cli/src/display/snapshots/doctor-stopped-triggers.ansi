@@ -4,4 +4,4 @@
   The daemon is stopped, so your saved triggers don't run.
   They miss what changes until you start it.
   [36;1m→[0m To start it now, run:
-      [36mwatchy start[0m
+      [36mwatchgoose start[0m

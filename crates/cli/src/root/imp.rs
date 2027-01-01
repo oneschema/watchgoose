@@ -31,6 +31,14 @@ use crate::{
     inspect::Inspect,
     sync_gate::{HeldSyncs, SyncGate},
 };
+use gander::{
+    Changes, EndReason, Error as LibraryError, LocalRoot, Query as LibraryQuery,
+    QueryResult, RelPath, SyncMode, UnreadablePath, Wait,
+    mailbox::mailbox,
+    stats::RootStats,
+    view::{Doubts, Tick, View},
+    wire::Wire,
+};
 #[cfg(test)]
 use std::sync::{Mutex, MutexGuard};
 use std::{
@@ -44,19 +52,11 @@ use std::{
 use tokio::sync::Notify;
 use tokio::sync::{Semaphore, mpsc, oneshot, watch};
 use tracing::{debug, info, warn};
-use watchy::{
-    Changes, EndReason, Error as LibraryError, LocalRoot, Query as LibraryQuery,
-    QueryResult, RelPath, SyncMode, UnreadablePath, Wait,
-    mailbox::mailbox,
-    stats::RootStats,
-    view::{Doubts, Tick, View},
-    wire::Wire,
-};
-use watchy_sys::CaseSensitivity;
-use watchy_types::{request::WatchId, units::ProcessId};
+use watchgoose_sys::CaseSensitivity;
+use watchgoose_types::{request::WatchId, units::ProcessId};
 
 pub(super) const RECRAWL_REASON: &str = "debug-recrawl";
-const RETIRED_SETTING: &str = "watchy_trust_fsevents";
+const RETIRED_SETTING: &str = "watchgoose_trust_fsevents";
 pub(super) const SYNC_TIMEOUT: Duration = Duration::from_secs(60);
 const VCS_LOCKS: [&str; 2] = [".git/index.lock", ".hg/wlock"];
 
@@ -117,7 +117,7 @@ impl Root {
             warn!(
                 "{}: the setting {RETIRED_SETTING} has no effect any more, because queries \
                  now use events on every system. Remove it from the config file. To read the \
-                 whole tree in each query instead, set watchy_always_crawl to true",
+                 whole tree in each query instead, set watchgoose_always_crawl to true",
                 plain_path(watched.path()).display()
             );
         }
@@ -631,8 +631,8 @@ impl Root {
     }
 
     // <llm-prose>
-    /// Watchy may have missed a change, so we tell the library even if nobody reads these
-    /// files again. The library fails here only if the watch has ended.
+    /// Watchgoose may have missed a change, so we tell the library even if nobody reads
+    /// these files again. The library fails here only if the watch has ended.
     // </llm-prose>
     pub(super) async fn look_again(&self, changed: Vec<RelPath>) {
         if !changed.is_empty() {

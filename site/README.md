@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
-# The site of watchy
+# The site of watchgoose
 
-This directory has watchy's documentation site. It is built with [Zensical](https://zensical.org/),
-and needs [uv](https://docs.astral.sh/uv/).
+This directory has watchgoose's documentation site. It is built with
+[Zensical](https://zensical.org/), and needs [uv](https://docs.astral.sh/uv/).
 
 To look at the site while you work on it, run this in `site/`, and open <http://localhost:8000/>:
 
@@ -36,10 +36,10 @@ people with red-green color blindness can tell them apart.
 - `scripts/draw-goose.py` draws the goose on the home page, the mark in the header, the icon, and the
   background of the pictures for link previews. Run it after you change the goose.
 - `layouts/goose.yml` is the layout of those pictures. Zensical draws one for each page.
-- `src/theme/css/watchy.css` has the design. Its colors are at the top, once for light and once for
-  dark.
+- `src/theme/css/watchgoose.css` has the design. Its colors are at the top, once for light and once
+  for dark.
 - `ext/example.py` implements the `example` code block, and `ext/output.py` the `output` code block.
-- `outputs/` has recorded output of `watchy`, which the `output` code block shows.
+- `outputs/` has recorded output of `watchgoose`, which the `output` code block shows.
 - `overrides/` has the templates that differ from Zensical's.
 
 ## Including text
@@ -78,15 +78,15 @@ root of the repository (the build fails if the file doesn't exist):
 
 ````text
 ```example
-crates/watchy/examples/reload.rs
+crates/gander/examples/reload.rs
 ```
 ````
 
-To show output of `watchy` with its colors, record it in `site/outputs/`, with the command in the first
-line:
+To show output of `watchgoose` with its colors, record it in `site/outputs/`, with the command in
+the first line:
 
 ```bash
-{ echo '$ watchy list'; watchy --color always list 2>&1; } > site/outputs/list.ansi
+{ echo '$ watchgoose list'; watchgoose --color always list 2>&1; } > site/outputs/list.ansi
 ```
 
 Then write an `output` block with the path of the recording:
@@ -100,7 +100,8 @@ site/outputs/list.ansi
 - Replace personal names and paths in the recording. The person in our examples is `alex`, with the
   user ID 1000, and the project is `~/project`.
 - If the output has long lines, write ```` ``` { .output .messages } ````.
-- The build fails if the file doesn't exist, or if it has an escape code that `watchy` doesn't use.
+- The build fails if the file doesn't exist, or if it has an escape code that `watchgoose` doesn't
+  use.
 
 Notes are `!!! note`, `tip`, `warning`, `danger`, and `limit` for a known limit. `??? note` is a note
 that is closed at first. Always give a title: `!!! limit "Late events on macOS"`.
@@ -116,5 +117,6 @@ uses a font of the system.
 
 - Marcellus is the complete, unchanged file, because its name is reserved for that.
 - Alegreya Sans has Latin letters, in the files that Google Fonts serves.
-- Lilex and Adwaita Mono are subsets with Latin letters, arrows, box drawing and the marks that `watchy`
-  prints. They were made with `pyftsubset` from fontTools, with `--layout-features='*' --flavor=woff2`.
+- Lilex and Adwaita Mono are subsets with Latin letters, arrows, box drawing and the marks that
+  `watchgoose` prints. They were made with `pyftsubset` from fontTools, with
+  `--layout-features='*' --flavor=woff2`.

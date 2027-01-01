@@ -11,7 +11,7 @@ use std::{
 };
 use thiserror::Error;
 use tracing::warn;
-use watchy_types::units::ProcessId;
+use watchgoose_types::units::ProcessId;
 
 // <llm-prose>
 /// A lock file held until this value is dropped or the process exits.

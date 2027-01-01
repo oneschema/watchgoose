@@ -16,7 +16,7 @@ use rustix::{
     io::{Errno as RawErrno, ioctl_fionread},
 };
 use std::{mem::MaybeUninit, sync::Arc, time::Duration};
-use watchy_core::{
+use watchgoose_core::{
     dirs::EventSupport,
     errno::Errno,
     file_watch::{

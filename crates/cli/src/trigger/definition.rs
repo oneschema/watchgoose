@@ -9,6 +9,7 @@ use crate::{
     system::{check_command, name_from},
     value::{Object, Value},
 };
+use gander::RelPath;
 use std::{
     ffi::{OsStr, OsString},
     iter,
@@ -16,12 +17,12 @@ use std::{
     sync::Arc,
 };
 use tracing::warn;
-use watchy::RelPath;
 
 // <llm-prose>
-/// `serde_bser` allows 128 nesting levels and `serde_json` (used by `watchy` for JSON)
-/// allows 127, while `trigger-list` wraps each definition in two more levels. A lower cap
-/// here keeps a client from creating a trigger and then failing to read `trigger-list`.
+/// `serde_bser` allows 128 nesting levels and `serde_json` (used by `watchgoose` for
+/// JSON) allows 127, while `trigger-list` wraps each definition in two more levels. A
+/// lower cap here keeps a client from creating a trigger and then failing to read
+/// `trigger-list`.
 // </llm-prose>
 const MAX_DEFINITION_DEPTH: usize = 100;
 

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Except on Linux, watchy can report an earlier change again at any moment, causing the
-//! daemon to restart the trigger's command. Because of that, each trigger matches only
-//! one file, and each test accepts any run.
+//! Except on Linux, watchgoose can report an earlier change again at any moment, causing
+//! the daemon to restart the trigger's command. Because of that, each trigger matches
+//! only one file, and each test accepts any run.
 // </llm-prose>
 
 use crate::harness::*;
@@ -51,8 +51,8 @@ fn is_only(output: &str, line: &str) -> bool {
 }
 
 // <llm-prose>
-/// On macOS, watchy hears about a new name immediately, while the event for a write can
-/// be a minute late.
+/// On macOS, watchgoose hears about a new name immediately, while the event for a write
+/// can be a minute late.
 // </llm-prose>
 fn replace_file(root: &Path) {
     let outside = temp_root();
@@ -407,9 +407,9 @@ fn a_command_that_waits_for_a_reader_never_starts_once_its_trigger_has_ended() {
 
 // --- Commands that can't be signalled ---
 
-const PID_PIPE: &str = "WATCHY_TEST_PID_PIPE";
+const PID_PIPE: &str = "WATCHGOOSE_TEST_PID_PIPE";
 
-const RELEASE_PIPE: &str = "WATCHY_TEST_RELEASE_PIPE";
+const RELEASE_PIPE: &str = "WATCHGOOSE_TEST_RELEASE_PIPE";
 
 // <llm-prose>
 // Moving to the daemon's process group keeps this helper out of reach of signals sent to

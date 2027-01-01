@@ -14,7 +14,7 @@ use rustix::{
     io::Errno as RawErrno,
 };
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
-use watchy_core::{
+use watchgoose_core::{
     errno::Errno,
     file_watch::{
         DirectoryRule, EventRules, EventsLost, FileEvent, FileEventKind, FilePath,

@@ -20,6 +20,7 @@ use crate::{
     user_config::UserConfig,
     value::Value,
 };
+use gander::{EndReason, RelPath, SyncMode, mailbox::mailbox};
 use rustix::fs::{CWD, Mode, OFlags, mkfifoat, open};
 use std::{
     fs,
@@ -36,7 +37,6 @@ use tokio::{
     task::{JoinSet, yield_now},
     time::timeout,
 };
-use watchy::{EndReason, RelPath, SyncMode, mailbox::mailbox};
 
 pub(in crate::registry) fn registry(state_file: &Path) -> Registry {
     let config = Arc::new(UserConfig::default());
@@ -213,7 +213,7 @@ fn a_project_doesnt_contain_what_it_ignores() {
 }
 
 // <llm-prose>
-// After picking `project`, `resolve_project` blocks on `.watchy-test-stuck` before
+// After picking `project`, `resolve_project` blocks on `.watchgoose-test-stuck` before
 // reading the config and opening the watch.
 // </llm-prose>
 #[test]
@@ -226,7 +226,7 @@ fn a_project_that_ignores_the_directory_by_the_time_it_is_watched_isnt_used() {
         fs::create_dir_all(&sub).expect("directories created");
         let config = root.join(".watchmanconfig");
         fs::write(&config, "{}").expect("file written");
-        let fifo = root.join(".watchy-test-stuck");
+        let fifo = root.join(".watchgoose-test-stuck");
         mkfifoat(CWD, &fifo, Mode::RUSR | Mode::WUSR).expect("FIFO created");
         let registry = registry_with_config(UserConfig::default());
         let project = runtime().spawn({
@@ -551,7 +551,7 @@ fn lookups_that_hang_leave_threads_for_roots() {
 fn a_request_that_hangs_counts_until_its_job_ends() {
     let registry = registry_with_config(UserConfig::default());
     let dir = tempfile::tempdir().expect("directory created");
-    let pipe = dir.path().join(".watchy-test-stuck");
+    let pipe = dir.path().join(".watchgoose-test-stuck");
     mkfifoat(CWD, &pipe, Mode::RUSR | Mode::WUSR).expect("pipe created");
     let lookups = &registry.lookups;
     let all = Limits::default().lookups;

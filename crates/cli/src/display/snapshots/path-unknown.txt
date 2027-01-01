@@ -1,7 +1,7 @@
 • /etc/hosts isn't watched
-  It isn't in a directory that watchy watches.
+  It isn't in a directory that watchgoose watches.
   → To watch a directory, run:
-      watchy watch PATH
+      watchgoose watch PATH
 
 
 • ~/dev/omicron/target/debug is ignored
@@ -28,7 +28,7 @@
 • ~/dev/omicron/notes.txt doesn't exist
   It was in ~/dev/omicron until 1 minute 30 seconds ago.
 
-  When watchy last saw it:
+  When watchgoose last saw it:
   Size         5 bytes
   Permissions  rw-r--r-- (644)
   Owner        user (1000), group users (100)
@@ -39,4 +39,4 @@
 
 
 • ~/dev/omicron/notes.txt doesn't exist
-  It would be in ~/dev/omicron, but watchy has never seen it.
+  It would be in ~/dev/omicron, but watchgoose has never seen it.

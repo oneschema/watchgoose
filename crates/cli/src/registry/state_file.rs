@@ -16,7 +16,7 @@ use std::{
 };
 use thiserror::Error;
 use tracing::{error, info, warn};
-use watchy_types::paths::PathBytes;
+use watchgoose_types::paths::PathBytes;
 
 pub(super) const ENCODING: Version = Version::V2 { capabilities: 0 };
 // <llm-prose>
@@ -92,9 +92,10 @@ impl SavedWatches {
 
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 #[error(
-    "the watches in {} are saved in {found}, from a newer version of watchy. This is watchy \
-     {VERSION}, which only knows format {FORMAT}. It hasn't changed the file. Install the newer \
-     version again, or move the file away to start without these watches and their triggers",
+    "the watches in {} are saved in {found}, from a newer version of watchgoose. This is \
+     watchgoose {VERSION}, which only knows format {FORMAT}. It hasn't changed the file. \
+     Install the newer version again, or move the file away to start without these \
+     watches and their triggers",
     path.display()
 )]
 pub struct NewerState {
@@ -559,7 +560,7 @@ mod tests {
     fn a_file_in_a_newer_format_is_left_alone() {
         let dir = tempfile::tempdir().expect("directory created");
         let path = dir.path().join("state");
-        let temporary = dir.path().join(".state.watchy-new-0123456789abcDEF");
+        let temporary = dir.path().join(".state.watchgoose-new-0123456789abcDEF");
         fs::write(&temporary, "").expect("file written");
         let next = format!("format {}", FORMAT + 1);
         let newer =
@@ -740,7 +741,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("directory created");
         let path = dir.path().join("state");
         for name in ["", ".bad"] {
-            let name = format!(".state{name}.watchy-new-0123456789abcDEF");
+            let name = format!(".state{name}.watchgoose-new-0123456789abcDEF");
             fs::write(dir.path().join(name), "").expect("file written");
         }
         assert_eq!(read(&path).1, SavedWatches::default());

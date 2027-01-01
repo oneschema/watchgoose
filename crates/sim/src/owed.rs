@@ -4,7 +4,7 @@
 //! What the next result owes a caller, according to the simulated world.
 //!
 //! P1 applies only to paths unchanged during the sync, so the world also records a
-//! [`Report`] for each change watchy has a sign of, and a result must list its path.
+//! [`Report`] for each change gander has a sign of, and a result must list its path.
 // </llm-prose>
 
 use crate::{
@@ -13,7 +13,7 @@ use crate::{
     world::{NameChange, World},
 };
 use std::collections::BTreeSet;
-use watchy_core::{path::RelPath, ports::AssociationId, store::Store};
+use watchgoose_core::{path::RelPath, ports::AssociationId, store::Store};
 
 #[derive(Clone, Debug)]
 pub(crate) struct Report {
@@ -24,7 +24,7 @@ pub(crate) struct Report {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Sign {
     // <llm-prose>
-    /// Watchy must report this path even if nothing exists there anymore.
+    /// Gander must report this path even if nothing exists there anymore.
     // </llm-prose>
     Named,
     NamedBy(EventNumber),
@@ -36,7 +36,7 @@ pub(crate) enum Sign {
     ByShortName,
     Association(AssociationId),
     // <llm-prose>
-    /// Watchy removed the association before reading the event, leaving the path
+    /// Gander removed the association before reading the event, leaving the path
     /// uncovered until a background check looks at it.
     // </llm-prose>
     ThrownAway(AssociationId),
@@ -46,7 +46,7 @@ pub(crate) enum Sign {
     // </llm-prose>
     InJournal,
     // <llm-prose>
-    /// A directory above the path moved, so watchy reports the path only if it remembers
+    /// A directory above the path moved, so gander reports the path only if it remembers
     /// it.
     // </llm-prose>
     Below(Option<EventNumber>),
@@ -66,7 +66,7 @@ pub(crate) struct Owed {
 
 impl Owed {
     // <llm-prose>
-    /// When a path's event was thrown away and the path is as before, watchy sees no change
+    /// When a path's event was thrown away and the path is as before, gander sees no change
     /// there, so nothing is owed.
     // </llm-prose>
     pub(crate) fn forget_undone(&mut self, world: &World) {
@@ -124,7 +124,7 @@ impl Owed {
 
     // <llm-prose>
     /// The result of the sync that is running may be the only one to list a `ThrownAway`
-    /// or `InJournal` change, if nothing that names the file is left after watchy looks
+    /// or `InJournal` change, if nothing that names the file is left after gander looks
     /// at it. Those reports go into `due_later` so the current sync's result can still
     /// settle them, and only the other reports are returned for the next sync.
     // </llm-prose>
@@ -157,7 +157,7 @@ impl Owed {
     // <llm-prose>
     /// Removes all `InJournal` reports and returns their paths.
     ///
-    /// Call this if watchy lost track of the journal. Watchy then looks at every file and
+    /// Call this if gander lost track of the journal. Gander then looks at every file and
     /// only reports those whose metadata changed.
     // </llm-prose>
     pub(crate) fn forget_journal(&mut self) -> Vec<RelPath> {
@@ -195,7 +195,7 @@ impl Owed {
             Sign::InJournal => reads_journal,
             Sign::ThrownAway(_) => looks_at_uncovered,
             // <llm-prose>
-            // Watchy may have dropped the tombstone since then. A caller with a clock
+            // Gander may have dropped the tombstone since then. A caller with a clock
             // older than that gets a fresh result.
             // </llm-prose>
             Sign::Below(event) => {

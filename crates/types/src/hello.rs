@@ -3,13 +3,13 @@
 use crate::version::ProtocolVersion;
 use std::fmt;
 use thiserror::Error;
-pub use watchy_types_versions::latest::hello::*;
+pub use watchgoose_types_versions::latest::hello::*;
 
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum Incompatible {
     #[error(
-        "this program is watchy {}, which speaks {}, but the daemon is watchy {}, which \
-         speaks {}. {}",
+        "this program is watchgoose {}, which speaks {}, but the daemon is watchgoose \
+         {}, which speaks {}. {}",
         program.version,
         Versions(&program.protocol_versions),
         daemon.version,
@@ -18,19 +18,19 @@ pub enum Incompatible {
     )]
     NoCommonVersion { program: Speaker, daemon: Speaker },
     #[error(
-        "the daemon is another development build of watchy than this program, and their messages \
-         differ. The daemon is watchy {daemon_version}, and this program is watchy \
-         {program_version}. Both have to be from the same build, so update this program or restart \
-         the daemon"
+        "the daemon is another development build of watchgoose than this program, and \
+         their messages differ. The daemon is watchgoose {daemon_version}, and this \
+         program is watchgoose {program_version}. Both have to be from the same build, \
+         so update this program or restart the daemon"
     )]
     OtherBuild { program_version: String, daemon_version: String },
     #[error(
         "this program doesn't understand the daemon's response, so the two may not fit together. \
-         The daemon is {}, and this program is watchy {program_version}. Restart the daemon, so \
-         that it's from the same version",
+         The daemon is {}, and this program is watchgoose {program_version}. Restart the \
+         daemon, so that it's from the same version",
         daemon_version.as_ref().map_or_else(
             || "an unknown version".to_owned(),
-            |version| format!("watchy {version}")
+            |version| format!("watchgoose {version}")
         )
     )]
     UnreadableAnswer { program_version: String, daemon_version: Option<String> },
@@ -81,15 +81,15 @@ impl Incompatible {
 }
 
 // <llm-prose>
-/// Another program answered on the socket but doesn't recognize `watchy-hello`. It can be
-/// Watchman.
+/// Another program answered on the socket but doesn't recognize `watchgoose-hello`. It
+/// can be Watchman.
 ///
 /// The error message omits the socket, so callers must name it.
 // </llm-prose>
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 #[error(
-    "the program that listens there responded, but it doesn't know watchy's protocol. It said: \
-     {answer}. Check which program it is"
+    "the program that listens there responded, but it doesn't know watchgoose's \
+     protocol. It said: {answer}. Check which program it is"
 )]
 pub struct OtherProgram {
     pub answer: String,
@@ -110,7 +110,7 @@ pub enum Remedy {
 impl fmt::Display for Remedy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::RestartDaemon => "Install the newer watchy, and restart the daemon",
+            Self::RestartDaemon => "Install the newer watchgoose, and restart the daemon",
             Self::UpdateProgram => "Update this program",
         })
     }
@@ -193,15 +193,15 @@ mod tests {
         };
         assert_eq!(
             error(&old, &new),
-            "this program is watchy 0.1.0, which speaks version 1 of the protocol, but the \
-             daemon is watchy 0.9.0, which speaks versions 3, 4 and 5 of the protocol. Update \
-             this program"
+            "this program is watchgoose 0.1.0, which speaks version 1 of the protocol, \
+             but the daemon is watchgoose 0.9.0, which speaks versions 3, 4 and 5 of the \
+             protocol. Update this program"
         );
         assert_eq!(
             error(&new, &old),
-            "this program is watchy 0.9.0, which speaks versions 3, 4 and 5 of the protocol, \
-             but the daemon is watchy 0.1.0, which speaks version 1 of the protocol. Install \
-             the newer watchy, and restart the daemon"
+            "this program is watchgoose 0.9.0, which speaks versions 3, 4 and 5 of the \
+             protocol, but the daemon is watchgoose 0.1.0, which speaks version 1 of the \
+             protocol. Install the newer watchgoose, and restart the daemon"
         );
     }
 

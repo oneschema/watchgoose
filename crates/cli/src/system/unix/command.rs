@@ -19,7 +19,7 @@ use tokio::{
     signal::unix::{Signal as SignalStream, SignalKind, signal},
     time::Instant,
 };
-use watchy_types::root_status::{self, RunOutcome};
+use watchgoose_types::root_status::{self, RunOutcome};
 
 // <llm-prose>
 /// On Unix, file names are safe as arguments to any command, even `sh -c`.

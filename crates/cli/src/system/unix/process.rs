@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use std::io;
-use watchy_types::units::ProcessId;
+use watchgoose_types::units::ProcessId;
 
 // <llm-prose>
 /// A daemon that was told to stop.

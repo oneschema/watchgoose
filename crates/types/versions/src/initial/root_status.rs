@@ -63,7 +63,7 @@ pub struct FirstRead {
 pub struct ReadTree {
     pub sync_running_for_ms: Option<Millis>,
     // <llm-prose>
-    /// This is true if watchy hasn't crawled since events were lost.
+    /// This is true if watchgoose hasn't crawled since events were lost.
     // </llm-prose>
     pub lacks_changes: bool,
 }
@@ -282,7 +282,7 @@ pub enum RunOutcome {
     // </llm-prose>
     NotStarted(Option<String>),
     // <llm-prose>
-    /// Watchy ended this run to start another because more files had changed.
+    /// Watchgoose ended this run to start another because more files had changed.
     // </llm-prose>
     Replaced,
     Unknown(SystemError),
@@ -297,7 +297,7 @@ pub enum RunOutcome {
 pub struct Signal {
     pub number: i32,
     // <llm-prose>
-    /// A name like "SIGKILL", or null if watchy has no name for this number.
+    /// A name like "SIGKILL", or null if watchgoose has no name for this number.
     // </llm-prose>
     pub name: Option<String>,
 }

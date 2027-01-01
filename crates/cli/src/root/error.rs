@@ -2,12 +2,12 @@
 
 use super::{Root, time_limit::TimeLimit};
 use crate::{error::CommandError, names::StateName, system::is_permanent};
+use gander::{EndReason, Errno, ErrnoKind, Error as LibraryError, RelPath};
 use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
 use thiserror::Error;
-use watchy::{EndReason, Errno, ErrnoKind, Error as LibraryError, RelPath};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WatchEnd {
@@ -103,7 +103,7 @@ impl SyncError {
                 ErrnoKind::Other => is_permanent(*error),
             },
             Self::Library(
-                LibraryError::WatchEnded { .. } | LibraryError::WatchyStopped,
+                LibraryError::WatchEnded { .. } | LibraryError::GanderStopped,
             )
             | Self::FullCrawls(_)
             | Self::Ended(_) => true,
@@ -157,7 +157,7 @@ pub fn full_crawls_refused(
         format!(
             "the file system of {}{file_system} doesn't report every change, so every query \
              would have to read the whole tree. To allow this, set full-crawls = \"allow\" in \
-             watchy's config.toml and restart the daemon",
+             watchgoose's config.toml and restart the daemon",
             root.display()
         )
     } else {
@@ -165,7 +165,7 @@ pub fn full_crawls_refused(
             "the file system of {}{file_system} doesn't report every change, so every query \
              would have to read all of that directory. To leave it out, add \"{path}\" to \
              ignore_dirs in {}/.watchmanconfig. To allow this, set full-crawls = \
-             \"allow-nested\" in watchy's config.toml and restart the daemon",
+             \"allow-nested\" in watchgoose's config.toml and restart the daemon",
             root.join(path.to_path_buf()).display(),
             root.display()
         )

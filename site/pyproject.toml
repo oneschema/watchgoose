@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MPL-2.0
 
 [project]
-name = "watchy-site"
+name = "watchgoose-site"
 version = "0.0.0"
-description = "The documentation site of watchy"
+description = "The documentation site of watchgoose"
 requires-python = ">=3.11"
 license = "MPL-2.0"
 dependencies = [

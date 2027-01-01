@@ -164,7 +164,7 @@ pub enum TargetState {
     // </llm-prose>
     Missing,
     // <llm-prose>
-    /// Watchy couldn't inspect the path, for example due to missing permissions. The file
+    /// Gander couldn't inspect the path, for example due to missing permissions. The file
     /// may exist.
     // </llm-prose>
     Unknown { error: Errno },
@@ -199,7 +199,7 @@ pub enum FileChange {
     Initial,
     Unchanged,
     // <llm-prose>
-    /// The file was written, replaced, created, or deleted, or watchy can't rule that
+    /// The file was written, replaced, created, or deleted, or gander can't rule that
     /// out. Its state and metadata can look exactly the same as before.
     // </llm-prose>
     Changed,

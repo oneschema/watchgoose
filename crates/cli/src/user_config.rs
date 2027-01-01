@@ -6,6 +6,7 @@
 // </llm-prose>
 
 use crate::{filename::ClientPath, old_config::OldSetting, system::config_homes};
+use gander::{FullCrawls, RelPath};
 use std::{
     collections::BTreeSet,
     fs, io,
@@ -14,7 +15,6 @@ use std::{
 };
 use thiserror::Error;
 use toml::de::{DeTable, DeValue};
-use watchy::{FullCrawls, RelPath};
 
 struct Setting {
     name: &'static str,
@@ -295,8 +295,8 @@ fn describe_unknown(name: &str) -> String {
         return format!("unknown setting `{name}`. Did you mean `{similar}`?");
     }
     format!(
-        "unknown setting `{name}`. If it's spelled correctly, it needs a newer watchy. The \
-         settings are `{}`",
+        "unknown setting `{name}`. If it's spelled correctly, it needs a newer \
+         watchgoose. The settings are `{}`",
         names.join("`, `")
     )
 }
@@ -311,7 +311,7 @@ pub fn default_path() -> Option<PathBuf> {
 }
 
 fn path_in(homes: &[PathBuf]) -> Option<PathBuf> {
-    let paths = || homes.iter().map(|home| home.join("watchy/config.toml"));
+    let paths = || homes.iter().map(|home| home.join("watchgoose/config.toml"));
     paths().find(|path| path.symlink_metadata().is_ok()).or(paths().next())
 }
 
@@ -341,7 +341,7 @@ mod tests {
     fn the_first_directory_with_a_config_file_counts() {
         let dir = tempfile::tempdir().expect("directory created");
         let homes = ["native", "shared"].map(|name| dir.path().join(name));
-        let files = homes.clone().map(|home| home.join("watchy/config.toml"));
+        let files = homes.clone().map(|home| home.join("watchgoose/config.toml"));
         assert_eq!(path_in(&homes), Some(files[0].clone()), "there is no file");
         for file in files.iter().rev() {
             fs::create_dir_all(file.parent().expect("it is in a directory"))
@@ -418,7 +418,7 @@ mod tests {
         }
         let newer = error("new-setting = 1");
         let expected = "unknown setting `new-setting`. If it's spelled correctly, it needs \
-                        a newer watchy. The settings are `";
+                        a newer watchgoose. The settings are `";
         assert!(newer.contains(expected), "{newer}");
         let syntax = error("\nsettle = 20ms\n");
         assert!(syntax.starts_with("/c.toml:2: this isn't valid TOML: "), "{syntax}");
@@ -426,12 +426,12 @@ mod tests {
         for (old, expected) in [
             ("root_restrict_files", "Use `only-watch-directories-with` instead\n"),
             ("gc_age_seconds", "only works in the .watchmanconfig of a project\n"),
-            ("sock-access", "watchy has no equivalent for `sock_access`\n"),
+            ("sock-access", "watchgoose has no equivalent for `sock_access`\n"),
             ("illegal_fstypes", "`full-crawls` in config.toml changes that\n"),
             (
                 "start-daemon-with",
-                "Remove it, and let a service manager run `watchy start --foreground` \
-                 instead\n",
+                "Remove it, and let a service manager run `watchgoose start \
+                 --foreground` instead\n",
             ),
         ] {
             let error = error(&format!("{old} = 1"));

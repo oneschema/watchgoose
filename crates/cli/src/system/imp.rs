@@ -4,7 +4,7 @@ use std::{fs::File, io, path::PathBuf, process::ExitStatus};
 use thiserror::Error;
 
 #[cfg(not(any(unix, windows)))]
-compile_error!("watchy's daemon supports Linux, macOS, illumos and Windows");
+compile_error!("watchgoose's daemon supports Linux, macOS, illumos and Windows");
 
 #[cfg_attr(windows, expect(dead_code))]
 #[derive(Clone, Debug, PartialEq, Eq, Error)]

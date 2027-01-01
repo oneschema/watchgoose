@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use gander::{Clock, EndReason, Error, Gander, Wait, WaitOutcome, WatchedRoot};
 #[cfg(unix)]
 use rustix::{
     fs::{CWD, FileType, Mode, mknodat},
@@ -27,9 +28,8 @@ use std::{
 };
 use tempfile::TempDir;
 use tokio::{task::yield_now, time::timeout};
-use watchy::{Clock, EndReason, Error, Wait, WaitOutcome, WatchedRoot, Watchy};
 
-pub const BINARY: &str = env!("CARGO_BIN_EXE_watchy");
+pub const BINARY: &str = env!("CARGO_BIN_EXE_watchgoose");
 
 pub const RECEIVE_TIMEOUT: Duration = Duration::from_secs(60);
 const EXIT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -163,8 +163,8 @@ impl Drop for Daemon {
     }
 }
 
-pub async fn connected(daemon: &Daemon) -> Watchy {
-    Watchy::connect_to(socket(daemon.dir.path())).await.expect("connected")
+pub async fn connected(daemon: &Daemon) -> Gander {
+    Gander::connect_to(socket(daemon.dir.path())).await.expect("connected")
 }
 
 pub fn deleted(root: &Path) -> Error {
@@ -180,9 +180,9 @@ pub fn connections(client: &mut Client) -> usize {
     status["clients"].as_array().expect("it is a list").len()
 }
 
-pub async fn wait_for_no_roots(watchy: &Watchy) {
+pub async fn wait_for_no_roots(gander: &Gander) {
     let all_ended = async {
-        while watchy.roots().await != Ok(Vec::new()) {
+        while gander.roots().await != Ok(Vec::new()) {
             yield_now().await;
         }
     };
@@ -204,7 +204,7 @@ impl ToolDir {
 
     pub fn started() -> Self {
         let dir = Self::new();
-        output(watchy(dir.path()).arg("start"));
+        output(watchgoose(dir.path()).arg("start"));
         dir
     }
 
@@ -247,7 +247,7 @@ pub fn socket(dir: &Path) -> PathBuf {
     let state_dir = state_dir(dir);
     let name = state_dir.to_str().expect("it is UTF-8");
     let name = name.replace('_', "__").replace('-', "_-").replace(['\\', '/', ':'], "-");
-    PathBuf::from(format!(r"\\.\pipe\watchy-{name}"))
+    PathBuf::from(format!(r"\\.\pipe\watchgoose-{name}"))
 }
 
 pub fn command(dir: &Path) -> Command {
@@ -268,7 +268,7 @@ pub fn run_with(mut wrapper: Command, command: &Command) -> Command {
     wrapper
 }
 
-pub fn watchy(dir: &Path) -> Command {
+pub fn watchgoose(dir: &Path) -> Command {
     let mut command = Command::new(BINARY);
     use_directory(&mut command, dir);
     command
@@ -297,7 +297,7 @@ pub fn use_directory(command: &mut Command, dir: &Path) {
 }
 
 pub fn config_file(dir: &Path) -> PathBuf {
-    dir.join(".config/watchy/config.toml")
+    dir.join(".config/watchgoose/config.toml")
 }
 
 // <llm-prose>
@@ -386,7 +386,7 @@ impl Outcome {
 }
 
 // <llm-prose>
-/// Extracts the root paths from `watchy list --json`. While a new daemon is still
+/// Extracts the root paths from `watchgoose list --json`. While a new daemon is still
 /// restoring a root, the other fields are null, so tests ignore them.
 // </llm-prose>
 pub fn paths_in(list: &Value) -> Vec<Value> {
@@ -502,8 +502,8 @@ impl Client {
     }
 
     // <llm-prose>
-    /// Earlier messages can arrive first because watchy can re-report a file last read
-    /// within two seconds of a write.
+    /// Earlier messages can arrive first because watchgoose can re-report a file last
+    /// read within two seconds of a write.
     // </llm-prose>
     pub fn wait_for_file(&mut self, name: &str) {
         self.receive_until(|message| names(message).contains(&FileName::from(name)));
@@ -718,7 +718,7 @@ pub fn shell_trigger(script: &str, pipe: &Path) -> Value {
 #[cfg(target_os = "linux")]
 pub fn make_stuck(root: &Path) {
     let mode = Mode::RUSR | Mode::WUSR;
-    mknodat(CWD, root.join(".watchy-test-stuck"), FileType::Fifo, mode, 0)
+    mknodat(CWD, root.join(".watchgoose-test-stuck"), FileType::Fifo, mode, 0)
         .expect("FIFO created");
 }
 
@@ -741,7 +741,7 @@ pub fn named_pipe() -> TempPath {
 /// `wait_for` skips non-matching outputs because a change doesn't guarantee one complete
 /// run:
 ///
-/// - On macOS and illumos, watchy can report a write twice.
+/// - On macOS and illumos, watchgoose can report a write twice.
 /// - The daemon kills an active run when the next one is due.
 // </llm-prose>
 #[cfg(unix)]

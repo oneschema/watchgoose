@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Windows system calls behind `watchy_core::windows`.
+//! Windows system calls behind `watchgoose_core::windows`.
 //!
 //! Each request has no event object and no completion routine, so the thread changing a
 //! file queues the packet on the port inside its own system call. The barrier relies on

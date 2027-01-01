@@ -10,7 +10,7 @@ use crate::{error::CommandError, utf8::AcceptedStrings};
 use std::time::{Duration, Instant};
 use tokio::{select, time::sleep};
 use tokio_util::sync::CancellationToken;
-use watchy_types::units::ProcessId;
+use watchgoose_types::units::ProcessId;
 
 #[derive(Clone, Debug)]
 pub struct Caller {

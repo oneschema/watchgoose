@@ -10,15 +10,15 @@ use crate::{
     system::WATCHER,
     value::{Value, count, ms, precise_ms},
 };
-use std::{collections::BTreeMap, time::Duration};
-use watchy::{
+use gander::{
     CrawlReason, Uncovered,
     stats::{
         CheckStatus, FileSystem, JournalLosses, JournalStep, JournalUse, PastSync,
         RootStats, ViewSize, WindowsStats,
     },
 };
-use watchy_sys::CaseSensitivity;
+use std::{collections::BTreeMap, time::Duration};
+use watchgoose_sys::CaseSensitivity;
 
 impl Root {
     pub async fn status(&self) -> Value {
@@ -49,11 +49,11 @@ impl Root {
                 Value::object([("count", Value::Int(recrawls.cast_signed()))]),
             ),
             ("queries", running),
-            ("watchy_queries", past),
-            ("watchy_syncs", describe(syncs)),
-            ("watchy_checks", describe(checks)),
-            ("watchy_uncovered", describe(uncovered)),
-            ("watchy_view", describe(view_size)),
+            ("watchgoose_queries", past),
+            ("watchgoose_syncs", describe(syncs)),
+            ("watchgoose_checks", describe(checks)),
+            ("watchgoose_uncovered", describe(uncovered)),
+            ("watchgoose_view", describe(view_size)),
         ])
     }
 
@@ -63,11 +63,11 @@ impl Root {
         };
         let watcher = Value::object([
             ("total_event_count", Value::Int(stats.watcher.events.cast_signed())),
-            ("watchy_watches", count(stats.watcher.watches)),
-            ("watchy_lost_events", Value::Int(stats.losses.cast_signed())),
-            ("watchy_uncovered", uncovered(&stats)),
-            ("watchy_journal", journal(stats.watcher.journal)),
-            ("watchy_volume", stats.watcher.windows.map_or(Value::Null, volume)),
+            ("watchgoose_watches", count(stats.watcher.watches)),
+            ("watchgoose_lost_events", Value::Int(stats.losses.cast_signed())),
+            ("watchgoose_uncovered", uncovered(&stats)),
+            ("watchgoose_journal", journal(stats.watcher.journal)),
+            ("watchgoose_volume", stats.watcher.windows.map_or(Value::Null, volume)),
         ]);
         Value::object([("watcher", watcher), ("view", view_size(&stats))])
     }
@@ -224,11 +224,11 @@ mod tests {
         root::queries::MAX_UNREAD,
         utf8::AcceptedStrings,
     };
+    use gander::{Errno, ErrnoKind, LossReason, stats::SyncStats};
     use std::{fs, pin::pin, thread};
     use tokio::select;
     use tokio_util::sync::CancellationToken;
-    use watchy::{Errno, ErrnoKind, LossReason, stats::SyncStats};
-    use watchy_types::units::ProcessId;
+    use watchgoose_types::units::ProcessId;
 
     fn field<'a>(value: &'a Value, path: &[&str]) -> &'a Value {
         path.iter().fold(value, |value, key| {
@@ -251,11 +251,11 @@ mod tests {
         }
         block(root.sync_fully(None)).expect("the root can be read");
         let before = block(root.status());
-        assert_eq!(int(&before, &["watchy_view", "files"]), 2);
-        assert_eq!(int(&before, &["watchy_view", "directories"]), 2);
-        assert_eq!(int(&before, &["watchy_view", "deleted"]), 0);
-        assert_eq!(int(&before, &["watchy_queries", "count"]), 0);
-        let rereads = &["watchy_syncs", "full_rereads"];
+        assert_eq!(int(&before, &["watchgoose_view", "files"]), 2);
+        assert_eq!(int(&before, &["watchgoose_view", "directories"]), 2);
+        assert_eq!(int(&before, &["watchgoose_view", "deleted"]), 0);
+        assert_eq!(int(&before, &["watchgoose_queries", "count"]), 0);
+        let rereads = &["watchgoose_syncs", "full_rereads"];
         let first = Value::object([("the first read of the tree", Value::Int(1))]);
         assert_eq!(field(&before, rereads), &first);
 
@@ -266,15 +266,15 @@ mod tests {
         output.expect("the query is valid");
         block(root.recrawl()).expect("the root can be read");
         let after = block(root.status());
-        assert_eq!(int(&after, &["watchy_view", "files"]), 1);
-        assert_eq!(int(&after, &["watchy_view", "deleted"]), 1);
-        assert_eq!(int(&after, &["watchy_queries", "count"]), 1);
-        let count = |status| int(status, &["watchy_syncs", "count"]);
+        assert_eq!(int(&after, &["watchgoose_view", "files"]), 1);
+        assert_eq!(int(&after, &["watchgoose_view", "deleted"]), 1);
+        assert_eq!(int(&after, &["watchgoose_queries", "count"]), 1);
+        let count = |status| int(status, &["watchgoose_syncs", "count"]);
         assert!(count(&after) >= count(&before) + 2);
         let requested = "a client or a setting asked for it";
-        assert_eq!(int(&after, &["watchy_syncs", "full_rereads", requested]), 1);
+        assert_eq!(int(&after, &["watchgoose_syncs", "full_rereads", requested]), 1);
         assert_eq!(field(&after, &["queries"]), &Value::Array(Vec::new()));
-        let [recent] = field(&after, &["watchy_queries", "recent"])
+        let [recent] = field(&after, &["watchgoose_queries", "recent"])
             .as_array()
             .expect("it is a list")
         else {
@@ -290,12 +290,16 @@ mod tests {
 
         let info = block(root.watcher_info());
         assert!(int(&info, &["watcher", "total_event_count"]) > 0);
-        assert_eq!(int(&info, &["watcher", "watchy_watches"]), 2, "the root and `dir`");
-        assert_eq!(int(&info, &["watcher", "watchy_lost_events"]), 0);
-        assert_eq!(field(&info, &["view"]), field(&after, &["watchy_view"]));
-        let journal = field(&info, &["watcher", "watchy_journal"]);
+        assert_eq!(
+            int(&info, &["watcher", "watchgoose_watches"]),
+            2,
+            "the root and `dir`"
+        );
+        assert_eq!(int(&info, &["watcher", "watchgoose_lost_events"]), 0);
+        assert_eq!(field(&info, &["view"]), field(&after, &["watchgoose_view"]));
+        let journal = field(&info, &["watcher", "watchgoose_journal"]);
         assert_eq!(journal, &Value::object([("state", Value::text("not_needed"))]));
-        assert_eq!(field(&info, &["watcher", "watchy_volume"]), &Value::Null);
+        assert_eq!(field(&info, &["watcher", "watchgoose_volume"]), &Value::Null);
     }
 
     #[test]
@@ -318,7 +322,7 @@ mod tests {
         write_unnoticed(&test.root);
         block(test.root.sync_fully(None)).expect("the root can be read");
         let info = block(test.root.watcher_info());
-        assert_eq!(int(&info, &["watcher", "watchy_lost_events"]), 1);
+        assert_eq!(int(&info, &["watcher", "watchgoose_lost_events"]), 1);
     }
 
     #[test]
@@ -327,7 +331,7 @@ mod tests {
         write_unnoticed(&test.root);
         block(test.root.recrawl()).expect("the root can be read");
         let info = block(test.root.watcher_info());
-        assert_eq!(int(&info, &["watcher", "watchy_lost_events"]), 1);
+        assert_eq!(int(&info, &["watcher", "watchgoose_lost_events"]), 1);
     }
 
     #[test]
@@ -353,7 +357,7 @@ mod tests {
             Ok(true)
         );
         let status = block(test.root.status());
-        for name in ["done_initial", "crawl-status", "queries", "watchy_syncs"] {
+        for name in ["done_initial", "crawl-status", "queries", "watchgoose_syncs"] {
             assert_eq!(field(&status, &[name]), &Value::Null, "{name}");
         }
         let info = block(test.root.watcher_info());
@@ -370,8 +374,8 @@ mod tests {
             output.expect("the query is valid");
         }
         let status = block(test.root.status());
-        assert_eq!(field(&status, &["watchy_queries", "count"]), &count(started));
-        assert_eq!(int(&status, &["watchy_queries", "not_recorded"]), 0);
+        assert_eq!(field(&status, &["watchgoose_queries", "count"]), &count(started));
+        assert_eq!(int(&status, &["watchgoose_queries", "not_recorded"]), 0);
     }
 
     #[test]
@@ -429,7 +433,7 @@ mod tests {
         });
         let status = block(root.status());
         assert_eq!(field(&status, &["queries"]), &Value::Array(Vec::new()));
-        let recent = field(&status, &["watchy_queries", "recent"]).as_array();
+        let recent = field(&status, &["watchgoose_queries", "recent"]).as_array();
         let recent = recent.expect("it is a list");
         assert_eq!(recent.len(), 1);
         assert_eq!(field(&recent[0], &["files"]), &Value::Null);

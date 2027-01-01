@@ -8,7 +8,7 @@ use std::{
     thread,
     time::Instant,
 };
-use watchy_sys::socket::{PATIENCE, RETRY, is_busy};
+use watchgoose_sys::socket::{PATIENCE, RETRY, is_busy};
 
 pub type Stream = tokio::net::UnixStream;
 pub type ToolStream = UnixStream;

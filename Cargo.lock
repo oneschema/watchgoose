@@ -410,6 +410,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1944426bf7d03f1d14f708785e4b33efd750b36d48a157b836b3efc15ede8e1d"
 
 [[package]]
+name = "gander"
+version = "0.1.0"
+dependencies = [
+ "globset",
+ "hegeltest",
+ "iddqd",
+ "rustix 1.1.7",
+ "serde",
+ "serde_bser",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "watchgoose-core",
+ "watchgoose-sim",
+ "watchgoose-sys",
+ "watchgoose-types",
+]
+
+[[package]]
 name = "getrandom"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1482,27 +1502,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
 
 [[package]]
-name = "watchy"
-version = "0.1.0"
-dependencies = [
- "globset",
- "hegeltest",
- "iddqd",
- "rustix 1.1.7",
- "serde",
- "serde_bser",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "watchy-core",
- "watchy-sim",
- "watchy-sys",
- "watchy-types",
-]
-
-[[package]]
-name = "watchy-cli"
+name = "watchgoose-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -1510,6 +1510,7 @@ dependencies = [
  "dunce",
  "etcetera",
  "expectorate",
+ "gander",
  "hegeltest",
  "humantime",
  "iddqd",
@@ -1535,17 +1536,16 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "unicode-width",
- "watchy",
- "watchy-cli",
- "watchy-core",
- "watchy-scm",
- "watchy-sys",
- "watchy-types",
+ "watchgoose-cli",
+ "watchgoose-core",
+ "watchgoose-scm",
+ "watchgoose-sys",
+ "watchgoose-types",
  "windows-sys 0.61.2",
 ]
 
 [[package]]
-name = "watchy-core"
+name = "watchgoose-core"
 version = "0.1.0"
 dependencies = [
  "dhat",
@@ -1555,9 +1555,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "watchy-scm"
+name = "watchgoose-scm"
 version = "0.1.0"
 dependencies = [
+ "gander",
  "hegeltest",
  "rustix 1.1.7",
  "sha1",
@@ -1566,21 +1567,20 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
- "watchy",
- "watchy-sys",
+ "watchgoose-sys",
 ]
 
 [[package]]
-name = "watchy-sim"
+name = "watchgoose-sim"
 version = "0.1.0"
 dependencies = [
  "hegeltest",
  "unicode-normalization",
- "watchy-core",
+ "watchgoose-core",
 ]
 
 [[package]]
-name = "watchy-sys"
+name = "watchgoose-sys"
 version = "0.1.0"
 dependencies = [
  "dispatch2",
@@ -1593,22 +1593,22 @@ dependencies = [
  "rustix 1.1.7",
  "tempfile",
  "thiserror 2.0.21",
- "watchy-core",
- "watchy-sim",
+ "watchgoose-core",
+ "watchgoose-sim",
  "windows-sys 0.61.2",
 ]
 
 [[package]]
-name = "watchy-types"
+name = "watchgoose-types"
 version = "0.1.0"
 dependencies = [
  "serde_bser",
  "thiserror 2.0.21",
- "watchy-types-versions",
+ "watchgoose-types-versions",
 ]
 
 [[package]]
-name = "watchy-types-versions"
+name = "watchgoose-types-versions"
 version = "0.1.0"
 dependencies = [
  "expectorate",

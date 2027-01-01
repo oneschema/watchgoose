@@ -18,7 +18,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     mem,
 };
-use watchy_core::{
+use watchgoose_core::{
     dirs::MountId,
     errno::Errno,
     path::RelPath,
@@ -47,7 +47,7 @@ pub struct PortKernel {
     pub failing_comparisons: usize,
     pub failed_allocations: FailedAllocations,
     // <llm-prose>
-    /// Records whether the kernel still had an association the first time watchy tried to
+    /// Records whether the kernel still had an association the first time gander tried to
     /// dissociate it.
     // </llm-prose>
     pub(crate) removals: BTreeMap<AssociationId, bool>,
@@ -59,7 +59,7 @@ pub struct PortKernel {
     ever_mounted: BTreeSet<FileId>,
     pub(crate) sent: Vec<SentEvent>,
     // <llm-prose>
-    /// Associations that watchy removed while they had an unread event. Watchy looks at
+    /// Associations that gander removed while they had an unread event. Gander looks at
     /// the file itself afterward.
     // </llm-prose>
     pub(crate) thrown_away: BTreeSet<AssociationId>,
@@ -74,7 +74,7 @@ pub struct PortKernel {
     pub(crate) made: BTreeSet<AssociationId>,
     pub has_mount_table: bool,
     // <llm-prose>
-    /// Pauses association removals halfway through so watchy can run calls in between, as
+    /// Pauses association removals halfway through so gander can run calls in between, as
     /// on a real machine if the thread renaming or deleting the file is preempted.
     // </llm-prose>
     pub stalls_removals: bool,
@@ -110,7 +110,7 @@ impl PortKernel {
     /// Models `port_dissociate`, returning `true` if the kernel still had the
     /// association.
     ///
-    /// A halfway-done removal still counts as present unless watchy already read an event
+    /// A halfway-done removal still counts as present unless gander already read an event
     /// from it. Dissociating the association suppresses its removal event, but it still
     /// counts against `limit` until `finish_removal` drops it.
     // </llm-prose>
@@ -121,7 +121,7 @@ impl PortKernel {
         }
         let Some(association) = self.associations.get_mut(&id) else {
             // <llm-prose>
-            // Watchy doesn't use an event that ends an association while watchy is
+            // Gander doesn't use an event that ends an association while gander is
             // creating it, which is a known limit.
             // </llm-prose>
             if self.made.contains(&id) {
@@ -154,8 +154,8 @@ impl PortKernel {
     }
 
     // <llm-prose>
-    /// Returns whether an event that watchy threw away was only about a volume that is gone
-    /// again, or about a mount or unmount. Watchy only notices those if a different file is at
+    /// Returns whether an event that gander threw away was only about a volume that is gone
+    /// again, or about a mount or unmount. Gander only notices those if a different file is at
     /// the path afterward (a known limit).
     // </llm-prose>
     pub(crate) fn was_about_volume(&self, fs: &SimFs, id: AssociationId) -> bool {
@@ -223,7 +223,7 @@ impl PortKernel {
         } else {
             // <llm-prose>
             // If no earlier file had the same `FileId`, the `stat` result is new, so
-            // watchy has to notice the file.
+            // gander has to notice the file.
             // </llm-prose>
             let is_copy = |file: &&Object| self.ever_mounted.contains(&id_of(file));
             self.unheard_mounts.extend(files.iter().filter(is_copy));
@@ -236,7 +236,7 @@ impl PortKernel {
     /// generated no event.
     ///
     /// This is a known limit if both files have the same inode number, size, and
-    /// timestamps. Only files that still have `IMAGE_TIME` are excused, so watchy has to
+    /// timestamps. Only files that still have `IMAGE_TIME` are excused, so gander has to
     /// notice once one changes.
     // </llm-prose>
     pub(crate) fn is_unheard_copy(&self, fs: &SimFs, stat: &Stat) -> bool {
@@ -378,7 +378,7 @@ impl PortKernel {
             // <llm-prose>
             // Even a failed unmount attempt removes every association.
             //
-            // With only one association, a badly timed `port_dissociate` keeps watchy
+            // With only one association, a badly timed `port_dissociate` keeps gander
             // from hearing about the attempt, which is a known limit. We disable stalling
             // in that case so tests don't fail on it.
             // </llm-prose>
@@ -512,7 +512,7 @@ impl PortKernel {
 
     // <llm-prose>
     // The removal event replaces any unread event from the association, and isn't queued
-    // if watchy already read an event or dissociated the association.
+    // if gander already read an event or dissociated the association.
     //
     // The real kernel creates this event while the association still counts against
     // `limit`, so the event is dropped if the port is full or allocation fails.
@@ -586,8 +586,8 @@ struct Association {
     entry: Dirent,
     file: Object,
     // <llm-prose>
-    /// The path watchy assumes events are about, even if the entry was already elsewhere
-    /// when watchy created the association.
+    /// The path gander assumes events are about, even if the entry was already elsewhere
+    /// when gander created the association.
     // </llm-prose>
     path: RelPath,
     armed: bool,

@@ -7,7 +7,7 @@ use std::{
 };
 
 // <llm-prose>
-/// Decides which paths watchy leaves out of results and which directories it never opens.
+/// Decides which paths gander leaves out of results and which directories it never opens.
 // </llm-prose>
 #[derive(Clone)]
 pub struct HiddenPaths(Arc<VisibilityFn>);
@@ -17,12 +17,12 @@ impl HiddenPaths {
     /// Creates a `HiddenPaths` from a function that chooses the [`Visibility`] for each
     /// path.
     ///
-    /// The function must always return the same value for a path, because watchy may call
+    /// The function must always return the same value for a path, because gander may call
     /// it again if the path is deleted and recreated.
     ///
-    /// Watchy calls the function for the root when `LocalWatchy::watch_with` starts a new
+    /// Gander calls the function for the root when `LocalGander::watch_with` starts a new
     /// watch (but not if the directory is already watched), and for other paths during a
-    /// _sync_, which brings watchy's view of the tree up to date. Both run on Tokio's
+    /// _sync_, which brings gander's view of the tree up to date. Both run on Tokio's
     /// blocking pool, while `View::is_hidden` calls the function on the caller's thread.
     ///
     /// During a sync, the function must not wait for anything that needs a sync of the
@@ -33,12 +33,12 @@ impl HiddenPaths {
     /// - `LocalRoot::forget_deleted` and `LocalRoot::unwatch`, and
     /// - another thread or task making any of those calls.
     ///
-    /// In the call for the root, the function must also not wait for `Watchy::watch` of
+    /// In the call for the root, the function must also not wait for `Gander::watch` of
     /// the same directory, because that waits until the new watch has started.
     ///
     /// In any call of the function, `WatchedRoot::path`, `LocalRoot::view`, and
-    /// `Watchy::roots` are safe because they don't need a sync. Waiting for another root,
-    /// or for `Watchy::watch` of any directory, can still deadlock if the blocking pool
+    /// `Gander::roots` are safe because they don't need a sync. Waiting for another root,
+    /// or for `Gander::watch` of any directory, can still deadlock if the blocking pool
     /// has no free thread.
     ///
     /// If the function panics during a sync, the root's watch ends and its queries,
@@ -47,7 +47,7 @@ impl HiddenPaths {
     ///
     /// Avoid two ownership traps when capturing state:
     ///
-    /// - Don't let the function capture a clone of the `Watchy` watching the root or a
+    /// - Don't let the function capture a clone of the `Gander` watching the root or a
     ///   handle to the watch. If the function holds one, dropping your own handles won't
     ///   end the watch, and only `LocalRoot::unwatch` will.
     /// - Don't let the function own the last reference to the Tokio `Runtime` the watch
@@ -105,18 +105,18 @@ impl fmt::Debug for HiddenPathsId {
 }
 
 // <llm-prose>
-/// How watchy handles a path.
+/// How gander handles a path.
 ///
 /// To leave out a large directory such as a build directory, use
 /// [`ContentsHidden`](Self::ContentsHidden) or
-/// [`HiddenWithContents`](Self::HiddenWithContents). Watchy never opens those
+/// [`HiddenWithContents`](Self::HiddenWithContents). Gander never opens those
 /// directories, so they cost almost nothing.
 // </llm-prose>
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Visibility {
     Reported,
     // <llm-prose>
-    /// Reports this path, but nothing below it. For a directory, watchy never opens or
+    /// Reports this path, but nothing below it. For a directory, gander never opens or
     /// watches it and doesn't call the function for paths below it.
     ///
     /// The directory's own metadata can be out of date, and a write through a hard link
@@ -124,11 +124,11 @@ pub enum Visibility {
     // </llm-prose>
     ContentsHidden,
     // <llm-prose>
-    /// Hides only this path. Watchy still calls the function for each path below it and
+    /// Hides only this path. Gander still calls the function for each path below it and
     /// watches all of them, because a file there can have a hard link at a path that
     /// isn't hidden.
     ///
-    /// These paths still count in `QueryResult::uncovered`. If watchy can't read one,
+    /// These paths still count in `QueryResult::uncovered`. If gander can't read one,
     /// results still list it as unreadable, and a wait ends when that list changes.
     ///
     /// If the root is hidden, `QueryResult::has_unnamed_root_changes` tells callers that
@@ -170,7 +170,7 @@ impl Visibility {
     }
 
     // <llm-prose>
-    /// Returns true if watchy records nothing below a path with this visibility.
+    /// Returns true if gander records nothing below a path with this visibility.
     // </llm-prose>
     pub fn hides_contents(self) -> bool {
         match self {

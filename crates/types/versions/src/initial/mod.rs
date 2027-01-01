@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Version `INITIAL` of watchy's protocol.
+//! Version `INITIAL` of watchgoose's protocol.
 //!
 //! Enum variants never use named fields, because `serde_bser` 0.4 serializes them in a
 //! format it can't deserialize.

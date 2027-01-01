@@ -15,7 +15,7 @@ impl Facts {
                 check_watchman(programs.watchman.as_ref())
             }),
             check_known(Topic::Programs, &self.programs, |programs| {
-                check_watchy(programs, &self.daemon)
+                check_watchgoose(programs, &self.daemon)
             }),
         ]
     }
@@ -28,22 +28,22 @@ fn check_watchman(watchman: Option<&Program>) -> Finding {
     let path = path.clone();
     match kind {
         ProgramKind::ThisProgram => Fine::WatchmanIsThis(path).into(),
-        ProgramKind::SameAsWatchy => Fine::WatchmanIsWatchy(path).into(),
+        ProgramKind::SameAsWatchgoose => Fine::WatchmanIsWatchgoose(path).into(),
         ProgramKind::Watchman => Problem::RealWatchman(path).into(),
-        ProgramKind::OtherWatchy => Problem::OtherWatchyAsWatchman(path).into(),
+        ProgramKind::OtherWatchgoose => Problem::OtherWatchgooseAsWatchman(path).into(),
         ProgramKind::Other => Problem::UnknownProgram { name: "watchman", path }.into(),
     }
 }
 
-fn check_watchy(programs: &Programs, daemon: &Daemon) -> Finding {
+fn check_watchgoose(programs: &Programs, daemon: &Daemon) -> Finding {
     let this = programs.this.clone();
-    let Some(Program { path, kind }) = &programs.watchy else {
-        return Fine::NoWatchy { this }.into();
+    let Some(Program { path, kind }) = &programs.watchgoose else {
+        return Fine::NoWatchgoose { this }.into();
     };
     let path = path.clone();
     match kind {
-        ProgramKind::ThisProgram => Fine::WatchyIsThis(path).into(),
-        ProgramKind::OtherWatchy => {
+        ProgramKind::ThisProgram => Fine::WatchgooseIsThis(path).into(),
+        ProgramKind::OtherWatchgoose => {
             let is_daemon_running = match daemon {
                 Daemon::NotRunning | Daemon::OtherProgram { .. } => false,
                 Daemon::NotListening(_)
@@ -53,10 +53,10 @@ fn check_watchy(programs: &Programs, daemon: &Daemon) -> Finding {
                 | Daemon::Incompatible { .. }
                 | Daemon::Running { .. } => true,
             };
-            Problem::OtherWatchy { first: path, this, is_daemon_running }.into()
+            Problem::OtherWatchgoose { first: path, this, is_daemon_running }.into()
         }
-        ProgramKind::Watchman | ProgramKind::SameAsWatchy | ProgramKind::Other => {
-            Problem::UnknownProgram { name: "watchy", path }.into()
+        ProgramKind::Watchman | ProgramKind::SameAsWatchgoose | ProgramKind::Other => {
+            Problem::UnknownProgram { name: "watchgoose", path }.into()
         }
     }
 }

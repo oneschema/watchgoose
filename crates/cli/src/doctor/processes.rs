@@ -9,7 +9,7 @@ use std::{
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
 };
-use watchy_types::units::ProcessId;
+use watchgoose_types::units::ProcessId;
 
 const DELETED: &str = " (deleted)";
 
@@ -90,15 +90,15 @@ fn args_of_daemon(process: &Path) -> Option<Vec<OsString>> {
     let program = program_of(process)?;
     let name = program.file_name()?.as_bytes();
     // <llm-prose>
-    // Also matches `watchy.old` and `.watchy-wrapped` (Nix's name for the program behind
-    // a wrapper).
+    // Also matches `watchgoose.old` and `.watchgoose-wrapped` (Nix's name for the program
+    // behind a wrapper).
     // </llm-prose>
     let name = name.strip_prefix(b".").unwrap_or(name);
-    let is_watchy = name.strip_prefix(b"watchy").is_some_and(|rest| match rest {
+    let is_watchgoose = name.strip_prefix(b"watchgoose").is_some_and(|rest| match rest {
         [] | [b'.' | b'-', ..] => true,
         [_, ..] => false,
     });
-    if !is_watchy {
+    if !is_watchgoose {
         return None;
     }
     let command_line = fs::read(process.join("cmdline")).ok()?;

@@ -16,13 +16,13 @@ use crate::{
     states::{StateChange, Transition},
     value::{Object, Value, add_warning},
 };
-use iddqd::{IdOrdItem, id_upcast};
-use std::{collections::BTreeSet, iter, mem, sync::Arc};
-use tracing::{info, warn};
-use watchy::{
+use gander::{
     UnreadablePath,
     view::{Doubts, Tick, View},
 };
+use iddqd::{IdOrdItem, id_upcast};
+use std::{collections::BTreeSet, iter, mem, sync::Arc};
+use tracing::{info, warn};
 
 impl Session {
     pub async fn subscribe(
@@ -445,8 +445,8 @@ impl Subscription {
         let cause = self.scm_failure.as_ref()?;
         Some(format!(
             "Couldn't check the merge base with `{with}`: {cause}. Using the last known merge \
-             base {commit}. watchy tries again after the next change in the root, and for each \
-             flush-subscriptions"
+             base {commit}. Watchgoose tries again after the next change in the root, \
+             and for each flush-subscriptions"
         ))
     }
 

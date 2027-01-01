@@ -2,7 +2,7 @@
 
 // <llm-prose>
 //! Detects when the system clock moves back. After a setback, a file can be written again
-//! with the same timestamps, so watchy could miss the write.
+//! with the same timestamps, so gander could miss the write.
 // </llm-prose>
 
 use crate::{

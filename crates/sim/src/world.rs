@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! The simulated machine that watchy runs on in tests.
+//! The simulated machine that gander runs on in tests.
 //!
 //! Each scheduled change goes through three stages:
 //!
-//! - After a given number of watchy's system calls, it is _due_.
+//! - After a given number of gander's system calls, it is _due_.
 //! - Once applied to the file system, it is _visible_.
 //! - Once the simulated kernels queue its events, it is _reported_.
 // </llm-prose>
@@ -32,7 +32,7 @@ use std::{
     rc::Rc,
     time::Duration,
 };
-use watchy_core::{
+use watchgoose_core::{
     dirs::MountId,
     errno::Errno,
     kqueue::RegistrationId,
@@ -56,7 +56,7 @@ pub struct Scheduled {
     // </llm-prose>
     pub announced_early: Option<u32>,
     // <llm-prose>
-    /// Models an illumos change already in progress when watchy starts watching a file,
+    /// Models an illumos change already in progress when gander starts watching a file,
     /// which may not generate an event.
     ///
     /// With `Some(n)`, the change becomes visible `n` system calls after it is due, and
@@ -115,7 +115,7 @@ impl System {
     }
 
     // <llm-prose>
-    /// On illumos, watchy watches the files themselves, and events have no names.
+    /// On illumos, gander watches the files themselves, and events have no names.
     // </llm-prose>
     pub(crate) fn reports_every_link(self) -> bool {
         match self {
@@ -142,7 +142,7 @@ pub struct World {
     pub hides_mounts_from_parent: bool,
     pub most_registrations: usize,
     // <llm-prose>
-    /// Limits open file descriptors. This applies only on macOS, because watchy keeps
+    /// Limits open file descriptors. This applies only on macOS, because gander keeps
     /// many directories open only there.
     // </llm-prose>
     pub descriptor_limit: usize,
@@ -184,9 +184,9 @@ pub struct World {
     pub missed_looks: usize,
     touched: Touched,
     // <llm-prose>
-    /// Files whose writes watchy may miss, so tests accept stale results for them.
+    /// Files whose writes gander may miss, so tests accept stale results for them.
     ///
-    /// On Linux and macOS, an event names only the path a program used, so watchy can
+    /// On Linux and macOS, an event names only the path a program used, so gander can
     /// miss writes through an unknown hard link or a deleted name. On macOS, closing a
     /// file that has had several hard links can generate an event with any of those
     /// names, or no event at all. `check::Checker` clears this set before each sync.
@@ -195,17 +195,17 @@ pub struct World {
     pub(crate) ever_linked: BTreeSet<Object>,
     // <llm-prose>
     /// Files whose contents may have changed without changing their `stat` metadata,
-    /// which watchy can't detect after a `zfs rollback` or a gap in the Windows change
+    /// which gander can't detect after a `zfs rollback` or a gap in the Windows change
     /// journal. A file with one hard link is removed once a caller reads it.
     // </llm-prose>
     pub(crate) look_alikes: BTreeSet<Object>,
     // <llm-prose>
     /// Directories whose timestamps ReFS updated when a deleted file's last file handle
-    /// closed, which generates no event for watchy.
+    /// closed, which generates no event for gander.
     // </llm-prose>
     pub(crate) late_times: BTreeMap<Object, Timestamp>,
     // <llm-prose>
-    /// Paths changed by `Op::RollBack`: they can match what watchy last read even if a
+    /// Paths changed by `Op::RollBack`: they can match what gander last read even if a
     /// client saw something else there in between.
     // </llm-prose>
     pub(crate) rolled_back: BTreeSet<RelPath>,
@@ -216,7 +216,7 @@ pub struct World {
     pub(crate) name_changes: Vec<NameChange>,
     pub(crate) reports: Vec<Report>,
     // <llm-prose>
-    /// macOS changes whose events watchy hasn't read yet, or will never receive.
+    /// macOS changes whose events gander hasn't read yet, or will never receive.
     // </llm-prose>
     pub(crate) unheard: Vec<Unheard>,
     // <llm-prose>
@@ -229,7 +229,7 @@ pub struct World {
     // </llm-prose>
     pub failed_changes: usize,
     // <llm-prose>
-    /// Subset of `failed_changes` that failed only because watchy still held a file
+    /// Subset of `failed_changes` that failed only because gander still held a file
     /// handle on the deleted root. They can succeed at another time.
     // </llm-prose>
     pub refused_changes: usize,
@@ -306,7 +306,7 @@ impl World {
     // <llm-prose>
     /// Replaces the whole world with `saved`, an earlier clone.
     ///
-    /// This clears the open descriptors first because cloning watchy's side of the saved
+    /// This clears the open descriptors first because cloning gander's side of the saved
     /// run reopens each handle's descriptor, and the saved originals must not count.
     // </llm-prose>
     pub(crate) fn restore(&mut self, saved: &Self) {
@@ -370,7 +370,7 @@ impl World {
     }
 
     // <llm-prose>
-    /// In the simulator, watchy's cookie files are on `TOP`'s volume, and on macOS watchy
+    /// In the simulator, gander's cookie files are on `TOP`'s volume, and on macOS gander
     /// relies on events only from the volume that has them.
     // </llm-prose>
     pub(crate) fn has_no_cookies(&self, volume: MountId) -> bool {
@@ -413,7 +413,7 @@ impl World {
     }
 
     // <llm-prose>
-    /// Because macOS and Windows report a write only when the file closes, watchy may not
+    /// Because macOS and Windows report a write only when the file closes, gander may not
     /// have the latest contents for these files yet.
     // </llm-prose>
     pub(crate) fn unreported_writes(&self) -> BTreeSet<Object> {
@@ -701,7 +701,7 @@ impl World {
         for effect in effects {
             let first_new = self.name_changes.len();
             // <llm-prose>
-            // We check whether watchy gets an event here rather than in `make_visible`,
+            // We check whether gander gets an event here rather than in `make_visible`,
             // because a change counts from when its system call returns.
             // </llm-prose>
             self.note_name_changes(&effect);
@@ -763,7 +763,7 @@ impl World {
                 reports.push(Report { path, sign: Sign::Named });
             }
             // <llm-prose>
-            // Watchy looks up remembered descendants under the event's path, so a
+            // Gander looks up remembered descendants under the event's path, so a
             // different spelling from the listed name misses them, which is a known
             // limit.
             // </llm-prose>
@@ -787,7 +787,7 @@ impl World {
         let mut touched = Touched::default();
         touched.add(&self.fs, effect);
         // <llm-prose>
-        // `Touched::add` skips `ClosedAfterWrite`, and on macOS watchy hears about those
+        // `Touched::add` skips `ClosedAfterWrite`, and on macOS gander hears about those
         // writes only on close.
         // </llm-prose>
         if let Effect::ClosedAfterWrite(ino) = effect {
@@ -802,7 +802,7 @@ impl World {
     }
 
     // <llm-prose>
-    /// Removes changes from `unheard` once watchy has read all their events from
+    /// Removes changes from `unheard` once gander has read all their events from
     /// FSEvents, and returns the paths touched by the remaining unheard changes.
     // </llm-prose>
     pub(crate) fn take_heard(&mut self) -> Touched {
@@ -922,7 +922,7 @@ pub(crate) struct NameChange {
     // </llm-prose>
     pub(crate) contents: Vec<RelPath>,
     // <llm-prose>
-    /// True if an event tells watchy about `path`, or on illumos (where events carry no
+    /// True if an event tells gander about `path`, or on illumos (where events carry no
     /// names) if an event reports the moved file.
     // </llm-prose>
     pub(crate) has_event: bool,
@@ -1004,10 +1004,10 @@ pub(crate) struct Unheard {
 /// A set of paths and objects that some changes touched.
 ///
 /// - `World::touched` is reset at the start of each sync and holds what changed during
-///   it. Watchy guarantees correct results only for paths unchanged during a sync, so
+///   it. Gander guarantees correct results only for paths unchanged during a sync, so
 ///   `check::Checker` accepts wrong results for these.
 /// - `Unheard::touched` and the result of `World::take_heard` hold what was touched by
-///   changes whose events watchy hasn't read yet, including changes from before the sync.
+///   changes whose events gander hasn't read yet, including changes from before the sync.
 // </llm-prose>
 #[derive(Clone, Debug, Default)]
 pub struct Touched {

@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! The core of watchy, a file system watcher that answers "what changed since I last
+//! The core of gander, a file system watcher that answers "what changed since I last
 //! asked?"
 //!
-//! Events can be lost or out of date, so watchy treats them only as _hints_ and stats or
+//! Events can be lost or out of date, so gander treats them only as _hints_ and stats or
 //! lists the path to see what is there.
 //!
 //! - [`engine`] updates the view of the watched tree, and [`store`] holds it.
 //! - [`inotify`] (Linux), [`ports`] (illumos), [`fsevents`] (macOS, with [`kqueue`]), and
 //!   [`windows`] implement [`platform::Platform`].
-//! - `watchy-sys` implements traits such as [`dirs::DirSys`] with system calls, and
-//!   `watchy-sim` uses a simulated kernel.
+//! - `watchgoose-sys` implements traits such as [`dirs::DirSys`] with system calls, and
+//!   `watchgoose-sim` uses a simulated kernel.
 //!
-//! See `docs/design.md` for watchy's guarantees to callers.
+//! See `docs/design.md` for gander's guarantees to callers.
 // </llm-prose>
 
 #![cfg_attr(not(test), deny(clippy::print_stderr, clippy::print_stdout))]

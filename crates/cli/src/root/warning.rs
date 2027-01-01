@@ -6,7 +6,7 @@ use crate::{
     system::describe_watch_limit,
     value::{Object, add_warning, join_warnings},
 };
-use watchy::{
+use gander::{
     CHECK_INTERVAL, Uncovered, UnreadablePath,
     view::{Failing, View},
 };
@@ -136,8 +136,8 @@ fn describe_uncovered(reason: Uncovered, paths: usize) -> Option<String> {
 mod tests {
     use super::*;
     use crate::registry::testing::TestRoot;
+    use gander::{Errno, RelPath};
     use rustix::io::Errno as RawErrno;
-    use watchy::{Errno, RelPath};
 
     #[test]
     fn one_path_beyond_the_limit_is_in_the_singular() {

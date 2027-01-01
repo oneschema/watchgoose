@@ -4,9 +4,9 @@ use crate::{
     error::CommandError,
     system::{HAS_BACKSLASH_SEPARATORS, bytes_of},
 };
+use gander::{InvalidPath, PathRef, RelPath};
 use std::{borrow::Cow, collections::HashSet, fmt, path::Path};
-use watchy::{InvalidPath, PathRef, RelPath};
-use watchy_sys::CaseSensitivity;
+use watchgoose_sys::CaseSensitivity;
 
 // <llm-prose>
 /// A file or directory path relative to a query's `relative_root`, as shown in answers to

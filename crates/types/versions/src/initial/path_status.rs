@@ -48,7 +48,7 @@ pub struct WatchedPath {
     pub event_problem: Option<EventProblem>,
     pub on_disk: OnDisk,
     // <llm-prose>
-    /// Null until watchy reads the tree for the first time.
+    /// Null until watchgoose reads the tree for the first time.
     // </llm-prose>
     pub known: Option<KnownPath>,
     // <llm-prose>
@@ -61,7 +61,7 @@ pub struct WatchedPath {
 }
 
 // <llm-prose>
-/// What watchy's view records for a path as of the last sync.
+/// What watchgoose's view records for a path as of the last sync.
 // </llm-prose>
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct KnownPath {
@@ -81,9 +81,9 @@ pub enum InView {
 pub struct PresentPath {
     pub entry: Entry,
     // <llm-prose>
-    /// Minimum time elapsed since watchy found the path's latest change. Watchy stores
-    /// only whole seconds, so the real time can be up to a second more. Null for the
-    /// root, or if the system clock moved back since.
+    /// Minimum time elapsed since watchgoose found the path's latest change. Watchgoose
+    /// stores only whole seconds, so the real time can be up to a second more. Null for
+    /// the root, or if the system clock moved back since.
     // </llm-prose>
     pub found_ago_ms: Option<Millis>,
 }
@@ -91,8 +91,8 @@ pub struct PresentPath {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DeletedPath {
     // <llm-prose>
-    /// Null if watchy never recorded the metadata, for example when a file was created
-    /// and deleted between two syncs.
+    /// Null if watchgoose never recorded the metadata, for example when a file was
+    /// created and deleted between two syncs.
     // </llm-prose>
     pub last_known: Option<Stat>,
     pub found_ago_ms: Option<Millis>,
@@ -146,7 +146,7 @@ pub enum DirectoryContents {
     // </llm-prose>
     Entries(u64),
     // <llm-prose>
-    /// This rule keeps watchy from looking inside the directory.
+    /// This rule keeps watchgoose from looking inside the directory.
     // </llm-prose>
     Ignored(IgnoreRule),
     Unreadable(SystemError),

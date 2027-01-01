@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::harness::{RECEIVE_TIMEOUT, command, run_with, socket, wait_until};
+use gander::Gander;
 use std::{
     os::unix::net::UnixStream,
     process::{Child, Command, Stdio},
     sync::OnceLock,
 };
 use tempfile::TempDir;
-use watchy::Watchy;
 
 // <llm-prose>
-/// The library tests included by `contract.rs` call this instead of `Watchy::new`.
+/// The library tests included by `contract.rs` call this instead of `Gander::new`.
 // </llm-prose>
-pub(crate) async fn watchy() -> Watchy {
+pub(crate) async fn gander() -> Gander {
     static DAEMON: OnceLock<SharedDaemon> = OnceLock::new();
     let daemon = DAEMON.get_or_init(SharedDaemon::start);
-    Watchy::connect_to(socket(daemon.dir.path())).await.expect("connected")
+    Gander::connect_to(socket(daemon.dir.path())).await.expect("connected")
 }
 
 struct SharedDaemon {

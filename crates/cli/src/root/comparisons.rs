@@ -2,14 +2,14 @@
 
 use super::{Root, Snapshot, TimeLimit, actor::Reply};
 use crate::{caller::Caller, error::CommandError, heap, runtime::blocking};
+use gander::mailbox::Inbox;
 use std::sync::Arc;
 use tokio::{
     select,
     sync::{OwnedSemaphorePermit, oneshot},
 };
 use tracing::warn;
-use watchy::mailbox::Inbox;
-use watchy_scm::{CommitId, Comparer, Comparison, Repository, Revision, ScmError};
+use watchgoose_scm::{CommitId, Comparer, Comparison, Repository, Revision, ScmError};
 
 impl Root {
     pub(super) async fn find_merge_base(

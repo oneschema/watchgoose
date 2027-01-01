@@ -20,9 +20,9 @@ pub struct OpenFileLimits {
 }
 
 // <llm-prose>
-/// The limit on how many directories watchy keeps open on macOS. Clones share one limit.
+/// The limit on how many directories gander keeps open on macOS. Clones share one limit.
 ///
-/// For directories it doesn't keep open, watchy relies on FSEvents, which misses some
+/// For directories it doesn't keep open, gander relies on FSEvents, which misses some
 /// deleted files. A query can still report such a file until a background check.
 ///
 /// Note that `select` doesn't work with file descriptors above 1,023. If your process
@@ -40,12 +40,12 @@ impl DirectoryFds {
     const SPARE: usize = 256;
 
     // <llm-prose>
-    /// Returns the default limit on how many directories watchy keeps open: the lowest of
+    /// Returns the default limit on how many directories gander keeps open: the lowest of
     /// a quarter of the process's open-file limit, an eighth of the system-wide limit,
     /// and 8,192.
     ///
     /// All callers share one limit. It starts at zero until [`fit`](Self::fit) is called,
-    /// which watchy does on macOS each time it watches a root.
+    /// which gander does on macOS each time it watches a root.
     // </llm-prose>
     pub fn automatic() -> Self {
         static SHARED: LazyLock<DirectoryFds> =
@@ -55,7 +55,7 @@ impl DirectoryFds {
 
     // <llm-prose>
     /// Returns a new limit of at most `count` directories. It's lower if the process's
-    /// open-file limit is low, and with zero watchy keeps no directories open.
+    /// open-file limit is low, and with zero gander keeps no directories open.
     // </llm-prose>
     pub fn at_most(count: usize) -> Self {
         Self::new(Policy::AtMost(count))

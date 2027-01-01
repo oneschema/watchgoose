@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Simulated clients that treat watchy's answers as paths to look at on disk, as jj does
+//! Simulated clients that treat gander's answers as paths to look at on disk, as jj does
 //! (see "Disk-reading clients" in `docs/design.md`).
 //!
 //! Once files stop changing, one more round must leave a `Client` matching the disk
@@ -19,7 +19,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     iter, mem,
 };
-use watchy_core::{
+use watchgoose_core::{
     errno::Errno,
     path::{Name, RelPath},
     stat::{FileKind, Ino, Permissions},
@@ -51,8 +51,9 @@ impl Duties {
 pub(crate) enum Source {
     Queries,
     // <llm-prose>
-    /// A `watchy_directory_changes` subscription receives a message only when something
-    /// changes. A change to the root alone still sends a message listing no files.
+    /// A `watchgoose_directory_changes` subscription receives a message only when
+    /// something changes. A change to the root alone still sends a message listing no
+    /// files.
     // </llm-prose>
     Subscription,
 }
@@ -256,7 +257,7 @@ pub(crate) struct Saved {
     // </llm-prose>
     pub(crate) unresolved: BTreeSet<RelPath>,
     // <llm-prose>
-    /// Bookkeeping for the checker, not client state: it tracks which deletions watchy
+    /// Bookkeeping for the checker, not client state: it tracks which deletions gander
     /// must report by name.
     // </llm-prose>
     pub(crate) reported: BTreeSet<RelPath>,
@@ -283,7 +284,7 @@ pub(crate) enum Doubt {
     // </llm-prose>
     Unnamed,
     // <llm-prose>
-    /// The disk matches the view again, so watchy reports nothing even though the client
+    /// The disk matches the view again, so gander reports nothing even though the client
     /// saw something else there.
     // </llm-prose>
     LooksTheSame,

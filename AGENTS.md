@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
-# Working on watchy
+# Working on watchgoose
 
 - The library comes first, and the daemon is a layer over it. All state is in the process that uses the
   library.
@@ -13,12 +13,12 @@
   There is one exception for threads: a function in `sys` can use scoped threads for many system calls
   at once, such as looking at thousands of files. The threads end before the function returns, and
   share nothing that changes.
-- Whether watchy prints text or JSON, and what it says, never depends on whether its output is a
+- Whether watchgoose prints text or JSON, and what it says, never depends on whether its output is a
   terminal. Only the style does: colors, the width of lines, and backticks, which are only there
   without colors. If the program is called `watchman`, it does what Watchman does, including where
   Watchman looks at the terminal.
-- The text that `watchy` prints isn't a stable interface. `--json` is, and it is append-only: new
-  fields can appear, and the existing ones keep their names and meanings. The protocol with the
+- The text that `watchgoose` prints isn't a stable interface. `--json` is, and it is append-only:
+  new fields can appear, and the existing ones keep their names and meanings. The protocol with the
   daemon is versioned strictly instead (see `docs/protocol-versions.md`).
 - Queries read snapshots of the view, which share unchanged parts with the live view. A query never
   waits for an update, and an update never waits for a query.
@@ -51,10 +51,11 @@
   and fix it before anything else. Don't add retries, longer timeouts or looser assertions to hide it.
 - Test the daemon's logic on Linux only, with exact checks. Only tests about events, processes, the
   daemon's own life and the loss of a root run everywhere (see `tests/integration/main.rs`).
-- Except on Linux, watchy can report an earlier change again at any moment, and an answer that relies
-  on events can lack an earlier write. A test that runs everywhere has to pass in both cases. Most of
-  them read the whole tree in each query: the daemon's do unless they use `start_with_events`, and the
-  library's do with `RELIABLE`. A test of the library's events uses `Mirror::check` or `written_file`.
+- Except on Linux, watchgoose can report an earlier change again at any moment, and an answer that
+  relies on events can lack an earlier write. A test that runs everywhere has to pass in both cases.
+  Most of them read the whole tree in each query: the daemon's do unless they use
+  `start_with_events`, and the library's do with `RELIABLE`. A test of the library's events uses
+  `Mirror::check` or `written_file`.
 - Get to the bottom of every behavior that nobody can explain, even if the results are correct, such as
   an unexpected full reread or a slow query. Measure the cause instead of guessing it, and don't put it
   off for other work.
@@ -100,7 +101,7 @@
     "Note that ..." is fine.
   - Use the ordinary technical term, and don't describe it in other words. Write "including zero
     padding", not "including the zero bytes that pad it".
-- On illumos, set `WATCHY_TEST_DIR` and `TMPDIR` to a directory on ZFS.
+- On illumos, set `WATCHGOOSE_TEST_DIR` and `TMPDIR` to a directory on ZFS.
 - On macOS and Windows, run the tests in a virtual machine, because they put a heavy load on the
   file system.
 - If a finding could be a security problem, don't write it into this repository, its commit messages

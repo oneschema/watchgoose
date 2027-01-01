@@ -53,7 +53,7 @@ pub fn write_report(
             (_, _) if fixable == all => "all of this".to_owned(),
             (_, _) => format!("{fixable} of these {all}"),
         };
-        let command = page.watchy(&[Arg::Is("doctor"), Arg::Is("--fix")]);
+        let command = page.watchgoose(&[Arg::Is("doctor"), Arg::Is("--fix")]);
         page.action(0, &format!("To fix {what}, run `{command}`."))?;
     }
     Ok(())
@@ -153,7 +153,7 @@ fn write_problem(
     }
     match &problem.fix(reader) {
         Fix::Automatic(change @ Change::MakePrivate(_)) => {
-            page.action(2, &format!("Watchy can {change}."))
+            page.action(2, &format!("Watchgoose can {change}."))
         }
         Fix::Automatic(change @ Change::RaiseLimit(sysctl)) => {
             let action =
@@ -186,15 +186,14 @@ pub fn write_question(
     page.line(page.marked(0, Level::Working), &title)?;
     match (question.change, question.way) {
         (change @ Change::MakePrivate(_), _) => {
-            page.action(2, &format!("Watchy will {change}."))
+            page.action(2, &format!("Watchgoose will {change}."))
         }
-        (change @ Change::RaiseLimit(_), Way::Directly) => {
-            page.action(2, &format!("Watchy will {change}, now and after each reboot."))
-        }
+        (change @ Change::RaiseLimit(_), Way::Directly) => page
+            .action(2, &format!("Watchgoose will {change}, now and after each reboot.")),
         (change @ Change::RaiseLimit(sysctl), Way::WithSudo) => {
             let action = format!(
-                "To {change}, watchy will run these commands, and `sudo` may ask for your \
-                 password:"
+                "To {change}, watchgoose will run these commands, and `sudo` may ask for \
+                 your password:"
             );
             page.action_with_commands(2, &action, &sysctl.commands())
         }
@@ -210,7 +209,7 @@ pub fn write_fixes(
     page.blank()?;
     if report.results.is_empty() {
         let nothing =
-            Text::new().plain("There is nothing that watchy can fix by itself.");
+            Text::new().plain("There is nothing that watchgoose can fix by itself.");
         return page.line(page.marked(0, Level::Note), &nothing);
     }
     for FixResult { check, change, outcome } in &report.results {

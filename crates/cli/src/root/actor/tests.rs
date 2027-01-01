@@ -10,6 +10,7 @@ use crate::{
     root::{Root, SyncError, guards::Registration, subscriber::RootEvent},
     value::Value,
 };
+use gander::SyncMode;
 use std::{
     mem,
     path::PathBuf,
@@ -19,7 +20,6 @@ use std::{
 };
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
-use watchy::SyncMode;
 
 const FAILED: SyncError = SyncError::TimedOut(Duration::from_secs(1));
 pub(super) const PATIENCE: Duration = Duration::from_secs(30);

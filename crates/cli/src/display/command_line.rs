@@ -3,7 +3,7 @@
 use super::printable::Printable;
 use crate::sysctl::Sysctl;
 use std::{fmt, path::Path};
-use watchy_types::{paths::PathBytes, units::ProcessId};
+use watchgoose_types::{paths::PathBytes, units::ProcessId};
 
 // <llm-prose>
 /// A shell command the user can copy. Only this module can construct one, so every path
@@ -45,12 +45,12 @@ pub struct Shell<'a> {
 }
 
 impl Shell<'_> {
-    pub fn watchy(self, args: &[Arg<'_>]) -> CommandLine {
-        self.command("watchy", "--socket", args)
+    pub fn watchgoose(self, args: &[Arg<'_>]) -> CommandLine {
+        self.command("watchgoose", "--socket", args)
     }
 
     pub fn watchman(self, args: &[Arg<'_>]) -> CommandLine {
-        self.command("watchy watchman", "--sockname", args)
+        self.command("watchgoose watchman", "--sockname", args)
     }
 
     fn command(
@@ -73,11 +73,11 @@ impl Shell<'_> {
     }
 
     pub fn restart(self) -> [CommandLine; 2] {
-        [self.watchy(&[Arg::Is("stop")]), self.start()]
+        [self.watchgoose(&[Arg::Is("stop")]), self.start()]
     }
 
     // <llm-prose>
-    /// Use this instead of `watchy(&[Arg::Is("start")])`, which would leave out
+    /// Use this instead of `gander(&[Arg::Is("start")])`, which would leave out
     /// `config_file`.
     // </llm-prose>
     pub fn start(self) -> CommandLine {
@@ -85,7 +85,7 @@ impl Shell<'_> {
         if let Some(config_file) = self.config_file {
             args.extend([Arg::Is("--config-file"), Arg::Path(config_file)]);
         }
-        self.watchy(&args)
+        self.watchgoose(&args)
     }
 
     fn quote(self, path: &PathBytes) -> String {
@@ -178,7 +178,7 @@ mod tests {
     }
 
     fn watch(shell: Shell<'_>, name: &[u8]) -> String {
-        shell.watchy(&[Arg::Is("watch"), Arg::Path(&path(name))]).0
+        shell.watchgoose(&[Arg::Is("watch"), Arg::Path(&path(name))]).0
     }
 
     #[cfg(unix)]
@@ -190,7 +190,7 @@ mod tests {
             ["/home/me/dev", "/home/me/My Project", "/a'b", "/$(x);&|*?[a]\"\\", "/über"]
         {
             let line = watch(shell, name.as_bytes());
-            let script = line.replacen("watchy watch", "printf %s", 1);
+            let script = line.replacen("watchgoose watch", "printf %s", 1);
             let mut sh = Command::new("sh");
             sh.args(["-c", &script]).env("HOME", "/home/me");
             let output = sh.output().expect("sh is installed");
@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn a_path_that_a_command_cant_have_gets_a_placeholder() {
         for name in [&b"/a\xff"[..], b"/a\nb", b"/a\x1b[31m", b"/a`b"] {
-            assert_eq!(watch(PLAIN, name), "watchy watch PATH");
+            assert_eq!(watch(PLAIN, name), "watchgoose watch PATH");
         }
     }
 
@@ -220,7 +220,7 @@ mod tests {
             (br"C:\a!", "PATH"),
             (b"C:\\a\xed\xa0\x80", "PATH"),
         ] {
-            assert_eq!(watch(shell, name), format!("watchy watch {expected}"));
+            assert_eq!(watch(shell, name), format!("watchgoose watch {expected}"));
         }
     }
 
@@ -230,17 +230,17 @@ mod tests {
         let socket = path(b"/tmp/my sock");
         let shell = Shell { socket: Some(&socket), config_file: None, home: None };
         assert_eq!(
-            shell.watchy(&[Arg::Is("stop")]).0,
-            "watchy --socket '/tmp/my sock' stop"
+            shell.watchgoose(&[Arg::Is("stop")]).0,
+            "watchgoose --socket '/tmp/my sock' stop"
         );
         let config_file = path(b"/my/config.toml");
         assert_eq!(
             Shell { config_file: Some(&config_file), ..shell }.start().0,
-            "watchy --socket '/tmp/my sock' start --config-file /my/config.toml"
+            "watchgoose --socket '/tmp/my sock' start --config-file /my/config.toml"
         );
         assert_eq!(
             shell.watchman(&[Arg::Is("version")]).0,
-            "watchy watchman --sockname '/tmp/my sock' version"
+            "watchgoose watchman --sockname '/tmp/my sock' version"
         );
     }
 }

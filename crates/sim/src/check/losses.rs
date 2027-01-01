@@ -9,7 +9,7 @@
 
 use crate::world::World;
 use std::collections::BTreeSet;
-use watchy_core::{
+use watchgoose_core::{
     errno::Errno,
     platform::{Barrier, LossReason},
     ports::FailedAllocations,
@@ -19,12 +19,12 @@ use watchy_core::{
 pub(super) struct Losses {
     explained_overflows: usize,
     // <llm-prose>
-    /// Errors from the previous barrier. On illumos, if watchy couldn't tell whether
+    /// Errors from the previous barrier. On illumos, if gander couldn't tell whether
     /// events were lost, the next barrier fails with the same error.
     // </llm-prose>
     last_errors: BTreeSet<Errno>,
     // <llm-prose>
-    /// On Windows, a dead watch keeps failing with one of these until watchy reopens the
+    /// On Windows, a dead watch keeps failing with one of these until gander reopens the
     /// root.
     // </llm-prose>
     since_open: BTreeSet<Errno>,

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::user_config::UserConfig;
+use gander::DirectoryFds;
 use std::{path::PathBuf, sync::Arc, time::Duration};
-use watchy::DirectoryFds;
-use watchy_sys::open_file_limits;
+use watchgoose_sys::open_file_limits;
 
 #[derive(Debug)]
 pub struct Environment {

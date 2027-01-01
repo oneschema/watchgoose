@@ -53,7 +53,7 @@ impl Script {
     }
 
     // <llm-prose>
-    /// Watchy can report a file twice here, so the script can run multiple times.
+    /// Watchgoose can report a file twice here, so the script can run multiple times.
     // </llm-prose>
     fn wait_for(&self, expected: &BTreeSet<String>) -> BTreeSet<String> {
         let deadline = Instant::now() + TIMEOUT;
@@ -336,15 +336,15 @@ fn a_normal_daemon_takes_a_state_file_in_any_directory() {
     let dir = ToolDir::new();
     let shared = TempDir::new().expect("directory created");
     let option = format!("--statefile={}", shared.path().join("state").display());
-    let daemon = watchy(dir.path()).args(["start", "--foreground", &option]).spawn();
+    let daemon = watchgoose(dir.path()).args(["start", "--foreground", &option]).spawn();
     let mut daemon = daemon.expect("command ran");
     let mut has_ended = false;
     wait_until(RECEIVE_TIMEOUT, "the daemon answers or ends", || {
         has_ended = daemon.try_wait().expect("it is a child").is_some();
-        has_ended || Outcome::of(watchy(dir.path()).arg("list")).code == Some(0)
+        has_ended || Outcome::of(watchgoose(dir.path()).arg("list")).code == Some(0)
     });
     assert_eq!(has_ended, is_administrator);
-    output(watchy(dir.path()).arg("stop"));
+    output(watchgoose(dir.path()).arg("stop"));
     let status = daemon.wait().expect("it is a child");
     assert_eq!(status.success(), !is_administrator, "{status}");
     assert_eq!(shared.path().join("state.lock").exists(), !is_administrator);

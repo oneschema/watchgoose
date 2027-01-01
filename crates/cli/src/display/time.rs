@@ -3,7 +3,7 @@
 use super::human;
 use jiff::{Timestamp as Instant, tz::TimeZone};
 use std::{cmp::Ordering, time::Duration};
-use watchy_types::stat::Timestamp;
+use watchgoose_types::stat::Timestamp;
 
 pub const USUAL_DIGITS: usize = 3;
 

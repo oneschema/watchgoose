@@ -18,8 +18,8 @@ pub fn lock_owner(path: &Path) -> LockOwner {
 }
 
 // <llm-prose>
-/// `watchy doctor` skips this check on Windows. Every command already checks the state
-/// directory before using it.
+/// `watchgoose doctor` skips this check on Windows. Every command already checks the
+/// state directory before using it.
 // </llm-prose>
 pub fn directory_state(_directory: &Path) -> Option<io::Result<DirectoryState>> {
     None

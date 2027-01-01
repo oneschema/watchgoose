@@ -12,7 +12,7 @@ use std::{
 };
 
 const WATCHES: &str = "proc/sys/fs/inotify/max_user_watches";
-const WATCHES_FILE: &str = "etc/sysctl.d/99-watchy-max_user_watches.conf";
+const WATCHES_FILE: &str = "etc/sysctl.d/99-watchgoose-max_user_watches.conf";
 
 struct Patient {
     dir: ToolDir,
@@ -23,7 +23,7 @@ struct Patient {
 impl Patient {
     fn new() -> Self {
         let this = Self { dir: ToolDir::new(), bin: temp_root(), system: temp_root() };
-        symlink(BINARY, this.bin.join("watchy")).expect("symlink created");
+        symlink(BINARY, this.bin.join("watchgoose")).expect("symlink created");
         symlink(BINARY, this.bin.join("watchman")).expect("symlink created");
         for directory in ["etc/sysctl.d", "proc/sys/fs/inotify"] {
             fs::create_dir_all(this.system.join(directory)).expect("directories created");
@@ -39,18 +39,18 @@ impl Patient {
 
     fn started() -> Self {
         let this = Self::new();
-        output(this.watchy().arg("start"));
+        output(this.watchgoose().arg("start"));
         this
     }
 
-    fn watchy(&self) -> Command {
-        let mut command = watchy(self.dir.path());
+    fn watchgoose(&self) -> Command {
+        let mut command = watchgoose(self.dir.path());
         command.env("PATH", &self.bin.path);
         command
     }
 
     fn doctor(&self, args: &[&str]) -> Command {
-        let mut command = self.watchy();
+        let mut command = self.watchgoose();
         command.arg("doctor").arg("--test-system-root").arg(&self.system.path).args(args);
         command
     }
@@ -142,7 +142,7 @@ fn without_daemon(mut troubles: Vec<(String, String)>) -> Vec<(String, String)> 
 }
 
 fn daemon_id(patient: &Patient) -> Value {
-    let output = output(patient.watchy().args(["--json", "daemon-status"]));
+    let output = output(patient.watchgoose().args(["--json", "daemon-status"]));
     let status: Value = serde_json::from_slice(&output.stdout).expect("it is JSON");
     status["process_id"].clone()
 }
@@ -155,10 +155,10 @@ fn a_healthy_system_gets_one_line_and_nothing_changes() {
     assert_eq!(without_daemon.code, Some(0), "{}", without_daemon.stdout);
     assert_eq!(troubles(&patient), found("daemon", "note"));
     assert_eq!(patient.files(), before);
-    output(patient.watchy().arg("start"));
+    output(patient.watchgoose().arg("start"));
 
     let root = temp_root();
-    output(patient.watchy().arg("watch").arg(&*root));
+    output(patient.watchgoose().arg("watch").arg(&*root));
     let with_daemon = Outcome::of(&mut patient.doctor(&[]));
     assert_eq!((with_daemon.code, with_daemon.stderr.as_str()), (Some(0), ""));
     assert!(with_daemon.stdout.starts_with("✓ These checks found no problems"));
@@ -190,7 +190,7 @@ fn a_daemon_that_cant_save_is_only_stopped_with_a_warning() {
     fs::remove_file(&state).expect("file removed");
     fs::create_dir(&state).expect("directory created");
     let root = temp_root();
-    let watched = output(patient.watchy().arg("watch").arg(&*root));
+    let watched = output(patient.watchgoose().arg("watch").arg(&*root));
     let watched = String::from_utf8(watched.stderr).expect("it is UTF-8");
     assert!(watched.contains("can't be saved to"), "{watched}");
 
@@ -201,11 +201,11 @@ fn a_daemon_that_cant_save_is_only_stopped_with_a_warning() {
     ];
     assert_eq!(troubles(&patient), both);
     let fixed = Outcome::of(&mut patient.doctor(&["--fix", "--yes"]));
-    let nothing = "There is nothing that watchy can fix by itself";
+    let nothing = "There is nothing that watchgoose can fix by itself";
     assert!(fixed.stdout.contains(nothing), "{}", fixed.stdout);
     assert_eq!(daemon_id(&patient), first);
 
-    let stopped = Outcome::of(patient.watchy().arg("stop"));
+    let stopped = Outcome::of(patient.watchgoose().arg("stop"));
     assert_eq!(stopped.code, Some(0), "{}", stopped.stderr);
     assert!(stopped.stderr.contains("The daemon stops anyway"), "{}", stopped.stderr);
 }
@@ -220,16 +220,16 @@ fn fix_leaves_the_restart_to_the_user() {
     assert_eq!(fixed.code, Some(1), "{}", fixed.stdout);
     let words = words(&fixed.stdout).join(" ");
     for expected in [
-        "There is nothing that watchy can fix by itself",
-        "If a service manager runs it, restart it there. Otherwise, run: watchy stop watchy \
-         start",
+        "There is nothing that watchgoose can fix by itself",
+        "If a service manager runs it, restart it there. Otherwise, run: watchgoose stop \
+         watchgoose start",
     ] {
         assert!(words.contains(expected), "{words}");
     }
     assert_eq!(daemon_id(&patient), first);
 
-    output(patient.watchy().arg("stop"));
-    output(patient.watchy().arg("start"));
+    output(patient.watchgoose().arg("stop"));
+    output(patient.watchgoose().arg("start"));
     assert_eq!(troubles(&patient), []);
 }
 
@@ -239,7 +239,7 @@ fn a_saved_watch_that_didnt_return_is_reported_until_it_is_watched_again() {
     let above = temp_root();
     let root = above.join("p");
     fs::create_dir(&root).expect("directory created");
-    output(patient.watchy().arg("start"));
+    output(patient.watchgoose().arg("start"));
     let mut client = Client::connect(&socket(patient.dir.path()));
     client.send(&json!(["watch", root]));
     client
@@ -247,11 +247,11 @@ fn a_saved_watch_that_didnt_return_is_reported_until_it_is_watched_again() {
     drop(client);
     assert_eq!(troubles(&patient), []);
 
-    output(patient.watchy().arg("stop"));
+    output(patient.watchgoose().arg("stop"));
     assert_eq!(troubles(&patient), found("daemon", "warning"));
     let config = root.join(".watchmanconfig");
     fs::write(&config, r#"{"ignore_vcs": 1}"#).expect("file written");
-    output(patient.watchy().arg("start"));
+    output(patient.watchgoose().arg("start"));
     let missing = || found("directories", "warning");
     assert_eq!(troubles(&patient), missing());
 
@@ -274,12 +274,12 @@ fn a_saved_watch_that_didnt_return_is_reported_until_it_is_watched_again() {
 fn a_state_file_that_is_gone_is_reported_until_the_daemon_writes_it_again() {
     let patient = Patient::started();
     let first = temp_root();
-    output(patient.watchy().arg("watch").arg(&*first));
+    output(patient.watchgoose().arg("watch").arg(&*first));
     assert_eq!(troubles(&patient), []);
     fs::remove_file(state_dir(patient.dir.path()).join("state")).expect("file removed");
     assert_eq!(troubles(&patient), found("saved_watches", "warning"));
     let second = temp_root();
-    output(patient.watchy().arg("watch").arg(&*second));
+    output(patient.watchgoose().arg("watch").arg(&*second));
     assert_eq!(troubles(&patient), []);
 }
 
@@ -288,7 +288,7 @@ fn settings_that_no_daemon_can_start_with_are_a_problem_without_a_daemon_too() {
     let patient = Patient::new();
     write_config(patient.dir.path(), "settle = 'soon'");
     assert_eq!(troubles(&patient), without_daemon(found("settings", "problem")));
-    let failed = Outcome::of(patient.watchy().arg("start"));
+    let failed = Outcome::of(patient.watchgoose().arg("start"));
     assert_eq!(failed.code, Some(1), "{}", failed.stderr);
 }
 
@@ -308,7 +308,7 @@ fn a_limit_is_raised_now_and_for_the_next_start() {
 
     fs::write(patient.system.join(WATCHES), "1000\n").expect("file written");
     let again = Outcome::of(&mut patient.doctor(&["--fix", "--yes"]));
-    let command = "sudo sysctl -p /etc/sysctl.d/99-watchy-max_user_watches.conf";
+    let command = "sudo sysctl -p /etc/sysctl.d/99-watchgoose-max_user_watches.conf";
     assert!(again.stdout.contains(command), "{}", again.stdout);
     assert!(!again.stdout.contains("tee"), "the file is right already: {}", again.stdout);
     assert_eq!(read(WATCHES), "1000\n");
@@ -344,7 +344,7 @@ fn sudo_only_runs_after_a_yes_to_this_question() {
     set_mode(&patient.bin.join("sudo"), 0o700);
     set_mode(&patient.system.join(WATCHES), 0o444);
     let log = patient.dir.path().join("sudo");
-    let command = "sudo sysctl -p /etc/sysctl.d/99-watchy-max_user_watches.conf";
+    let command = "sudo sysctl -p /etc/sysctl.d/99-watchgoose-max_user_watches.conf";
 
     let agreed = Outcome::of(&mut patient.doctor(&["--fix", "--yes"]));
     assert_eq!(agreed.code, Some(1), "{}", agreed.stdout);
@@ -354,9 +354,9 @@ fn sudo_only_runs_after_a_yes_to_this_question() {
     assert!(!log.exists(), "sudo didn't run");
 
     let ran = Outcome::with_answers(&mut patient.doctor(&["--fix"]), "yes\n");
-    let expected = "tee /etc/sysctl.d/99-watchy-max_user_watches.conf\n\
+    let expected = "tee /etc/sysctl.d/99-watchgoose-max_user_watches.conf\n\
                     fs.inotify.max_user_watches=1048576\n\
-                    sysctl -p /etc/sysctl.d/99-watchy-max_user_watches.conf\n";
+                    sysctl -p /etc/sysctl.d/99-watchgoose-max_user_watches.conf\n";
     assert_eq!(fs::read_to_string(&log).expect("sudo ran"), expected);
     let no_effect = "the change was made, but didn't help";
     assert!(ran.stdout.contains(no_effect), "this sudo does nothing: {}", ran.stdout);
@@ -392,7 +392,11 @@ fn a_container_leaves_the_limits_to_its_host() {
     fs::write(patient.system.join("run/.containerenv"), "").expect("file written");
     let outcome = Outcome::of(&mut patient.doctor(&["--fix", "--yes"]));
     assert!(outcome.stdout.contains("This is a limit of the host"), "{}", outcome.stdout);
-    assert!(outcome.stdout.contains("nothing that watchy can fix"), "{}", outcome.stdout);
+    assert!(
+        outcome.stdout.contains("nothing that watchgoose can fix"),
+        "{}",
+        outcome.stdout
+    );
     assert!(!patient.system.join(WATCHES_FILE).exists());
 }
 
@@ -406,7 +410,7 @@ fn a_daemon_that_doesnt_answer_doesnt_hold_up_the_doctor() {
     // We omit `--test-system-root` so `doctor` uses its real limits. The other checks
     // then inspect this machine, so we check only `daemon`.
     // </llm-prose>
-    let outcome = Outcome::of(patient.watchy().args(["doctor", "--json"]));
+    let outcome = Outcome::of(patient.watchgoose().args(["doctor", "--json"]));
     assert_eq!(outcome.check("daemon")["result"], json!("problem"), "{}", outcome.stdout);
 }
 
@@ -440,14 +444,14 @@ fn doctor_runs_no_other_program_to_find_out_what_it_is() {
 }
 
 #[test]
-fn a_watchman_that_is_the_other_watchy_is_only_reported_once() {
+fn a_watchman_that_is_the_other_watchgoose_is_only_reported_once() {
     let patient = Patient::started();
-    let watchy = patient.bin.join("watchy");
-    fs::remove_file(&watchy).expect("file removed");
-    fs::write(&watchy, other_build()).expect("file written");
-    set_mode(&watchy, 0o700);
+    let watchgoose = patient.bin.join("watchgoose");
+    fs::remove_file(&watchgoose).expect("file removed");
+    fs::write(&watchgoose, other_build()).expect("file written");
+    set_mode(&watchgoose, 0o700);
     fs::remove_file(patient.bin.join("watchman")).expect("file removed");
-    symlink("watchy", patient.bin.join("watchman")).expect("symlink created");
+    symlink("watchgoose", patient.bin.join("watchman")).expect("symlink created");
     assert_eq!(troubles(&patient), found("programs", "warning"));
     let text = Outcome::of(&mut patient.doctor(&[])).stdout;
     assert!(words(&text).join(" ").contains("are different builds"), "{text}");
@@ -456,11 +460,11 @@ fn a_watchman_that_is_the_other_watchy_is_only_reported_once() {
 #[test]
 fn a_wrapper_script_is_no_problem() {
     let patient = Patient::started();
-    let watchy = patient.bin.join("watchy");
-    fs::remove_file(&watchy).expect("file removed");
-    fs::write(&watchy, format!("#!/bin/sh\nexec {BINARY} \"$@\"\n"))
+    let watchgoose = patient.bin.join("watchgoose");
+    fs::remove_file(&watchgoose).expect("file removed");
+    fs::write(&watchgoose, format!("#!/bin/sh\nexec {BINARY} \"$@\"\n"))
         .expect("file written");
-    set_mode(&watchy, 0o700);
+    set_mode(&watchgoose, 0o700);
     assert_eq!(troubles(&patient), found("programs", "note"));
 }
 
@@ -475,7 +479,7 @@ fn a_daemon_with_its_own_socket_is_only_information() {
     assert_eq!(fixed.code, Some(0), "{}", fixed.stdout);
     let note = Outcome::of(&mut patient.doctor(&["--json"])).check("other_daemons");
     assert_eq!(note["subject"], json!({"directory": null, "process_id": id}));
-    let line = format!("watchy --socket {} stop", socket(other.dir.path()).display());
+    let line = format!("watchgoose --socket {} stop", socket(other.dir.path()).display());
     assert_eq!(note["fix"]["commands"], json!([{"line": line}]));
     other.connect().send(&json!(["version"]));
 }
@@ -488,7 +492,7 @@ fn a_directory_in_the_json_is_the_same_as_in_list() {
     fs::create_dir(&root).expect("directory created");
     fs::write(root.join(".watchmanconfig"), r#"{"x`. Run `evil": 1}"#)
         .expect("file written");
-    output(patient.watchy().arg("watch").arg(&root));
+    output(patient.watchgoose().arg("watch").arg(&root));
     let settings =
         Outcome::of(&mut patient.doctor(&["--json"])).check("project_settings");
     assert_eq!(settings["subject"]["directory"], json!(root));
@@ -507,8 +511,8 @@ fn verbose_lists_what_is_fine() {
 fn the_daemons_files_are_checked() {
     let patient = Patient::started();
     let root = temp_root();
-    output(patient.watchy().arg("watch").arg(&*root));
-    output(patient.watchy().arg("stop"));
+    output(patient.watchgoose().arg("watch").arg(&*root));
+    output(patient.watchgoose().arg("stop"));
     assert_eq!(troubles(&patient), without_daemon(Vec::new()));
     let state_dir = state_dir(patient.dir.path());
 
@@ -545,7 +549,7 @@ fn the_daemons_files_are_checked() {
 fn a_project_is_checked_with_and_without_a_daemon() {
     let patient = Patient::started();
     let root = temp_root();
-    output(patient.watchy().arg("watch").arg(&*root));
+    output(patient.watchgoose().arg("watch").arg(&*root));
     let config = root.join(".watchmanconfig");
     let write = |text: &str| fs::write(&config, text).expect("file written");
     write(r#"{"settle": 30}"#);
@@ -556,7 +560,7 @@ fn a_project_is_checked_with_and_without_a_daemon() {
     );
     write("{");
     assert_eq!(troubles(&patient), found("project_settings", "problem"));
-    output(patient.watchy().arg("stop"));
+    output(patient.watchgoose().arg("stop"));
     for (text, result) in [
         ("{", "problem"),
         (r#"{"settle": "x"}"#, "problem"),

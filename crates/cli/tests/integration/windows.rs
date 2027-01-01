@@ -29,7 +29,7 @@ fn a_daemon_answers_and_stops() {
     assert_eq!(answer["named_pipe"], json!(pipe));
     let config = config_file(daemon.dir.path());
     let config = config.to_str().expect("it is UTF-8").replace('\\', "/");
-    assert_eq!(answer["watchy_config"], json!(config));
+    assert_eq!(answer["watchgoose_config"], json!(config));
 
     let capabilities = run_tool(&daemon, &["list-capabilities"])["capabilities"].take();
     let capabilities = capabilities.as_array().expect("it is a list");
@@ -48,7 +48,7 @@ fn stop_waits_for_a_daemon_with_its_own_state_file() {
     let state_file = dir.path().join("state").join("mine");
     command.arg(format!("--statefile={}", state_file.display()));
     let mut daemon = Daemon::start_with(dir, command);
-    output(watchy(daemon.dir.path()).arg("stop"));
+    output(watchgoose(daemon.dir.path()).arg("stop"));
     let status = daemon.child.try_wait().expect("the daemon is a child");
     assert!(status.is_some_and(|status| status.success()), "it has ended: {status:?}");
 }
@@ -68,7 +68,7 @@ fn a_second_daemon_with_the_same_files_exits() {
 fn start_runs_a_daemon_in_the_background() {
     let dir = ToolDir::new();
     let run = |name: &str| -> Value {
-        let mut command = watchy(dir.path());
+        let mut command = watchgoose(dir.path());
         let answer = Outcome::of_success(command.args(["--json", name]));
         serde_json::from_str(&answer).expect("the answer is JSON")
     };
@@ -100,7 +100,7 @@ fn a_daemon_that_cant_start_is_reported() {
     let dir = ToolDir::new();
     let log = r"Z:\no such directory\log";
     let output =
-        watchy(dir.path()).args(["start", "--foreground", "--logfile", log]).output();
+        watchgoose(dir.path()).args(["start", "--foreground", "--logfile", log]).output();
     let output = output.expect("the tool runs");
     assert!(!output.status.success(), "{output:?}");
     let message = String::from_utf8(output.stderr).expect("the output is UTF-8");
@@ -439,7 +439,7 @@ fn the_state_of_the_change_journal_is_shown() {
     client.query(&root, &json!({"fields": ["name"]}));
     let answer = client.send(&json!(["debug-watcher-info", root]));
     let info = &answer["watcher-debug-info"]["watcher"];
-    let file_system = info["watchy_volume"]["file_system"].as_str();
+    let file_system = info["watchgoose_volume"]["file_system"].as_str();
     let file_system = file_system.expect("the volume has a file system");
     assert!(["NTFS", "ReFS"].contains(&file_system), "{answer}");
     let has_warning = || {
@@ -447,10 +447,10 @@ fn the_state_of_the_change_journal_is_shown() {
         let log = fs::read_to_string(log).expect("the daemon has a log");
         log.contains("the change journal of")
     };
-    match info["watchy_journal"]["state"].as_str() {
+    match info["watchgoose_journal"]["state"].as_str() {
         Some("reading") => assert!(!has_warning(), "{answer}"),
         Some("unusable") => {
-            assert!(info["watchy_journal"]["error"].is_string(), "{answer}");
+            assert!(info["watchgoose_journal"]["error"].is_string(), "{answer}");
             wait_until(RECEIVE_TIMEOUT, "the daemon logs a warning", has_warning);
         }
         other => panic!("the journal is read or not: {other:?} in {answer}"),

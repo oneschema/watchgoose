@@ -3,16 +3,16 @@
 // <llm-prose>
 //! The Linux platform, built on inotify.
 //!
-//! Watchy adds an inotify watch to each directory and turns its events into barrier
+//! Gander adds an inotify watch to each directory and turns its events into barrier
 //! hints. The kernel queues each event before the system call that caused it returns.
 //!
 //! Events don't report everything:
 //!
-//! - When the queue is full, the kernel drops events and watchy crawls.
-//! - Another machine's write to an NFS file generates no event, so watchy marks such
+//! - When the queue is full, the kernel drops events and gander crawls.
+//! - Another machine's write to an NFS file generates no event, so gander marks such
 //!   paths uncovered with `Uncovered::NoEvents`. As a result, every `Normal` query looks
 //!   at them before answering, and background checks look at them too.
-//! - Mounting a file system generates no event, so watchy also reads the kernel's mount
+//! - Mounting a file system generates no event, so gander also reads the kernel's mount
 //!   table and asks `statx` which mount each path is on.
 // </llm-prose>
 
@@ -42,7 +42,7 @@ use std::{
 pub struct Wd(pub i32);
 
 // <llm-prose>
-/// An inotify event, simplified to the cases watchy distinguishes.
+/// An inotify event, simplified to the cases gander distinguishes.
 // </llm-prose>
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InotifyEvent {
@@ -70,7 +70,7 @@ pub enum InotifyEvent {
     Unmounted { wd: Wd },
     // <llm-prose>
     /// The kernel removed the inotify watch because the directory was deleted, its file
-    /// system was unmounted, or watchy called `remove_watch`.
+    /// system was unmounted, or gander called `remove_watch`.
     // </llm-prose>
     Ignored { wd: Wd },
     // <llm-prose>

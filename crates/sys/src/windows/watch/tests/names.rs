@@ -5,7 +5,7 @@ use std::process::Command;
 
 // <llm-prose>
 // Browsers write a `Zone.Identifier` stream for every downloaded file. If its event
-// included the colon, watchy would treat it as lost events and crawl.
+// included the colon, gander would treat it as lost events and crawl.
 // </llm-prose>
 #[test]
 fn an_event_about_a_stream_names_the_file() {
@@ -42,7 +42,7 @@ fn an_event_about_a_stream_names_the_file() {
 }
 
 // <llm-prose>
-// Watchy opens every path with a case-insensitive flag. Inside a case-sensitive
+// Gander opens every path with a case-insensitive flag. Inside a case-sensitive
 // directory, such as one created by WSL, Windows must ignore that flag.
 // </llm-prose>
 #[test]

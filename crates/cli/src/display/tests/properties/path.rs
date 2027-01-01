@@ -20,7 +20,7 @@ use crate::display::{
     theme::Symbols,
 };
 use hegel::{TestCase, generators as gs};
-use watchy_types::{
+use watchgoose_types::{
     config::{IgnoreRule, IgnoreSource, IgnoredPart},
     path_status::{
         DeletedPath, Directory, DirectoryContents, DiskEntry, Entry, IgnoredPath, InView,

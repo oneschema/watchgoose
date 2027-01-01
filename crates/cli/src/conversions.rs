@@ -4,9 +4,9 @@ use crate::{
     system::{describe_watch_limit, is_missing, shown_path},
     utf8::AcceptedStrings,
 };
+use gander::{LookedAtBy, RelPath, Stat, Uncovered, wire::Wire};
 use std::{io, path::Path};
-use watchy::{LookedAtBy, RelPath, Stat, Uncovered, wire::Wire};
-use watchy_types::{
+use watchgoose_types::{
     error::{SystemError, SystemErrorKind},
     limits::LimitKind,
     paths::PathBytes,

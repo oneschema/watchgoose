@@ -27,9 +27,9 @@
 //!
 //! ```text
 //! MIRIFLAGS="-Zmiri-ignore-leaks" \
-//!     cargo +nightly miri nextest run -p watchy-sys -E 'test(requests::)'
+//!     cargo +nightly miri nextest run -p watchgoose-sys -E 'test(requests::)'
 //! MIRIFLAGS="-Zmiri-ignore-leaks -Zmiri-tree-borrows" \
-//!     cargo +nightly miri nextest run -p watchy-sys -E 'test(requests::)'
+//!     cargo +nightly miri nextest run -p watchgoose-sys -E 'test(requests::)'
 //! ```
 //!
 //! With `--run-ignored only -E 'test(must_fail_under_miri)'`, every test must fail. We

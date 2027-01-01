@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use serde_json::json;
-use watchy_types_versions::{
+use watchgoose_types_versions::{
     ProtocolVersion, SchemaFingerprint,
     v1::{
         config::{
@@ -247,7 +247,7 @@ fn busy_root() -> WatchedRoot {
         ],
         limits: vec![Limit {
             kind: LimitKind::InotifyWatches,
-            used_by_watchy: 1201,
+            used_by_watchgoose: 1201,
             allowed: Some(8192),
         }],
         ..quiet_root(read, EventSource::Inotify)
@@ -380,12 +380,12 @@ pub fn daemon_statuses() -> Vec<DaemonStatus> {
             },
             settle_ms: by_default(Millis(20)),
             start_daemon_with: Setting {
-                value: Some(path("/usr/local/bin/start-watchy")),
+                value: Some(path("/usr/local/bin/start-watchgoose")),
                 source: SettingSource::User,
             },
         },
     };
-    let limit = |kind, allowed| Limit { kind, used_by_watchy: 5, allowed };
+    let limit = |kind, allowed| Limit { kind, used_by_watchgoose: 5, allowed };
     let busy = DaemonStatus {
         daemon_version: "0.1.0".to_owned(),
         program_modified: None,
@@ -395,8 +395,8 @@ pub fn daemon_statuses() -> Vec<DaemonStatus> {
             now: ByteSize(84_300_000),
             peak: ByteSize(90_000_000),
         }),
-        socket: Some(path("/run/user/1000/watchy/sock")),
-        log: LogTarget::File(Some(path("/home/user/.local/state/watchy/log"))),
+        socket: Some(path("/run/user/1000/watchgoose/sock")),
+        log: LogTarget::File(Some(path("/home/user/.local/state/watchgoose/log"))),
         config: config.clone(),
         limits: vec![
             limit(LimitKind::InotifyWatches, Some(8192)),

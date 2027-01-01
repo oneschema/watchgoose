@@ -29,7 +29,7 @@ impl Computer {
         for name in ["first", "bin", "last"] {
             fs::create_dir(this.path(name)).expect("directory created");
         }
-        fs::copy(BINARY, this.program("bin", "watchy")).expect("program copied");
+        fs::copy(BINARY, this.program("bin", "watchgoose")).expect("program copied");
         this
     }
 
@@ -51,7 +51,7 @@ impl Computer {
     }
 
     fn change(&self, action: &str, args: &[&str]) -> Command {
-        let mut command = self.command(self.program("bin", "watchy"));
+        let mut command = self.command(self.program("bin", "watchgoose"));
         command.args([action, "--no-service", "--json"]).args(args);
         command
     }
@@ -90,9 +90,9 @@ fn write_program(path: &Path) {
 }
 
 #[test]
-fn clients_find_watchy_as_watchman_until_it_is_removed() {
+fn clients_find_watchgoose_as_watchman_until_it_is_removed() {
     let computer = Computer::new();
-    let mut bare = computer.command("watchy");
+    let mut bare = computer.command("watchgoose");
     let answer = Outcome::of_success(bare.args(["install", "--no-service", "--json"]));
     assert_eq!(parts(&answer), ["disabled", "installed"], "{answer}");
     computer.assert_changes("install", &[], "already_installed");
@@ -108,7 +108,7 @@ fn clients_find_watchy_as_watchman_until_it_is_removed() {
     assert_eq!(parts(&answer), ["disabled", "removed"], "PATH doesn't matter here");
     assert!(!computer.program("bin", "watchman").exists());
     computer.assert_changes("uninstall", &[], "absent");
-    assert!(computer.program("bin", "watchy").exists());
+    assert!(computer.program("bin", "watchgoose").exists());
 }
 
 #[test]
@@ -119,13 +119,13 @@ fn a_service_that_fails_leaves_watchman_alone() {
         // This option makes the service fail before calling the real service manager.
         // </llm-prose>
         let state = format!("--test-state-dir={}", computer.dir.path().display());
-        let mut command = computer.command(computer.program("bin", "watchy"));
+        let mut command = computer.command(computer.program("bin", "watchgoose"));
         let outcome = Outcome::of(command.args([action, "--json", &state]));
         assert_eq!(outcome.code, Some(1));
         assert_eq!(parts(&outcome.stdout), ["failed", "skipped"], "{}", outcome.stdout);
         assert!(outcome.stdout.contains("\"service_failed\""), "{}", outcome.stdout);
         assert!(outcome.stderr.contains("always uses the default socket"));
-        let has_advice = outcome.stderr.contains("watchy install --no-service");
+        let has_advice = outcome.stderr.contains("watchgoose install --no-service");
         assert_eq!(has_advice, advice, "{}", outcome.stderr);
         assert!(!computer.program("bin", "watchman").exists());
     }
@@ -140,12 +140,12 @@ fn nothing_is_installed_if_watchman_cant_be() {
     // real service manager is called.
     // </llm-prose>
     let state = format!("--test-state-dir={}", computer.dir.path().display());
-    let mut command = computer.command(computer.program("bin", "watchy"));
+    let mut command = computer.command(computer.program("bin", "watchgoose"));
     let outcome = Outcome::of(command.args(["install", "--json", &state]));
     assert_eq!(outcome.code, Some(1));
     assert_eq!(parts(&outcome.stdout), ["skipped", "failed"], "{}", outcome.stdout);
     assert!(outcome.stdout.contains("\"other_watchman\""), "{}", outcome.stdout);
-    for part in ["Nothing was changed", "`watchy install --no-watchman`"] {
+    for part in ["Nothing was changed", "`watchgoose install --no-watchman`"] {
         assert!(outcome.stderr.contains(part), "{}", outcome.stderr);
     }
     assert!(!computer.program("bin", "watchman").exists());
@@ -170,7 +170,8 @@ fn a_directory_that_programs_dont_search_first_is_refused() {
     let error = computer.refused("install", &[&dir(&elsewhere)], "not_in_path");
     assert!(error.contains("isn't in PATH"), "{error}");
     let missing = computer.path("missing");
-    for not_a_dir in [Path::new("bin"), &missing, &computer.program("bin", "watchy")] {
+    for not_a_dir in [Path::new("bin"), &missing, &computer.program("bin", "watchgoose")]
+    {
         let mut install = computer.change("install", &[&dir(not_a_dir)]);
         let error = Outcome::of_failure(&mut install, 2);
         assert!(error.contains("a directory that exists"), "{error}");
@@ -217,7 +218,8 @@ fn a_file_that_exists_stays_as_it_is() {
 fn a_symlink_to_something_else_stays_as_it_is() {
     let computer = Computer::new();
     let file = computer.path("bin/watchman");
-    for target in [Path::new("/no/such/file"), Path::new("watchy"), Path::new(BINARY)] {
+    for target in [Path::new("/no/such/file"), Path::new("watchgoose"), Path::new(BINARY)]
+    {
         symlink(target, &file).expect("symlink created");
         for action in ["install", "uninstall"] {
             computer.refused(action, &[], "not_ours");
@@ -233,9 +235,9 @@ fn a_directory_of_a_package_manager_is_only_used_by_name() {
     let computer = Computer::new();
     let nix = computer.path(".nix-profile");
     fs::create_dir(&nix).expect("directory created");
-    fs::copy(BINARY, nix.join("watchy")).expect("program copied");
+    fs::copy(BINARY, nix.join("watchgoose")).expect("program copied");
     let run = |args: &[&str]| {
-        let mut command = computer.command(nix.join("watchy"));
+        let mut command = computer.command(nix.join("watchgoose"));
         command.env("PATH", &nix).args(["install", "--no-service", "--json"]).args(args);
         command
     };
@@ -252,18 +254,23 @@ fn a_directory_of_a_package_manager_is_only_used_by_name() {
 #[test]
 fn the_symlink_survives_an_update_through_another_symlink() {
     let computer = Computer::new();
-    let watchy = computer.path("bin/watchy");
+    let watchgoose = computer.path("bin/watchgoose");
     for version in ["1", "2"] {
         fs::create_dir(computer.path(version)).expect("directory created");
-        fs::copy(BINARY, computer.path(version).join("watchy")).expect("program copied");
+        fs::copy(BINARY, computer.path(version).join("watchgoose"))
+            .expect("program copied");
     }
     let point_to = |version: &str| {
-        fs::remove_file(&watchy).expect("file removed");
-        symlink(computer.path(version).join("watchy"), &watchy).expect("symlink created");
+        fs::remove_file(&watchgoose).expect("file removed");
+        symlink(computer.path(version).join("watchgoose"), &watchgoose)
+            .expect("symlink created");
     };
     point_to("1");
     computer.assert_changes("install", &[], "installed");
-    assert_eq!(fs::read_link(computer.path("bin/watchman")).expect("a symlink"), watchy);
+    assert_eq!(
+        fs::read_link(computer.path("bin/watchman")).expect("a symlink"),
+        watchgoose
+    );
     point_to("2");
     fs::remove_dir_all(computer.path("1")).expect("directory deleted");
     Outcome::of_success(computer.command("watchman").arg("--version"));
@@ -286,10 +293,10 @@ fn a_file_that_cant_be_created_is_a_failure() {
 #[test]
 fn the_starter_is_ours_however_the_path_is_written() {
     let computer = Computer::new();
-    let watchy = computer.program("bin", "watchy");
-    let uppercase = watchy.with_file_name("WATCHY.EXE");
+    let watchgoose = computer.program("bin", "watchgoose");
+    let uppercase = watchgoose.with_file_name("WATCHGOOSE.EXE");
     let mut verbatim = OsString::from(r"\\?\");
-    verbatim.push(&watchy);
+    verbatim.push(&watchgoose);
     for other in [uppercase, verbatim.into()] {
         computer.assert_changes("install", &[], "installed");
         for (action, status) in
@@ -305,7 +312,7 @@ fn the_starter_is_ours_however_the_path_is_written() {
                 other.display()
             );
         }
-        assert!(watchy.exists());
+        assert!(watchgoose.exists());
     }
 }
 
@@ -335,18 +342,21 @@ fn the_starter_passes_on_arguments_input_and_exit_code() {
         let outcome = Outcome::of(command.args(first).arg("--no-spawn").args(odd));
         (outcome.code, outcome.stdout, outcome.stderr)
     };
-    let direct = run(&file("watchy"), &["watchman"]);
+    let direct = run(&file("watchgoose"), &["watchman"]);
     assert_ne!(direct.0, Some(0));
     assert_eq!(run(&file("watchman"), &[]), direct);
 
-    fs::remove_file(file("watchy")).expect("file removed");
+    fs::remove_file(file("watchgoose")).expect("file removed");
     let error = Outcome::of_failure(&mut computer.command(file("watchman")), 1);
-    assert!(error.contains("can't start") && error.contains("watchy install"), "{error}");
+    assert!(
+        error.contains("can't start") && error.contains("watchgoose install"),
+        "{error}"
+    );
 }
 
 #[cfg(windows)]
 #[test]
-fn killing_the_starter_ends_watchy() {
+fn killing_the_starter_ends_watchgoose() {
     let computer = Computer::new();
     computer.assert_changes("install", &[], "installed");
     let mut starter = computer.command(computer.program("bin", "watchman"));

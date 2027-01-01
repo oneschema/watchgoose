@@ -37,7 +37,7 @@ use std::{
     },
     time::Duration,
 };
-use watchy_core::{
+use watchgoose_core::{
     clock::Moment,
     directory_fds::DirectoryFds,
     engine::{EngineMistake, Limits, SyncMode},
@@ -52,7 +52,7 @@ use watchy_core::{
     store::Evidence,
     uncovered::Uncovered,
 };
-use watchy_sim::{
+use watchgoose_sim::{
     check::Checker,
     fs::{CaseRule, EIO, ENOENT, ENOSPC, FileIds, Op},
     path::SimPath,
@@ -239,7 +239,7 @@ fn mistakes_on(system: System) -> Vec<(Bug, Findings)> {
     // </llm-prose>
     mistakes.extend(match system {
         System::Linux => vec![
-            in_platform(Mistake::ClaimsEvents, &["isn't watched, and watchy can't know"]),
+            in_platform(Mistake::ClaimsEvents, &["isn't watched, and gander can't know"]),
             in_platform(Mistake::NeverSettles, WRONG_REASON),
             skips(Uncovered::Refused(ENOSPC)),
             skips(Uncovered::NoEvents),
@@ -270,7 +270,7 @@ fn mistakes_on(system: System) -> Vec<(Bug, Findings)> {
         // file that has only a tombstone.
         // </llm-prose>
         System::Illumos => vec![
-            in_platform(Mistake::ClaimsEvents, &["and watchy can't know"]),
+            in_platform(Mistake::ClaimsEvents, &["and gander can't know"]),
             in_platform(Mistake::NeverSettles, &["never settles"]),
             skips(Uncovered::Refused(EAGAIN)),
             skips(Uncovered::NoEvents),
@@ -321,7 +321,7 @@ const WRONG_VIEW: Findings = &["P1: ", "P5: "];
 
 const LOST_CHANGE: Findings = &["P1: ", "P3: ", "P5: "];
 
-const UNHEARD_CHANGE: Findings = &["P1: ", "P3: ", "and watchy can't know"];
+const UNHEARD_CHANGE: Findings = &["P1: ", "P3: ", "and gander can't know"];
 
 const SKIPPED: Findings = &["P1: ", "P3: ", "but not because of"];
 const WITHOUT_REASON: Findings = &["without a reason"];
@@ -764,7 +764,7 @@ fn a_name_that_is_found_too_late_is_noticed_despite_a_setback() {
 
 // <llm-prose>
 // The event port has no free slot for `root/a`, and the mount happens after the barrier,
-// so the next sync stats only the paths watchy tried to watch, not `root/a`.
+// so the next sync stats only the paths gander tried to watch, not `root/a`.
 // </llm-prose>
 #[test]
 fn a_mount_elsewhere_doesnt_excuse_a_file_that_isnt_watched() {
@@ -946,7 +946,7 @@ fn hides_change(bug: Bug, file_ids: FileIds, needs: Needs) -> bool {
     };
     match bug {
         // <llm-prose>
-        // Watchy still reads the journal on a volume that doesn't report every deletion.
+        // Gander still reads the journal on a volume that doesn't report every deletion.
         // </llm-prose>
         Bug::OfWindows(WindowsMistake::NoJournalOnNtfs) => !is_refs,
         Bug::OfWindows(WindowsMistake::DropsParentsHighHalf) => is_refs,

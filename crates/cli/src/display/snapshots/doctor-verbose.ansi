@@ -9,7 +9,7 @@
 [32;1m✓[0m Limit on inotify watches: about 27,300 of 524,288 in use
 [32;1m✓[0m Limit on inotify instances: about 12 of 128 in use
 [32;1m✓[0m The command [36mwatchman[0m: ~/.local/bin/watchman is this program
-[32;1m✓[0m The command [36mwatchy[0m: ~/.local/bin/watchy
+[32;1m✓[0m The command [36mwatchgoose[0m: ~/.local/bin/watchgoose
 [32;1m✓[0m Watched directory (~/dev/omicron): no problems found
 [32;1m✓[0m Project settings (~/dev/omicron): valid
 
@@ -19,7 +19,7 @@
 [34;1m•[0m [1mDaemon[0m
   The daemon is stopped, and only starts when you start it.
   [36;1m→[0m To start it now, run:
-      [36mwatchy start[0m
+      [36mwatchgoose start[0m
 
 [32;1m✓[0m Other daemons: none
 [32;1m✓[0m Directory for the daemon's files: only you can use it
@@ -28,6 +28,6 @@
 [32;1m✓[0m Limit on inotify watches: about 27,300 of 524,288 in use
 [32;1m✓[0m Limit on inotify instances: about 12 of 128 in use
 [32;1m✓[0m The command [36mwatchman[0m: ~/.local/bin/watchman is this program
-[32;1m✓[0m The command [36mwatchy[0m: ~/.local/bin/watchy
+[32;1m✓[0m The command [36mwatchgoose[0m: ~/.local/bin/watchgoose
 [32;1m✓[0m Watched directory (~/dev/omicron): no problems found
 [32;1m✓[0m Project settings (~/dev/omicron): valid

@@ -1,32 +1,32 @@
 [33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m
 
 [33;1m▲[0m [1mDirectory for the daemon's files[0m
-  Other users can look into ~/.local/state/watchy/user-state.
+  Other users can look into ~/.local/state/watchgoose/user-state.
   They can see which directories you watch, and the names of files in the log.
-  [36;1m→[0m Watchy can take away the permissions of others for
-    /home/user/.local/state/watchy/user-state.
+  [36;1m→[0m Watchgoose can take away the permissions of others for
+    /home/user/.local/state/watchgoose/user-state.
 
-[36;1m→[0m To fix this, run [36mwatchy doctor --fix[0m.
+[36;1m→[0m To fix this, run [36mwatchgoose doctor --fix[0m.
 
 
 [31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
 
 [31;1m✗[0m [1mDirectory for the daemon's files[0m
-  Other users can write to ~/.local/state/watchy/user-state.
-  Watchy refuses to use it, because somebody else could add triggers, which are
-  commands that run as you.
+  Other users can write to ~/.local/state/watchgoose/user-state.
+  Watchgoose refuses to use it, because somebody else could add triggers, which
+  are commands that run as you.
   [36;1m→[0m Look at what is in there. If all of it is yours, take away the permissions
     of others with [36mchmod 700[0m. Otherwise, delete
-    ~/.local/state/watchy/user-state.
+    ~/.local/state/watchgoose/user-state.
 
 
 [31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
 
 [31;1m✗[0m [1mDirectory for the daemon's files[0m
-  ~/.local/state/watchy/user-state belongs to another user.
-  Watchy refuses to use it, so no daemon can start.
-  [36;1m→[0m This can happen after running watchy with [36msudo[0m. If the directory is yours,
-    an administrator can give it back to you with [36mchown[0m.
+  ~/.local/state/watchgoose/user-state belongs to another user.
+  Watchgoose refuses to use it, so no daemon can start.
+  [36;1m→[0m This can happen after running watchgoose with [36msudo[0m. If the directory is
+    yours, an administrator can give it back to you with [36mchown[0m.
 
 
 [31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
@@ -50,11 +50,11 @@
     watches and triggers in the file.
 
 [33;1m▲[0m [1mYour settings[0m
-  ~/.config/watchy/config.toml has changed since the daemon started.
+  ~/.config/watchgoose/config.toml has changed since the daemon started.
   The daemon only reads its settings when it starts.
   [36;1m→[0m A restart would lose the latest changes to your watches and triggers,
     because the daemon can't save them. Solve that problem first, and then run
-    [36mwatchy doctor[0m again.
+    [36mwatchgoose doctor[0m again.
 
 
 [31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
@@ -72,16 +72,17 @@
 [31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
 
 [31;1m✗[0m [1mSaved watches[0m
-  The saved watches are from a newer version of watchy, in format 2.
+  The saved watches are from a newer version of watchgoose, in format 2.
   This version doesn't start a daemon, so that they aren't lost.
   [36;1m→[0m Install the newer version again. To start without the watches and their
-    triggers, move ~/.local/state/watchy/state away.
+    triggers, move ~/.local/state/watchgoose/state away.
 
 
 [31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
 
 [31;1m✗[0m [1mYour settings[0m
-  Your settings can't be used: in /home/user/.config/watchy/config.toml, line 1.
+  Your settings can't be used: in /home/user/.config/watchgoose/config.toml,
+  line 1.
   A daemon that runs keeps its old settings, and a new one doesn't start.
   [36;1m→[0m Correct the file.
 
@@ -89,19 +90,19 @@
 [33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m
 
 [33;1m▲[0m [1mYour settings[0m
-  ~/.config/watchy/config.toml has changed since the daemon started.
+  ~/.config/watchgoose/config.toml has changed since the daemon started.
   The daemon only reads its settings when it starts.
   [36;1m→[0m To fix this, restart the daemon. If a service manager runs it, restart it
     there. Otherwise, run:
-      [36mwatchy stop[0m
-      [36mwatchy start[0m
+      [36mwatchgoose stop[0m
+      [36mwatchgoose start[0m
 
 
 [33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m
 
 [33;1m▲[0m [1mYour settings[0m
-  The daemon has its settings from ~/.config/watchy/config.toml, and not from
-  ~/other.toml.
+  The daemon has its settings from ~/.config/watchgoose/config.toml, and not
+  from ~/other.toml.
   The daemon only reads its settings when it starts.
   [36;1m→[0m If you don't want this, restart the daemon in the way that it was started,
     but with the right [36m--config-file[0m.

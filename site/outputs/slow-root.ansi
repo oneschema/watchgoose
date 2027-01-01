@@ -1,7 +1,7 @@
-$ watchy root-status /net/files/photos
+$ watchgoose root-status /net/files/photos
 [33;1m▲[0m [1m/net/files/photos[0m [33;1mis up to date, but responses are slow[0m
   149,798 files in 21,034 directories · watched for 3 hours
 
   [33;1m▲[0m [1m48,211[0m paths are on a file system that doesn't report every change
-    [2mWatchy looks at them itself before each response, so responses can take[0m
+    [2mWatchgoose looks at them itself before each response, so responses can take[0m
     [2mlonger.[0m

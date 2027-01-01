@@ -7,7 +7,7 @@ use std::{
     os::windows::io::{AsHandle, BorrowedHandle},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use watchy_core::{
+use watchgoose_core::{
     errno::{Errno, ErrnoKind},
     path::{Name, RelPath},
     platform::{FileSystem, ListedId},
@@ -142,14 +142,14 @@ pub(crate) fn errno_of(error: &io::Error) -> Errno {
 }
 
 // <llm-prose>
-/// Unlisted statuses never map to `Gone`, so watchy doesn't mistakenly remove a file from
+/// Unlisted statuses never map to `Gone`, so gander doesn't mistakenly remove a file from
 /// its view.
 // </llm-prose>
 pub(crate) fn errno(status: NTSTATUS) -> Errno {
     let kind = match status {
         // <llm-prose>
         // `STATUS_REPARSE_POINT_ENCOUNTERED` means a directory above the final component
-        // is a symlink, junction, or mounted volume. Watchy treats those as leaves, so
+        // is a symlink, junction, or mounted volume. Gander treats those as leaves, so
         // nothing is below them.
         // </llm-prose>
         STATUS_OBJECT_NAME_NOT_FOUND
@@ -245,7 +245,7 @@ mod tests {
         ptr::null_mut,
     };
     use tempfile::TempDir;
-    use watchy_core::stat::{Ino, InoHigh};
+    use watchgoose_core::stat::{Ino, InoHigh};
     use windows_sys::Wdk::System::SystemServices::RtlUpcaseUnicodeChar;
     use windows_sys::Win32::{
         Foundation::{
@@ -714,7 +714,7 @@ mod tests {
     }
 
     // <llm-prose>
-    // Watchy could miss a change if `spelling_key` differed for two names of the same
+    // Gander could miss a change if `spelling_key` differed for two names of the same
     // file.
     // </llm-prose>
     #[test]

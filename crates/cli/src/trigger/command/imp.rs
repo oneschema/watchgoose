@@ -12,6 +12,7 @@ use crate::{
     },
     trigger::definition::{Input, Redirect, TriggerSpec},
 };
+use gander::view::Tick;
 use std::{
     ffi::OsString,
     fs::{File, OpenOptions},
@@ -21,8 +22,7 @@ use std::{
     process::{Command, Stdio},
 };
 use thiserror::Error;
-use watchy::view::Tick;
-use watchy_scm::LOCAL_VARIABLES;
+use watchgoose_scm::LOCAL_VARIABLES;
 
 impl TriggerSpec {
     pub(in crate::trigger) fn prepare(
@@ -113,19 +113,19 @@ impl TriggerSpec {
             command.env_remove(variable);
         }
         // <llm-prose>
-        // The daemon may have inherited `WATCHMAN_*` variables or `WATCHY_WARNING` (for
-        // example, if a trigger's command started it), so we clear any of them that
+        // The daemon may have inherited `WATCHMAN_*` variables or `WATCHGOOSE_WARNING`
+        // (for example, if a trigger's command started it), so we clear any of them that
         // aren't set for this run.
         // </llm-prose>
         let since = since.map(|tick| Clock { era: clock.era, tick }.to_string());
         let query_root = (!relative_root.is_root()).then_some(query_root);
         // <llm-prose>
-        // `WATCHY_WARNING` is specific to watchy. We set it because files in an
+        // `WATCHGOOSE_WARNING` is specific to watchgoose. We set it because files in an
         // unreadable directory are reported as deleted even though they may still exist.
         // </llm-prose>
         for (name, value) in [
             ("WATCHMAN_SINCE", since.map(OsString::from)),
-            ("WATCHY_WARNING", warning.map(OsString::from)),
+            ("WATCHGOOSE_WARNING", warning.map(OsString::from)),
             ("WATCHMAN_RELATIVE_ROOT", query_root.as_deref().map(shown)),
             ("WATCHMAN_FILES_OVERFLOW", overflowed.then(|| "true".into())),
         ] {

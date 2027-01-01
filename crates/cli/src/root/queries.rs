@@ -14,7 +14,7 @@ use tokio::sync::{
     mpsc::{self, error::TrySendError},
     watch,
 };
-use watchy_types::{
+use watchgoose_types::{
     root_status::{QueryStatus, QueryTimes},
     units::ProcessId,
 };

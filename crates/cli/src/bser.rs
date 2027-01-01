@@ -17,7 +17,7 @@ use serde::{
 use serde_bser::de::{DeRead, Deserializer, Reference, SliceRead};
 use std::error::Error as StdError;
 use thiserror::Error;
-use watchy_types::bser::{InvalidLen, MAGIC_V2, V2_PREFIX_LEN, decode_len};
+use watchgoose_types::bser::{InvalidLen, MAGIC_V2, V2_PREFIX_LEN, decode_len};
 
 pub const MAGIC_V1: [u8; 2] = [0, 1];
 
@@ -180,7 +180,7 @@ pub fn from_request<T: DeserializeOwned>(value: &Value) -> Result<T, DecodeError
     match unknown {
         None => Ok(request),
         Some(field) => Err(DecodeError(format!(
-            "unknown field `{field}`. If it's spelled correctly, it needs a newer watchy"
+            "unknown field `{field}`. If it's spelled correctly, it needs a newer watchgoose"
         ))),
     }
 }

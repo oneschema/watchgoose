@@ -9,7 +9,7 @@ use crate::{
     },
     doctor::fix::Fix,
 };
-use watchy_types::paths::PathBytes;
+use watchgoose_types::paths::PathBytes;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DirectoryProblem {
@@ -83,7 +83,7 @@ impl DirectoryProblem {
             ),
             Self::UnreadableParts { paths } => (
                 format!(
-                    "Watchy can't read {} in {path}.",
+                    "Watchgoose can't read {} in {path}.",
                     human::count(*paths, "path", "paths")
                 ),
                 "Responses lack what is in there.",
@@ -94,16 +94,17 @@ impl DirectoryProblem {
                      a network drive.",
                     human::count(*paths, "path", "paths")
                 ),
-                "Watchy looks at them itself before each response, so queries are slower, and \
-                 subscriptions hear about changes there late.",
+                "Watchgoose looks at them itself before each response, so queries are \
+                 slower, and subscriptions hear about changes there late.",
             ),
             Self::SlowLinks { files } => (
                 format!(
                     "In {path}, {} have several names (hard links).",
                     human::count(*files, "file", "files")
                 ),
-                "The system only reports a change for the name that was used, so watchy looks at \
-                 all of them before each response. That makes queries slow here.",
+                "The system only reports a change for the name that was used, so \
+                 watchgoose looks at all of them before each response. That makes \
+                 queries slow here.",
             ),
             Self::FailedTriggers { first, failure, others } => {
                 let others = match others {
@@ -131,20 +132,20 @@ impl DirectoryProblem {
             ),
             Self::MistakeInSettings(mistake) => (
                 format!("In the `.watchmanconfig` of {path}, {}.", outside(mistake)),
-                "Watchy skips this entry, so it reports files that you wanted to leave out.",
+                "Watchgoose skips this entry, so it reports files that you wanted to leave out.",
             ),
             Self::SettingsChanged => (
                 format!(
                     "The `.watchmanconfig` of {path} has changed since the watch began."
                 ),
-                "Watchy only reads it when a watch begins, so the changes have no effect yet.",
+                "Watchgoose only reads it when a watch begins, so the changes have no effect yet.",
             ),
             Self::UnknownSettings(names) => {
                 let names: Vec<_> = names.iter().map(|name| outside(name)).collect();
                 (
                     format!(
-                        "The `.watchmanconfig` of {path} has settings that watchy doesn't know: \
-                         `{}`.",
+                        "The `.watchmanconfig` of {path} has settings that watchgoose \
+                         doesn't know: `{}`.",
                         names.join("`, `")
                     ),
                     "They have no effect. Some of them may be for Watchman.",
@@ -154,9 +155,9 @@ impl DirectoryProblem {
     }
 
     pub(super) fn fix(&self, path: &PathBytes, shell: Shell<'_>) -> Fix {
-        let command = |name| shell.watchy(&[Arg::Is(name), Arg::Path(path)]);
+        let command = |name| shell.watchgoose(&[Arg::Is(name), Arg::Path(path)]);
         // <llm-prose>
-        // `watchy watch` does nothing if a directory above is watched.
+        // `watchgoose watch` does nothing if a directory above is watched.
         // </llm-prose>
         let watch_exactly = shell.watchman(&[Arg::Is("watch"), Arg::Path(path)]);
         match self {

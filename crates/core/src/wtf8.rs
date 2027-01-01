@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Conversion between Windows names and watchy's WTF-8 paths.
+//! Conversion between Windows names and gander's WTF-8 paths.
 //!
 //! Windows names are sequences of 16-bit code units that can contain unpaired surrogates.
-//! Watchy therefore stores Windows paths as WTF-8, which encodes each unpaired surrogate
+//! Gander therefore stores Windows paths as WTF-8, which encodes each unpaired surrogate
 //! in three bytes.
 // </llm-prose>
 

@@ -3,7 +3,7 @@
 // <llm-prose>
 //! A model of the macOS kqueue.
 //!
-//! Watchy registers only directories, so writing to a file doesn't post a note.
+//! Gander registers only directories, so writing to a file doesn't post a note.
 // </llm-prose>
 
 use crate::{
@@ -19,7 +19,7 @@ use std::{
     },
     task::{Wake, Waker},
 };
-use watchy_core::{
+use watchgoose_core::{
     errno::Errno,
     kqueue::{KqueueSys, Note, NoteKind, RegistrationId},
     stat::Ino,
@@ -185,7 +185,7 @@ struct Registered {
     ino: Ino,
     // <llm-prose>
     /// Once `exists` is `false`, `post_to` skips the registration, because a new
-    /// directory can reuse the inode number before watchy calls `unregister`.
+    /// directory can reuse the inode number before gander calls `unregister`.
     // </llm-prose>
     exists: bool,
 }
@@ -254,7 +254,7 @@ impl KqueueSys<DirHandle> for SimKqueue {
     fn unregister(&mut self, id: RegistrationId, _dir: &DirHandle) {
         let mut world = self.world.borrow_mut();
         // <llm-prose>
-        // Watchy closes the directory next, which ends the registration anyway, so we
+        // Gander closes the directory next, which ends the registration anyway, so we
         // ignore any injected error.
         // </llm-prose>
         let _ = world.enter_call(format_args!("unregister {id:?}"));

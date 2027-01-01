@@ -8,7 +8,7 @@ use crate::{
     system::DirectoryState,
 };
 use std::path::PathBuf;
-use watchy_types::{
+use watchgoose_types::{
     config::{DaemonConfig, IgnoreSource, RootConfig, Setting, SettingSource},
     daemon_status::DaemonStatus,
     hello::Incompatible,

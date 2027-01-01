@@ -19,7 +19,7 @@ use std::{
     },
     ptr::{null, null_mut},
 };
-use watchy_core::errno::REMOTE_DIRECTORY;
+use watchgoose_core::errno::REMOTE_DIRECTORY;
 use windows_sys::Win32::{
     Foundation::{
         ERROR_INVALID_PARAMETER, ERROR_IO_PENDING, ERROR_NOTIFY_ENUM_DIR, FALSE, TRUE,

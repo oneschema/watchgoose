@@ -13,7 +13,7 @@ use super::{
 };
 use owo_colors::Style;
 use std::{fmt, time::Duration};
-use watchy_types::{
+use watchgoose_types::{
     config::{IgnoreRule, IgnoreSource},
     error::SystemError,
     path_status::{
@@ -82,7 +82,9 @@ fn write_disk(page: &mut Page<'_>, on_disk: &OnDisk) -> fmt::Result {
 
 fn ignored_because(page: &Page<'_>, start: Text, rule: &IgnoreRule) -> Text {
     let setting = match &rule.source {
-        IgnoreSource::UserIgnoreDirs => "is in `ignore-dirs` of watchy's `config.toml`.",
+        IgnoreSource::UserIgnoreDirs => {
+            "is in `ignore-dirs` of watchgoose's `config.toml`."
+        }
         IgnoreSource::ProjectIgnoreDirs => {
             "is in `ignore_dirs` of the root's `.watchmanconfig`."
         }
@@ -94,7 +96,7 @@ fn ignored_because(page: &Page<'_>, start: Text, rule: &IgnoreRule) -> Text {
              `.watchmanconfig` isn't set."
         }
         IgnoreSource::Other(_) => {
-            "is ignored for a reason that this version of watchy doesn't know:"
+            "is ignored for a reason that this version of watchgoose doesn't know:"
         }
     };
     let start = start.word(Style::new(), page.path(&rule.directory));
@@ -131,7 +133,7 @@ fn write_watched(
         (TreeVerdict::FirstRead(_), _) | (_, None) => {
             write_headline(page, path, Level::Working, "hasn't been read yet")?;
             let text =
-                Text::new().plain("Watchy is still reading").word(Style::new(), root);
+                Text::new().plain("Watchgoose is still reading").word(Style::new(), root);
             page.line(Lead::indent(2), &text.plain("for the first time."))?;
             write_disk(page, &watched.on_disk)
         }
@@ -155,10 +157,10 @@ fn known_headline(
         return (Level::Warning, "can't be read");
     }
     if is_only_on_disk(on_disk, known) {
-        return (Level::Note, "exists, but watchy hasn't seen it yet");
+        return (Level::Note, "exists, but watchgoose hasn't seen it yet");
     }
     if has_changed(on_disk, known) {
-        return (Level::Note, "has changed since watchy looked");
+        return (Level::Note, "has changed since watchgoose looked");
     }
     if verdict != TreeVerdict::Reliable {
         return (Level::Warning, MAY_CHANGE);
@@ -216,8 +218,8 @@ fn stat_in_view(known: &KnownPath) -> Option<&Stat> {
 }
 
 // <llm-prose>
-/// When a directory's contents are ignored, watchy keeps only its kind, creation time,
-/// device, and file ID up to date.
+/// When a directory's contents are ignored, watchgoose keeps only its kind, creation
+/// time, device, and file ID up to date.
 // </llm-prose>
 fn comparable(view: &Stat, disk: &Stat, known: &KnownPath) -> Stat {
     match rule_for_contents(known) {
@@ -293,7 +295,8 @@ fn write_known(
         (None, _) => "To see more about the whole directory, run:",
     };
     page.blank()?;
-    let root_status = page.watchy(&[Arg::Is("root-status"), Arg::Path(&watched.root)]);
+    let root_status =
+        page.watchgoose(&[Arg::Is("root-status"), Arg::Path(&watched.root)]);
     page.action_with_commands(2, hint, &[root_status])
 }
 
@@ -307,7 +310,7 @@ fn what_and_where(page: &Page<'_>, watched: &WatchedPath, known: &KnownPath) -> 
         }
         InView::NeverSeen => in_root("It would be")
             .attached(Style::new(), ",")
-            .plain("but watchy has never seen it."),
+            .plain("but watchgoose has never seen it."),
         InView::Deleted(deleted) => match deleted.found_ago_ms {
             Some(found_ago) => {
                 let ago = human::ago(found_ago.into());
@@ -322,7 +325,8 @@ fn what_and_where(page: &Page<'_>, watched: &WatchedPath, known: &KnownPath) -> 
                     0 => "no entries".to_owned(),
                     _ => human::count(entries, "entry", "entries"),
                 };
-                facts = facts.separator().plain(&format!("{entries} in watchy's view"));
+                facts =
+                    facts.separator().plain(&format!("{entries} in watchgoose's view"));
             }
             match present.found_ago_ms.map(Duration::from) {
                 Some(found_ago) if found_ago < Duration::from_secs(1) => {
@@ -385,7 +389,7 @@ fn consequences(
 fn verdict_rows(verdict: TreeVerdict<'_>) -> Option<[String; 3]> {
     match verdict {
         TreeVerdict::LacksChanges => Some([
-            "The system lost events, and watchy hasn't read the tree again yet."
+            "The system lost events, and watchgoose hasn't read the tree again yet."
                 .to_owned(),
             "read the whole tree again before they respond.".to_owned(),
             "hear about lost changes once the tree has been read again.".to_owned(),
@@ -454,7 +458,7 @@ impl Block {
         let of_disk = Self::of_disk(page, on_disk);
         let of_view = |source: String| match stat_in_view(known) {
             Some(view) => Self {
-                source: format!("{source} In watchy's view:"),
+                source: format!("{source} In watchgoose's view:"),
                 rows: metadata::rows(page, view),
             },
             None => Self { source, rows: Vec::new() },
@@ -463,7 +467,7 @@ impl Block {
         let block = match (on_disk, &known.in_view) {
             (OnDisk::Missing, InView::NeverSeen) => return None,
             (OnDisk::Missing, InView::Deleted(deleted)) => Self {
-                source: "When watchy last saw it:".to_owned(),
+                source: "When watchgoose last saw it:".to_owned(),
                 rows: metadata::rows(page, deleted.last_known.as_ref()?),
             },
             (OnDisk::Missing, InView::Present(_)) => {
@@ -479,11 +483,11 @@ impl Block {
                     let mut rows = target_row(disk);
                     rows.extend(metadata::compared_rows(page, &view, &disk.stat));
                     let source =
-                        format!("The disk differs from watchy's view. {when_found}");
+                        format!("The disk differs from watchgoose's view. {when_found}");
                     Self { source, rows }
                 }
                 Some(_) if rule_for_contents(known).is_none() => Self {
-                    source: "On the disk and in watchy's view:".to_owned(),
+                    source: "On the disk and in watchgoose's view:".to_owned(),
                     ..of_disk
                 },
                 Some(_) | None => of_disk,
@@ -537,7 +541,8 @@ fn uncovered_rows(
     let pause = human::duration(Duration::from(watched.checks.pause_ms));
     let queries = match (reason, looked_at_by) {
         (UncoveredReason::Unreadable, _) => {
-            "lack what watchy can't read. It tries again before each response.".to_owned()
+            "lack what watchgoose can't read. It tries again before each response."
+                .to_owned()
         }
         (_, LookedAtBy::QueriesAndChecks) => match rule_for_contents(known) {
             Some(_) => {

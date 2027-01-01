@@ -4,8 +4,8 @@ use crate::{
     error::CommandError,
     wildmatch::{Automaton, InvalidPattern, Options, Pattern, Scope, SearchLimits},
 };
-use watchy::RelPath;
-use watchy_sys::CaseSensitivity;
+use gander::RelPath;
+use watchgoose_sys::CaseSensitivity;
 
 // <llm-prose>
 /// An uncompiled query glob. Clients can send many globs, and a compiled [`Glob`] can use

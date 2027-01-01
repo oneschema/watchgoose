@@ -27,7 +27,7 @@ fn nothing_starts_with_a_broken_config() {
         config_file(dir.path()).display()
     );
     for args in [&["start"][..], &["start", "--foreground"]] {
-        let output = watchy(dir.path()).args(args).output().expect("the tool runs");
+        let output = watchgoose(dir.path()).args(args).output().expect("the tool runs");
         assert!(!output.status.success(), "{args:?}");
         assert!(stderr(&output).ends_with(&expected), "{args:?}: {}", stderr(&output));
     }
@@ -49,10 +49,10 @@ fn settings_in_watchmans_file_arent_lost_without_a_word() {
     let dir = ToolDir::new();
     let old = dir.path().join(".watchman.json");
     fs::write(&old, r#"{"root_restrict_files": [".git"]}"#).expect("file written");
-    let expected = format!("watchy doesn't read {}, so ", old.display());
-    let first = output(watchy(dir.path()).arg("start"));
+    let expected = format!("watchgoose doesn't read {}, so ", old.display());
+    let first = output(watchgoose(dir.path()).arg("start"));
     assert!(stderr(&first).contains(&expected), "{}", stderr(&first));
-    let second = output(watchy(dir.path()).arg("start"));
+    let second = output(watchgoose(dir.path()).arg("start"));
     assert_eq!(stderr(&second), "");
     let log = log(dir.path());
     assert_eq!(log.matches(&expected).count(), 1, "{log}");
@@ -64,11 +64,11 @@ fn a_daemon_with_another_config_file_is_noticed() {
     let other = dir.path().join("other.toml");
     fs::write(&other, "ignore-dirs = ['target']").expect("file written");
     let option = format!("--config-file={}", other.display());
-    output(watchy(dir.path()).args([&option, "start"]));
+    output(watchgoose(dir.path()).args([&option, "start"]));
     let first = output(command(dir.path()).args([&option, "get-sockname"]));
     assert_eq!(stderr(&first), "");
     let answer: Value = serde_json::from_slice(&first.stdout).expect("it is JSON");
-    assert_eq!(answer["watchy_config"], json!(other), "{answer}");
+    assert_eq!(answer["watchgoose_config"], json!(other), "{answer}");
 
     let second = output(command(dir.path()).arg("watch-list"));
     let warning = stderr(&second);
@@ -76,8 +76,8 @@ fn a_daemon_with_another_config_file_is_noticed() {
     for expected in [
         format!("the daemon has its settings from {}", other.display()),
         format!("in {}", default.display()),
-        "watchy stop".to_owned(),
-        format!("`watchy start --config-file {}`", default.display()),
+        "watchgoose stop".to_owned(),
+        format!("`watchgoose start --config-file {}`", default.display()),
     ] {
         assert!(warning.contains(&expected), "{expected}: {warning}");
     }
@@ -96,7 +96,7 @@ fn a_low_priority_is_only_a_warning() {
     let dir = ToolDir::new();
     let mut nice = Command::new("nice");
     nice.args(["-n", "5"]);
-    output(run_with(nice, &watchy(dir.path())).arg("start"));
+    output(run_with(nice, &watchgoose(dir.path())).arg("start"));
     let log = log(dir.path());
     assert!(log.contains("the daemon runs at a low priority"), "{log}");
 }
@@ -105,10 +105,10 @@ fn a_low_priority_is_only_a_warning() {
 fn a_setting_that_started_the_daemon_says_what_to_do_instead() {
     let dir = ToolDir::new();
     write_config(dir.path(), "start-daemon-with = '/usr/bin/start'");
-    let error = Outcome::of_failure(watchy(dir.path()).arg("start"), 1);
+    let error = Outcome::of_failure(watchgoose(dir.path()).arg("start"), 1);
     let expected = format!(
         "error: {}:1: `start-daemon-with` doesn't exist any more. Remove it, and let a service \
-         manager run `watchy start --foreground` instead\n\n    \
+         manager run `watchgoose start --foreground` instead\n\n    \
          start-daemon-with = '/usr/bin/start'\n",
         config_file(dir.path()).display()
     );

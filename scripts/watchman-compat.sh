@@ -10,7 +10,7 @@ unset "${!GIT_@}"
 
 if [[ $# -lt 1 ]]; then
     cat >&2 <<'USAGE'
-Runs Watchman's own Python and Node.js integration tests against the watchy daemon.
+Runs Watchman's own Python and Node.js integration tests against the watchgoose daemon.
 
 Usage: scripts/watchman-compat.sh WATCHMAN_CHECKOUT [TEST_FILTER...]
 
@@ -18,10 +18,11 @@ A test filter is a substring of a test's name, such as `test_subscribe`. Without
 runs. The checkout is never modified: the tests run from a copy.
 
 Environment variables:
-  WATCHY_COMPAT_DIR   where the copy, the virtualenv and temporary files go. Keep this path short,
-                      because the tests put Unix sockets below it (default: /tmp/watchy-compat-$UID)
-  WATCHY_BINARY       the binary to test (default: build it in release mode)
-  WATCHY_COMPAT_JOBS  how many tests run at once (default: 16)
+  WATCHGOOSE_COMPAT_DIR   where the copy, the virtualenv and temporary files go. Keep this path
+                          short, because the tests put Unix sockets below it (default:
+                          /tmp/watchgoose-compat-$UID)
+  WATCHGOOSE_BINARY       the binary to test (default: build it in release mode)
+  WATCHGOOSE_COMPAT_JOBS  how many tests run at once (default: 16)
 USAGE
     exit 2
 fi
@@ -35,15 +36,15 @@ fi
 
 repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")
 helpers=$repo/scripts/watchman-compat
-work=${WATCHY_COMPAT_DIR:-/tmp/watchy-compat-$UID}
+work=${WATCHGOOSE_COMPAT_DIR:-/tmp/watchgoose-compat-$UID}
 mkdir -p "$work"
 chmod 700 "$work"
 
-if [[ -n ${WATCHY_BINARY:-} ]]; then
-    binary=$(realpath "$WATCHY_BINARY")
+if [[ -n ${WATCHGOOSE_BINARY:-} ]]; then
+    binary=$(realpath "$WATCHGOOSE_BINARY")
 else
     binary=$(cd "$repo" &&
-        cargo build --release -p watchy-cli --message-format=json-render-diagnostics |
+        cargo build --release -p watchgoose-cli --message-format=json-render-diagnostics |
         python3 -I "$helpers/built_binary.py")
 fi
 
@@ -81,9 +82,10 @@ fi
 cp "$helpers/asyncio_shims/"*.py "$copy/"
 
 # <llm-prose>
-# run_tests.py puts `$work/bin` first on the tests' PATH, so we symlink watchy there as `watchman`.
-# The Node.js tests run `yarn`, so if yarn isn't installed but npm is, we also symlink a `yarn` shim
-# that runs npm. Otherwise we remove any old shim, so that it can't shadow a yarn installed since.
+# run_tests.py puts `$work/bin` first on the tests' PATH, so we symlink watchgoose there as
+# `watchman`. The Node.js tests run `yarn`, so if yarn isn't installed but npm is, we also symlink a
+# `yarn` shim that runs npm. Otherwise we remove any old shim, so that it can't shadow a yarn
+# installed since.
 # </llm-prose>
 mkdir -p "$work/bin"
 ln -sfn "$binary" "$work/bin/watchman"
@@ -96,5 +98,5 @@ fi
 exec "$work/venv/bin/python" "$helpers/run_tests.py" \
     --work-dir "$work" \
     --expected-failures "$helpers/expected-failures.toml" \
-    --jobs "${WATCHY_COMPAT_JOBS:-16}" \
+    --jobs "${WATCHGOOSE_COMPAT_JOBS:-16}" \
     "$@"

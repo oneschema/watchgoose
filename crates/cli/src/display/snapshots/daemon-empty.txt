@@ -1,25 +1,25 @@
-✓ watchy 0.1.0 is running
+✓ watchgoose 0.1.0 is running
   up for 2 days · 84 MB of memory · process 41327
 
-  Socket    /run/user/1000/watchy/sock
+  Socket    /run/user/1000/watchgoose/sock
   Log       standard error, not a file
-  Settings  all defaults, because there was no ~/.config/watchy/config.toml
-  Watches   27,238 of 524,288 used by watchy
+  Settings  all defaults, because there was no ~/.config/watchgoose/config.toml
+  Watches   27,238 of 524,288 used by watchgoose
 
   No directory is watched.
   → To watch one, run:
-      watchy watch PATH
+      watchgoose watch PATH
 
 
-✓ watchy 0.1.0 is running
+✓ watchgoose 0.1.0 is running
   up for 2 days · 84 MB of memory · process 41327
   development build, program file modified 2026-12-28 15:20:00
 
-  Socket    /run/user/1000/watchy/sock
+  Socket    /run/user/1000/watchgoose/sock
   Log       standard error, not a file
-  Settings  all defaults, because there was no ~/.config/watchy/config.toml
-  Watches   27,238 of 524,288 used by watchy
+  Settings  all defaults, because there was no ~/.config/watchgoose/config.toml
+  Watches   27,238 of 524,288 used by watchgoose
 
   No directory is watched.
   → To watch one, run:
-      watchy watch PATH
+      watchgoose watch PATH

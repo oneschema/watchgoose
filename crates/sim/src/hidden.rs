@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use watchy_core::{path::RelPath, store::Visibility};
+use watchgoose_core::{path::RelPath, store::Visibility};
 
 #[derive(Clone, Debug)]
 pub(crate) struct Hidden {

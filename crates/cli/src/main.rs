@@ -3,5 +3,5 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    watchy_cli::main()
+    watchgoose_cli::main()
 }

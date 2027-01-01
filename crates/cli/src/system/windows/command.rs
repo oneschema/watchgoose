@@ -19,7 +19,7 @@ use std::{
     process::{Command, ExitStatus},
 };
 use tokio::{process::Child, time::Instant};
-use watchy_types::root_status::RunOutcome;
+use watchgoose_types::root_status::RunOutcome;
 use windows_sys::Win32::{
     Foundation::INVALID_HANDLE_VALUE,
     System::{

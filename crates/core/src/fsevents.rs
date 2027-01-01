@@ -5,12 +5,12 @@
 //! hints, uncovered paths, and background checks.
 //!
 //! FSEvents reports changes in an event stream some time after they happen. For a
-//! barrier, watchy creates an empty _cookie_ file in a directory the stream also watches
+//! barrier, gander creates an empty _cookie_ file in a directory the stream also watches
 //! and waits for its event.
 //!
 //! While macOS is far behind, a cookie's event can arrive before an earlier change's
 //! event, so a query can miss that change (see `docs/design.md`). Some changes never
-//! generate an event, so watchy also registers directories with a kqueue (see
+//! generate an event, so gander also registers directories with a kqueue (see
 //! [`crate::kqueue`]).
 // </llm-prose>
 
@@ -39,7 +39,7 @@ use crate::{
 pub struct Cookie(pub u64);
 
 // <llm-prose>
-/// An FSEvents event, simplified to the cases watchy distinguishes.
+/// An FSEvents event, simplified to the cases gander distinguishes.
 // </llm-prose>
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StreamEvent {

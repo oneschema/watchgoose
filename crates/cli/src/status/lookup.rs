@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 use tokio::{task::JoinHandle, time::timeout};
-use watchy_sys::names_a_directory;
+use watchgoose_sys::names_a_directory;
 
 const LOOKUP_LIMIT: Duration = Duration::from_secs(1);
 pub const NO_ANSWER: &str = "the file system doesn't respond";

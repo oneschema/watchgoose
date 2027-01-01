@@ -196,7 +196,7 @@ impl StuckRestore {
             fs::create_dir(path).expect("directory created");
         }
         let mode = Mode::RUSR | Mode::WUSR;
-        mknodat(CWD, stuck.join(".watchy-test-stuck"), FileType::Fifo, mode, 0)
+        mknodat(CWD, stuck.join(".watchgoose-test-stuck"), FileType::Fifo, mode, 0)
             .expect("FIFO created");
         let state_file = dir.join("state");
         let registry = registry_with_config(UserConfig::default());
@@ -234,7 +234,7 @@ impl StuckRestore {
     /// Writing to the FIFO blocks until the restore of `stuck` reads it.
     // </llm-prose>
     fn release(&self) {
-        fs::write(self.stuck.join(".watchy-test-stuck"), "").expect("FIFO written");
+        fs::write(self.stuck.join(".watchgoose-test-stuck"), "").expect("FIFO written");
     }
 }
 

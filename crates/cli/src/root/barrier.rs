@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use watchy::{Clock as LibraryClock, CrawlReason, LossReason, view::View, wire::Wire};
-use watchy_types::root_status::{EventProblem, WholeTreeReads};
+use gander::{Clock as LibraryClock, CrawlReason, LossReason, view::View, wire::Wire};
+use watchgoose_types::root_status::{EventProblem, WholeTreeReads};
 
 #[derive(Debug, Default)]
 pub(super) struct Losses {
@@ -101,7 +101,7 @@ pub(super) fn describe_loss(reason: &LossReason) -> String {
         }
         LossReason::OutOfMemory => "the system had no memory for some events".to_owned(),
         LossReason::LossUnknown(error) => {
-            format!("watchy can't find out whether the system loses events: {error}")
+            format!("watchgoose can't find out whether the system loses events: {error}")
         }
         LossReason::TimedOut => "events arrive too late".to_owned(),
         LossReason::SystemCall(error) => format!("events can't be read: {error}"),

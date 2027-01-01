@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0
 
 [package]
-name = "watchy-sys"
-description = "System calls for watchy"
+name = "watchgoose-sys"
+description = "System calls for gander"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,7 +15,7 @@ testing = []
 
 [dependencies]
 thiserror.workspace = true
-watchy-core.workspace = true
+watchgoose-core.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
@@ -39,7 +39,7 @@ hegeltest.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
-watchy-sim.workspace = true
+watchgoose-sim.workspace = true
 windows-sys = { workspace = true, features = ["Wdk_System_SystemServices"] }
 
 [lints]

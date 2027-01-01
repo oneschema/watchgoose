@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Implements `watchy doctor` in three stages.
+//! Implements `watchgoose doctor` in three stages.
 //!
 //! 1. `collect` gathers facts.
 //! 2. `checks` evaluates those facts to find problems, kept separate so tests can supply

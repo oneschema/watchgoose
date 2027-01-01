@@ -10,11 +10,11 @@ use crate::{
     pcre::PcrePattern,
     wildmatch::{Automaton, Pattern, SearchLimits},
 };
-use watchy::{
+use gander::{
     FileKind, Stat,
     view::{Forgotten, Stamp, Tick, UnixTime},
 };
-use watchy_sys::CaseSensitivity;
+use watchgoose_sys::CaseSensitivity;
 
 #[derive(Clone, Debug)]
 pub enum Expr {
@@ -81,7 +81,7 @@ impl Expr {
     }
 
     // <llm-prose>
-    /// `Query` needs these clocks because if watchy has forgotten a deletion that
+    /// `Query` needs these clocks because if watchgoose has forgotten a deletion that
     /// happened after one, that `since` term matches every existing file, so the client
     /// needs a complete list.
     // </llm-prose>
@@ -318,9 +318,9 @@ pub(super) enum Operator {
 // <llm-prose>
 /// Whether a file matches an expression or term.
 ///
-/// `Unknown` means watchy lacks the information to decide, such as a file's old size, and
-/// a search counts it as a possible match. `AllOf` takes `min` and `AnyOf` takes `max`,
-/// so the variants must stay in this order.
+/// `Unknown` means watchgoose lacks the information to decide, such as a file's old size,
+/// and a search counts it as a possible match. `AllOf` takes `min` and `AnyOf` takes
+/// `max`, so the variants must stay in this order.
 // </llm-prose>
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Truth {
@@ -403,9 +403,9 @@ impl Horizon {
 mod tests {
     use super::*;
     use crate::{file::testing::empty_version, value::Value};
+    use gander::RelPath;
     use std::time::SystemTime;
-    use watchy::RelPath;
-    use watchy_types::{request::WatchId, units::Unsigned};
+    use watchgoose_types::{request::WatchId, units::Unsigned};
 
     #[test]
     fn a_directory_can_be_empty() {

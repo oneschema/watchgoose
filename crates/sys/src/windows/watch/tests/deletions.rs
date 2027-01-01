@@ -4,7 +4,7 @@
 //! Tests that syncs find deletions, including ones Windows doesn't report.
 //!
 //! ReFS generates no event when a file or directory is deleted while another handle to it
-//! is open. Watchy finds those deletions through the volume's change journal.
+//! is open. Gander finds those deletions through the volume's change journal.
 // </llm-prose>
 
 use super::support::*;

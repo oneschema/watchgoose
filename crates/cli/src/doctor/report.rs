@@ -7,7 +7,7 @@ use super::{
 use crate::display::human;
 use serde::Serialize;
 use std::path::PathBuf;
-use watchy_types::{paths::PathBytes, units::ProcessId};
+use watchgoose_types::{paths::PathBytes, units::ProcessId};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Report {
@@ -77,7 +77,7 @@ pub enum Subject {
 }
 
 // <llm-prose>
-/// Serialized directly into `watchy doctor --json`, so don't rename variants.
+/// Serialized directly into `watchgoose doctor --json`, so don't rename variants.
 // </llm-prose>
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -111,7 +111,7 @@ impl Topic {
             Self::WatchLimit => "Limit on inotify watches",
             Self::InstanceLimit => "Limit on inotify instances",
             Self::Watchman => "The command `watchman`",
-            Self::Programs => "The command `watchy`",
+            Self::Programs => "The command `watchgoose`",
             Self::Settings => "Your settings",
             Self::Directories => "Watched directory",
             Self::UnreadableParts => "Unreadable parts",
@@ -155,9 +155,9 @@ pub enum Fine {
     SettingsInUse,
     LimitUse(LimitUse),
     WatchmanIsThis(PathBuf),
-    WatchmanIsWatchy(PathBuf),
-    WatchyIsThis(PathBuf),
-    NoWatchy { this: PathBuf },
+    WatchmanIsWatchgoose(PathBuf),
+    WatchgooseIsThis(PathBuf),
+    NoWatchgoose { this: PathBuf },
     NoProblems,
     ValidSettings,
     Nothing,
@@ -170,7 +170,7 @@ impl Fine {
             Self::RunningIncompatible => "running",
             Self::SameVersion(version) => return format!("{version}, like this program"),
             Self::NoDirectory => {
-                "it doesn't exist, and watchy hasn't checked whether it can create it"
+                "it doesn't exist, and watchgoose hasn't checked whether it can create it"
             }
             Self::PrivateDirectory => "only you can use it",
             Self::SavedWatches(saved) => {
@@ -185,11 +185,14 @@ impl Fine {
             Self::WatchmanIsThis(path) => {
                 return format!("{} is this program", reader.file(path));
             }
-            Self::WatchmanIsWatchy(path) => {
-                return format!("{} is the same program as `watchy`", reader.file(path));
+            Self::WatchmanIsWatchgoose(path) => {
+                return format!(
+                    "{} is the same program as `watchgoose`",
+                    reader.file(path)
+                );
             }
-            Self::WatchyIsThis(path) => return reader.file(path),
-            Self::NoWatchy { this } => {
+            Self::WatchgooseIsThis(path) => return reader.file(path),
+            Self::NoWatchgoose { this } => {
                 return format!("not in `PATH`. This program is {}", reader.file(this));
             }
             Self::NoProblems => "no problems found",

@@ -78,7 +78,7 @@ fn only_a_client_that_asks_hears_of_changes_without_files() {
     for (relative_root, asks) in [("", false), ("", true), ("src", false), ("src", true)]
     {
         let mut client = daemon.connect();
-        let required = json!({"required": ["watchy_directory_changes"]});
+        let required = json!({"required": ["watchgoose_directory_changes"]});
         let answer = client.send(&json!(["version", required]));
         assert_eq!(answer.get("error"), None, "{answer}");
         let root = watched_root(&mut client);
@@ -86,7 +86,7 @@ fn only_a_client_that_asks_hears_of_changes_without_files() {
         fs::create_dir_all(&dir).expect("directory created");
         let query = json!({
             "relative_root": relative_root, "expression": ["suffix", "c"], "fields": ["name"],
-            "watchy_directory_changes": asks,
+            "watchgoose_directory_changes": asks,
         });
         client.subscribe(&root, "sources", &query);
         fs::write(dir.join("x.txt"), "").expect("file written");

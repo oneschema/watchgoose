@@ -4,15 +4,15 @@ use crate::{
     names::{CursorName, NameTooLong},
     value::{Object, Value, object},
 };
+use gander::view::{Tick, UnixTime};
 use std::{
     fmt,
     str::FromStr,
     time::{SystemTime, UNIX_EPOCH},
 };
 use thiserror::Error;
-use watchy::view::{Tick, UnixTime};
-use watchy_scm::{InvalidRevision, Revision};
-use watchy_types::{
+use watchgoose_scm::{InvalidRevision, Revision};
+use watchgoose_types::{
     request::WatchId,
     units::{ProcessId, Unsigned},
 };

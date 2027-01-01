@@ -21,6 +21,11 @@ use crate::{
     states::{Departure, StateId, States},
     value::Value,
 };
+use gander::{
+    Clock as LibraryClock, SyncMode, Wait, WaitOutcome,
+    mailbox::Inbox,
+    view::{Failing, Tick, View},
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt, mem,
@@ -35,12 +40,7 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
-use watchy::{
-    Clock as LibraryClock, SyncMode, Wait, WaitOutcome,
-    mailbox::Inbox,
-    view::{Failing, Tick, View},
-};
-use watchy_types::root_status::{
+use watchgoose_types::root_status::{
     self as status, EventProblem, QueryStatus, Subscription,
 };
 

@@ -12,6 +12,7 @@ use crate::{
     rows::RowName,
     value::Value,
 };
+use gander::{RelPath, SyncMode, view::Tick};
 use rustix::process::geteuid;
 use std::{
     collections::BTreeMap,
@@ -20,7 +21,6 @@ use std::{
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use watchy::{RelPath, SyncMode, view::Tick};
 
 #[test]
 fn a_trigger_from_before_a_forgotten_deletion_gets_everything() {
@@ -189,7 +189,7 @@ fn a_root_that_cant_be_listed_loses_no_files() {
 }
 
 // <llm-prose>
-// Once watchy can no longer use the clock in a `since` term, that term matches every
+// Once watchgoose can no longer use the clock in a `since` term, that term matches every
 // file, so `old` starts matching without changing.
 // </llm-prose>
 #[test]
@@ -269,9 +269,9 @@ fn a_complete_list_comes_once_on_a_quiet_root() {
 }
 
 // <llm-prose>
-// If a client passes a clock with a tick watchy hasn't reached yet, watchy mustn't treat
-// it as unusable. Doing so would match every file until the tick caught up, when
-// unchanged files would silently stop matching without appearing in a delta.
+// If a client passes a clock with a tick watchgoose hasn't reached yet, watchgoose
+// mustn't treat it as unusable. Doing so would match every file until the tick caught up,
+// when unchanged files would silently stop matching without appearing in a delta.
 // </llm-prose>
 #[test]
 fn a_future_clock_in_an_expression_means_the_same_when_it_has_passed() {

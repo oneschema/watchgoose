@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{DAY, HOUR, by_default, bytes, in_home, watch_limit};
-use watchy_types::{
+use watchgoose_types::{
     config::{ConfigFile, DaemonConfig, DaemonSettings, FullCrawls},
     daemon_status::{DaemonStatus, LogTarget, ProcessMemory},
     paths::PathBytes,
@@ -20,10 +20,10 @@ pub fn daemon(roots: Vec<RootStatus>) -> DaemonStatus {
             peak: ByteSize(90_000_000),
         }),
         socket: Some(socket()),
-        log: LogTarget::File(Some(in_home(".local/state/watchy/log"))),
+        log: LogTarget::File(Some(in_home(".local/state/watchgoose/log"))),
         config: DaemonConfig {
             file: Some(ConfigFile {
-                path: Some(in_home(".config/watchy/config.toml")),
+                path: Some(in_home(".config/watchgoose/config.toml")),
                 exists: true,
             }),
             settings: DaemonSettings {
@@ -43,14 +43,14 @@ pub fn daemon(roots: Vec<RootStatus>) -> DaemonStatus {
 }
 
 pub fn socket() -> PathBytes {
-    bytes("/run/user/1000/watchy/sock")
+    bytes("/run/user/1000/watchgoose/sock")
 }
 
 pub fn daemon_without_files() -> DaemonStatus {
     let mut daemon = daemon(Vec::new());
     daemon.log = LogTarget::Stderr;
     daemon.config.file = Some(ConfigFile {
-        path: Some(in_home(".config/watchy/config.toml")),
+        path: Some(in_home(".config/watchgoose/config.toml")),
         exists: false,
     });
     daemon

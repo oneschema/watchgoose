@@ -6,7 +6,7 @@ use rustix::{
     io::Errno as RawErrno,
 };
 use std::{fs::File, io, path::Path};
-use watchy_core::stat::Stat;
+use watchgoose_core::stat::Stat;
 
 // <llm-prose>
 /// Opens `path` for reading, expecting a regular file.

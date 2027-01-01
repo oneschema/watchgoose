@@ -5,16 +5,16 @@ name: Release
 # <llm-prose>
 # The order of the jobs matters if one of them fails:
 #
-# 1. The libraries go to crates.io first, because `watchy-cli` depends on them.
+# 1. The libraries go to crates.io first, because `watchgoose-cli` depends on them.
 # 2. The GitHub release stays a draft until all archives are in it, because a public release can't
 #    be changed.
-# 3. `watchy-cli` goes to crates.io last, because `cargo binstall` then looks for the archives.
+# 3. `watchgoose-cli` goes to crates.io last, because `cargo binstall` then looks for the archives.
 #
 # Each job can run again after a failure.
 # </llm-prose>
 on:
   push:
-    tags: ["watchy-*"]
+    tags: ["watchgoose-*"]
   # <llm-prose>
   # GitHub sometimes drops the event of a tag. To start the workflow by hand, run
   # `gh workflow run release.yml --ref TAG`.
@@ -98,7 +98,7 @@ jobs:
       - uses: taiki-e/create-gh-release-action@eba8ea96c86cca8a37f1b56e94b4d13301fba651 # v1.11.0
         if: steps.check-release.outputs.exists != 'true'
         with:
-          prefix: watchy
+          prefix: watchgoose
           changelog: CHANGELOG.md
           title: $prefix $version
           branch: main
@@ -168,7 +168,7 @@ jobs:
         run: brew install b2sum
       - uses: taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6 # v1.30.2
         with:
-          bin: watchy
+          bin: watchgoose
           archive: $tag-$target
           build-tool: ${{ matrix.build-tool }}
           target: ${{ matrix.build-target }}
@@ -196,7 +196,7 @@ jobs:
         run: |
           mkdir -p target/unsigned target/signed
           cd target/unsigned
-          cp "../$TARGET/release/watchy.exe" .
+          cp "../$TARGET/release/watchgoose.exe" .
           curl -LsSfO "https://github.com/nextest-rs/mukti/releases/download/verpatch-1.0.10/verpatch-bin-1.0.10.zip"
           7z x verpatch-bin-1.0.10.zip
       - name: Add the version to the program
@@ -207,15 +207,15 @@ jobs:
           VERSION: ${{ needs.config.outputs.version }}
         run: |
           cd target/unsigned
-          .\verpatch.exe /va .\watchy.exe $env:VERSION /high /pv $env:VERSION `
-            /s product "watchy" /s "(c)" "(c) The watchy Contributors. License: MPL-2.0"
+          .\verpatch.exe /va .\watchgoose.exe $env:VERSION /high /pv $env:VERSION `
+            /s product "watchgoose" /s "(c)" "(c) The watchgoose Contributors. License: MPL-2.0"
       - name: Upload the unsigned program
         id: unsigned
         if: env.SIGN == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}-unsigned
-          path: target/unsigned/watchy.exe
+          path: target/unsigned/watchgoose.exe
       - name: Sign the program
         if: env.SIGN == 'true'
         uses: signpath/github-action-submit-signing-request@b9d91eadd323de506c0c81cf0c7fe7438f3360fd # v2.2
@@ -237,7 +237,7 @@ jobs:
         run: ./scripts/release/archive-windows.sh
 
   publish:
-    name: Publish the release, its metadata, and watchy-cli
+    name: Publish the release, its metadata, and watchgoose-cli
     needs: [config, archives]
     permissions:
       id-token: write # for trusted publishing
@@ -248,7 +248,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          path: watchy
+          path: watchgoose
       # <llm-prose>
       # These come before the release is public, so that a missing token stops the job while the
       # release is still a draft.
@@ -283,7 +283,7 @@ jobs:
           curl -LsSf "https://github.com/nextest-rs/mukti/releases/download/mukti-bin-${MUKTI_VERSION}/mukti-bin-${MUKTI_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
             | tar xzf - -C ~/bin
       - name: Make the GitHub release public
-        working-directory: watchy
+        working-directory: watchgoose
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -296,7 +296,7 @@ jobs:
           ARCHIVE_PREFIX: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
           BASE_URL: ${{ needs.config.outputs.release-meta-base-url }}
           DOCS_URL: ${{ needs.config.outputs.docs-url }}
-        run: MUKTI=~/bin/mukti-bin ../watchy/scripts/release/update-release-meta.sh
+        run: MUKTI=~/bin/mukti-bin ../watchgoose/scripts/release/update-release-meta.sh
       - name: Push the release metadata
         working-directory: release-meta
         env:
@@ -313,8 +313,8 @@ jobs:
             git commit -m "Update release metadata for $TAG"
             git push origin HEAD:main
           fi
-      - name: Publish watchy-cli
-        working-directory: watchy
+      - name: Publish watchgoose-cli
+        working-directory: watchgoose
         run: ./scripts/release/publish.sh program
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

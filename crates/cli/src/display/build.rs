@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::time::{Clock, local_time};
-use watchy_types::stat::Timestamp;
+use watchgoose_types::stat::Timestamp;
 
 pub fn build(version: &str, modified: Option<Timestamp>, clock: &Clock) -> String {
     match modified.and_then(|modified| development_build(modified, clock)) {

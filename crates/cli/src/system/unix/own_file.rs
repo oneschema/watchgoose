@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::system::{Lost, is_missing};
+use gander::{DeviceId, FileId, Ino};
 use std::{
     fs::{self, File, Metadata},
     io,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
-use watchy::{DeviceId, FileId, Ino};
 
 // <llm-prose>
 /// A file the daemon created or locked that others find by path.

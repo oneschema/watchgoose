@@ -8,7 +8,7 @@ use super::{
 };
 use owo_colors::Style;
 use std::{cmp::Reverse, fmt, time::Duration};
-use watchy_types::{
+use watchgoose_types::{
     root_status::{UnreadablePaths, WatchedRoot},
     uncovered::{LookedAtBy, UncoveredExample, UncoveredGroup, UncoveredReason},
 };
@@ -104,16 +104,16 @@ impl<'a> PathGroup<'a> {
             LookedAtBy::QueriesAndChecks => {
                 let mut text = match (has_unreadable, self.groups.len()) {
                     (false, _) => format!(
-                        "Watchy looks at {them} itself before each response, so responses can \
-                         take longer."
+                        "Watchgoose looks at {them} itself before each response, so \
+                         responses can take longer."
                     ),
                     (true, 1) => format!(
-                        "Responses lack what watchy can't read. It looks at {them} again \
-                         before each response."
+                        "Responses lack what watchgoose can't read. It looks at {them} \
+                         again before each response."
                     ),
                     (true, _) => format!(
-                        "Watchy looks at {them} before each response. Responses can take \
-                         longer, and lack what watchy can't read."
+                        "Watchgoose looks at {them} before each response. Responses can \
+                         take longer, and lack what watchgoose can't read."
                     ),
                 };
                 if !(self.root.subscriptions.is_empty() && self.root.triggers.is_empty())
@@ -126,8 +126,8 @@ impl<'a> PathGroup<'a> {
                 text
             }
             LookedAtBy::OnlyChecks => format!(
-                "Watchy only looks at {them} in a check, so responses can miss a change until \
-                 then. The pause between checks is {pause}."
+                "Watchgoose only looks at {them} in a check, so responses can miss a \
+                 change until then. The pause between checks is {pause}."
             ),
         }
     }

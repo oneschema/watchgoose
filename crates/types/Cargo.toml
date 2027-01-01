@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0
 
 [package]
-name = "watchy-types"
-description = "Types that watchy's daemon and its clients share"
+name = "watchgoose-types"
+description = "Types that watchgoose's daemon and its clients share"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,7 +13,7 @@ publish.workspace = true
 [dependencies]
 serde_bser.workspace = true
 thiserror.workspace = true
-watchy-types-versions.workspace = true
+watchgoose-types-versions.workspace = true
 
 [lints]
 workspace = true

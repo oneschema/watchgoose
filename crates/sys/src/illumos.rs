@@ -23,7 +23,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use watchy_core::{
+use watchgoose_core::{
     dirs::{DirSys, Entry, EventSupport, Found},
     errno::Errno,
     path::{Name, RelPath},
@@ -164,7 +164,7 @@ impl IllumosPort {
         let capacity = max_port_events()?.min(limit_before);
         // <llm-prose>
         // Without `/proc` (for example, in a chroot), `path_to` falls back to the full
-        // path, which may resolve to the wrong file, so watchy doesn't rely on events
+        // path, which may resolve to the wrong file, so gander doesn't rely on events
         // alone.
         // </llm-prose>
         let has_proc =
@@ -239,7 +239,7 @@ impl IllumosPort {
     // <llm-prose>
     /// `port_associate` takes a path rather than a descriptor. With `FoundBy::Directory`,
     /// we go through `/proc/self/fd` to `target.dir` because the full path may now
-    /// resolve to a different file than the one watchy statted.
+    /// resolve to a different file than the one gander statted.
     // </llm-prose>
     fn path_to(&self, target: &Target<'_, OwnedFd>) -> CString {
         let Target { dir, name, path } = target;
@@ -388,7 +388,7 @@ impl PortSys<OwnedFd> for IllumosPort {
 }
 
 // <llm-prose>
-/// Watchy checks only `/etc/mnttab`'s mtime, which changes on a mount or unmount even if
+/// Gander checks only `/etc/mnttab`'s mtime, which changes on a mount or unmount even if
 /// the event port dropped the event, and on `zfs rollback`, which generates no events.
 // </llm-prose>
 fn open_mount_table() -> Result<OwnedFd, Errno> {

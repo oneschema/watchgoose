@@ -1,4 +1,4 @@
-✓ watchy has stopped
+✓ watchgoose has stopped
 
 
-• watchy wasn't running
+• watchgoose wasn't running

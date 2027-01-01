@@ -13,11 +13,11 @@ use crate::{
     utf8::LeftOut,
     value::{Object, Value, add_warning},
 };
+use gander::SyncMode;
 use std::{
     borrow::Cow,
     path::{Path, PathBuf},
 };
-use watchy::SyncMode;
 
 // <llm-prose>
 /// This option avoids creating a new watch when another watch already reports the

@@ -35,9 +35,9 @@ use crate::{
     sysctl::{InotifyLimit, Way},
     system::DirectoryState,
 };
+use gander::RelPath;
 use std::{path::PathBuf, slice::from_ref};
-use watchy::RelPath;
-use watchy_types::{
+use watchgoose_types::{
     config::{DaemonConfig, IgnoreRule, IgnoreSource, IgnoredPart},
     daemon_status::DaemonStatus,
     hello::Incompatible,
@@ -46,7 +46,7 @@ use watchy_types::{
     units::{Millis, ProcessId},
 };
 
-const STARTED_BY_WATCHY: DaemonProcess = DaemonProcess {
+const STARTED_BY_WATCHGOOSE: DaemonProcess = DaemonProcess {
     id: Some(ProcessId(41_327)),
     was_replaced: false,
     has_our_args: true,
@@ -57,7 +57,7 @@ const MODIFIED: Timestamp = Timestamp { secs: 1_798_590_000, nanos: 0 };
 fn running(status: DaemonStatus) -> Daemon {
     Daemon::Running {
         status: Box::new(status),
-        process: STARTED_BY_WATCHY,
+        process: STARTED_BY_WATCHGOOSE,
         save_warning: None,
     }
 }
@@ -94,7 +94,7 @@ fn healthy() -> Facts {
 }
 
 fn with_roots(roots: Vec<RootStatus>) -> Facts {
-    let this = "/home/user/.local/bin/watchy";
+    let this = "/home/user/.local/bin/watchgoose";
     let status = daemon(roots.clone());
     Facts {
         program_modified: Ok(None),
@@ -116,7 +116,7 @@ fn with_roots(roots: Vec<RootStatus>) -> Facts {
         }),
         programs: Ok(Programs {
             this: PathBuf::from(this),
-            watchy: program(this, ProgramKind::ThisProgram),
+            watchgoose: program(this, ProgramKind::ThisProgram),
             watchman: program("/home/user/.local/bin/watchman", ProgramKind::ThisProgram),
         }),
         lost_restriction: Ok(None),
@@ -228,7 +228,7 @@ fn the_daemon() {
                 program_version: "0.1.0".to_owned(),
                 daemon_version: "0.1.0".to_owned(),
             },
-            process: DaemonProcess { was_replaced, ..STARTED_BY_WATCHY },
+            process: DaemonProcess { was_replaced, ..STARTED_BY_WATCHGOOSE },
             program_modified: Some(Timestamp { secs: 1_798_500_000, nanos: 0 }),
         })
     };
@@ -242,7 +242,7 @@ fn the_daemon() {
         process: DaemonProcess {
             was_replaced: true,
             has_our_args: false,
-            ..STARTED_BY_WATCHY
+            ..STARTED_BY_WATCHGOOSE
         },
         save_warning: None,
     });
@@ -259,7 +259,7 @@ fn the_daemon() {
         daemon_is(Daemon::SeesOtherFiles),
         daemon_is(Daemon::OtherProgram {
             socket: PathBuf::from("/tmp/sock"),
-            answer: "unknown command watchy-hello".to_owned(),
+            answer: "unknown command watchgoose-hello".to_owned(),
         }),
         other_build(true),
         other_build(false),
@@ -270,7 +270,7 @@ fn the_daemon() {
         changed(|facts| {
             let other = |process, socket| OtherDaemon {
                 process: ProcessId(process),
-                program: bytes("/opt/old/watchy"),
+                program: bytes("/opt/old/watchgoose"),
                 socket,
             };
             let socket = Some(bytes("/tmp/my `test`/sock"));
@@ -285,7 +285,7 @@ fn only_an_older_daemon_should_be_restarted() {
     let found = |version: &str, was_replaced| {
         let status =
             DaemonStatus { daemon_version: version.to_owned(), ..daemon(Vec::new()) };
-        let process = DaemonProcess { was_replaced, ..STARTED_BY_WATCHY };
+        let process = DaemonProcess { was_replaced, ..STARTED_BY_WATCHGOOSE };
         let daemon =
             Daemon::Running { status: Box::new(status), process, save_warning: None };
         problems(&changed(|facts| facts.daemon = daemon))
@@ -408,7 +408,7 @@ fn no_advice_to_restart_leaves_out_an_obstacle() {
             |facts| {
                 facts.daemon = Daemon::Incompatible {
                     error: other_development_build(),
-                    process: STARTED_BY_WATCHY,
+                    process: STARTED_BY_WATCHGOOSE,
                     program_modified: None,
                 };
             },
@@ -472,10 +472,10 @@ fn config_in(facts: &mut Facts) -> &mut DaemonConfig {
 #[test]
 fn files_and_settings() {
     let directory = |state| changed(|facts| facts.state_directory = Some(Ok(state)));
-    let path = || PathBuf::from("/home/user/.local/state/watchy/user-state");
+    let path = || PathBuf::from("/home/user/.local/state/watchgoose/user-state");
     let cant_save = |warning: &str| Daemon::Running {
         status: Box::new(daemon(Vec::new())),
-        process: STARTED_BY_WATCHY,
+        process: STARTED_BY_WATCHGOOSE,
         save_warning: Some(warning.to_owned()),
     };
     let facts = [
@@ -503,13 +503,14 @@ fn files_and_settings() {
         }),
         changed(|facts| {
             facts.saved_watches = Ok(SavedPaths::Newer(NewerState {
-                path: "/home/user/.local/state/watchy/state".into(),
+                path: "/home/user/.local/state/watchgoose/state".into(),
                 found: "format 2".to_owned(),
             }));
         }),
         changed(|facts| {
-            facts.config =
-                Ok(Err("in /home/user/.config/watchy/config.toml, line 1".to_owned()));
+            facts.config = Ok(Err(
+                "in /home/user/.config/watchgoose/config.toml, line 1".to_owned(),
+            ));
         }),
         changed(|facts| {
             let config = config_in(facts);
@@ -604,11 +605,11 @@ fn the_new_limit_has_room_for_what_was_refused_and_is_only_set_once() {
 
 #[test]
 fn programs() {
-    const THIS: &str = "/opt/new/watchy";
-    let with = |watchy: Option<Program>, watchman| {
+    const THIS: &str = "/opt/new/watchgoose";
+    let with = |watchgoose: Option<Program>, watchman| {
         changed(|facts| {
             let this = PathBuf::from(THIS);
-            facts.programs = Ok(Programs { this, watchy, watchman });
+            facts.programs = Ok(Programs { this, watchgoose, watchman });
         })
     };
     let this = || program(THIS, ProgramKind::ThisProgram);
@@ -616,17 +617,17 @@ fn programs() {
     let facts = [
         with(this(), None),
         with(this(), watchman(ProgramKind::Watchman)),
-        with(this(), watchman(ProgramKind::OtherWatchy)),
+        with(this(), watchman(ProgramKind::OtherWatchgoose)),
         with(this(), watchman(ProgramKind::Other)),
         with(
-            program("/usr/bin/watchy", ProgramKind::OtherWatchy),
-            watchman(ProgramKind::SameAsWatchy),
+            program("/usr/bin/watchgoose", ProgramKind::OtherWatchgoose),
+            watchman(ProgramKind::SameAsWatchgoose),
         ),
         Facts {
             daemon: Daemon::NotRunning,
-            ..with(program("/usr/bin/watchy", ProgramKind::OtherWatchy), this())
+            ..with(program("/usr/bin/watchgoose", ProgramKind::OtherWatchgoose), this())
         },
-        with(program("/usr/bin/watchy", ProgramKind::Other), this()),
+        with(program("/usr/bin/watchgoose", ProgramKind::Other), this()),
         with(None, this()),
     ];
     check("doctor-programs", WIDTH, write_report, &reports(&facts));

@@ -52,7 +52,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use watchy_core::{
+use watchgoose_core::{
     dirs::{DirSys, Entry, EventSupport, Found},
     errno::Errno,
     fsevents::{Cookie, StreamEvent, StreamSys, Wait},
@@ -91,7 +91,7 @@ const NAME_CHANGED: u32 = kFSEventStreamEventFlagItemCreated
     | kFSEventStreamEventFlagItemCloned;
 // <llm-prose>
 // These flags mean another file system may now sit at the path. Its files can have the
-// same inode numbers and timestamps as the old ones, so watchy treats everything at and
+// same inode numbers and timestamps as the old ones, so gander treats everything at and
 // below the path as changed.
 // </llm-prose>
 const MOUNT_CHANGED: u32 = kFSEventStreamEventFlagMount
@@ -450,7 +450,8 @@ impl CookieDir {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         loop {
             let number = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = parent.join(format!("watchy-cookies-{}-{number}", process::id()));
+            let path =
+                parent.join(format!("watchgoose-cookies-{}-{number}", process::id()));
             match Self::make(&path) {
                 Ok(()) => return Ok(Self { path, not_removed: Vec::new() }),
                 // <llm-prose>
@@ -689,7 +690,7 @@ impl RawStream {
         // `None` creates a _serial_ queue that runs one closure at a time in order, which
         // `RawStream::drop` and `Received::note_overflow` rely on.
         // </llm-prose>
-        let queue = DispatchQueue::new("watchy.fsevents", None);
+        let queue = DispatchQueue::new("watchgoose.fsevents", None);
         let mut raw = Self { stream, queue, context, started: false };
         // <llm-prose>
         // SAFETY: `stream` is non-null and therefore valid, and `raw.queue` stays alive

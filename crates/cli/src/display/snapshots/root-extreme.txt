@@ -5,18 +5,19 @@
 
   ▲ The system lost events 18,446,744,073,709,551,615 times, most recently just
     now
-    Events couldn't be read: Permission denied (os error 13). Watchy reads the
-    whole tree again when this happens, so the next query can be slow.
+    Events couldn't be read: Permission denied (os error 13). Watchgoose reads
+    the whole tree again when this happens, so the next query can be slow.
 
   ▲ 18,446,744,073,709,551,615 paths may change without a report from the system
-    Watchy looks at them before each response. Responses can take longer, and
-    lack what watchy can't read. Subscriptions and triggers hear about such
-    changes after the next check. The pause between checks is 292,471,208 years.
+    Watchgoose looks at them before each response. Responses can take longer,
+    and lack what watchgoose can't read. Subscriptions and triggers hear about
+    such changes after the next check. The pause between checks is 292,471,208
+    years.
     ▲ 18,446,744,073,709,551,615  can't be watched, because the system's limit
                                   is reached
                                   → The limit is 524,288. To see what you can do
                                     about it, run:
-                                      watchy doctor
+                                      watchgoose doctor
     ▲ 18,446,744,073,709,551,615  can't be watched: Permission denied (os error
                                   13)
     ▲ 18,446,744,073,709,551,615  can't be read
@@ -29,7 +30,7 @@
                                   change
     • 18,446,744,073,709,551,615  have or had several hard links
     • 18,446,744,073,709,551,615  have something mounted on top
-    • 18,446,744,073,709,551,615  kept changing while watchy was reading
+    • 18,446,744,073,709,551,615  kept changing while watchgoose was reading
 
   Events    inotify
             lost 18,446,744,073,709,551,615 times, most recently just now
@@ -59,13 +60,13 @@
             and 995 more
 
   • 18,446,744,073,709,551,615 paths may change without a report from the system
-    Watchy only looks at them in a check, so responses can miss a change until
-    then. The pause between checks is 292,471,208 years.
-    • 18,446,744,073,709,551,615  may have been changing when watchy began to
-                                  watch them
+    Watchgoose only looks at them in a check, so responses can miss a change
+    until then. The pause between checks is 292,471,208 years.
+    • 18,446,744,073,709,551,615  may have been changing when watchgoose began
+                                  to watch them
     • 18,446,744,073,709,551,615  are beyond the limit on open directories
                                   → If that is too late for you, raise
-                                    `max-open-directories` in watchy's
+                                    `max-open-directories` in watchgoose's
                                     `config.toml`.
     • 18,446,744,073,709,551,615  are on a drive that doesn't report every
                                   deletion

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! On Windows, watchy uses only checks of the file, because an open file handle would
+//! On Windows, gander uses only checks of the file, because an open file handle would
 //! prevent renaming directories above the file.
 // </llm-prose>
 
@@ -13,7 +13,7 @@ use std::{
     fs::OpenOptions,
     os::windows::{ffi::OsStringExt, fs::OpenOptionsExt},
 };
-use watchy_core::{
+use watchgoose_core::{
     errno::Errno,
     file_watch::{
         EventsLost, FileEvent, FilePath, FileQueue, FileSys, LastLink, Opened, Rules,

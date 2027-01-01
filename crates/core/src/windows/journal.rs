@@ -322,7 +322,7 @@ pub struct JournalBatch {
 }
 
 // <llm-prose>
-/// The parts of a change journal record watchy uses: the file and a parent directory.
+/// The parts of a change journal record gander uses: the file and a parent directory.
 ///
 /// Journal records don't include paths. For a name change, `parent` is the directory the
 /// name is or was in. For a change to a file's contents or attributes, `parent` is the

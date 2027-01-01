@@ -6,8 +6,8 @@ use crate::{
     user_config::UserConfig,
     utf8::AcceptedStrings,
 };
-use watchy::wire::Wire;
-use watchy_types::config::{
+use gander::wire::Wire;
+use watchgoose_types::config::{
     ConfigFile, DaemonConfig, DaemonSettings, FullCrawls, RootConfig, Setting,
     SettingSource,
 };
@@ -36,9 +36,9 @@ pub fn daemon_config(user: &UserConfig, accepted: AcceptedStrings) -> DaemonConf
                 user,
                 "full-crawls",
                 match full_crawls {
-                    watchy::FullCrawls::Refuse => FullCrawls::Refuse,
-                    watchy::FullCrawls::AllowNested => FullCrawls::AllowNested,
-                    watchy::FullCrawls::Allow => FullCrawls::Allow,
+                    gander::FullCrawls::Refuse => FullCrawls::Refuse,
+                    gander::FullCrawls::AllowNested => FullCrawls::AllowNested,
+                    gander::FullCrawls::Allow => FullCrawls::Allow,
                 },
             ),
             idle_timeout_ms: user_setting(
@@ -104,7 +104,7 @@ pub fn project_config(config: &config::RootConfig, settings: &Settings) -> RootC
     RootConfig {
         always_crawl: Setting {
             value: always_crawl,
-            source: source_or_user("watchy_always_crawl", "always-crawl"),
+            source: source_or_user("watchgoose_always_crawl", "always-crawl"),
         },
         content_hash_max_items: Setting {
             value: max_hashes as u64,

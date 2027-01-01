@@ -15,8 +15,8 @@ use crate::{
     value::Value,
     wildmatch::{Options, Pattern, Scope},
 };
-use watchy::FileKind;
-use watchy_sys::CaseSensitivity;
+use gander::FileKind;
+use watchgoose_sys::CaseSensitivity;
 
 pub const TERMS: &[&str] = &[
     "allof", "anyof", "dirname", "empty", "exists", "false", "idirname", "imatch",
@@ -372,12 +372,12 @@ mod tests {
         *,
     };
     use crate::{caller::Caller, clock::Era, filename::FileName};
-    use std::time::SystemTime;
-    use watchy::{
+    use gander::{
         RelPath,
         view::{Forgotten, Tick},
     };
-    use watchy_types::{request::WatchId, units::Unsigned};
+    use std::time::SystemTime;
+    use watchgoose_types::{request::WatchId, units::Unsigned};
 
     fn parse_pcre(pattern: &str) -> Result<Expr, CommandError> {
         let term = ["pcre", pattern].into_iter().map(Value::text).collect();

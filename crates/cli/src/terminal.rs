@@ -16,7 +16,7 @@ use std::{
     io::IsTerminal,
     time::{SystemTime, UNIX_EPOCH},
 };
-use watchy_types::{paths::PathBytes, stat::Timestamp};
+use watchgoose_types::{paths::PathBytes, stat::Timestamp};
 
 const DEFAULT_WIDTH: usize = 80;
 

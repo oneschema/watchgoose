@@ -3,7 +3,7 @@
 use super::{Automaton, SearchLimits};
 use crate::error::CommandError;
 use thiserror::Error;
-use watchy_sys::CaseSensitivity;
+use watchgoose_sys::CaseSensitivity;
 
 // <llm-prose>
 /// Matching client-supplied patterns takes time proportional to pattern length times path

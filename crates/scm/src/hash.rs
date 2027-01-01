@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::id::ObjectId;
+use gander::{FileKind, PathState, RelPath, view::Tick};
 use sha1::{
     Sha1,
     digest::{Digest, Output},
@@ -10,7 +11,6 @@ use sha2::Sha256;
 use std::os::unix::ffi::OsStrExt;
 use std::{borrow::Cow, io, path::Path};
 use tokio_util::sync::CancellationToken;
-use watchy::{FileKind, PathState, RelPath, view::Tick};
 
 // <llm-prose>
 /// Git's hashes from the last comparison.

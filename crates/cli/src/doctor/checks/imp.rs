@@ -4,7 +4,7 @@ use crate::doctor::{
     facts::{Facts, Known},
     report::{Check, Finding, Report, Topic},
 };
-use watchy_types::{root_status::WatchedRoot, uncovered::UncoveredReason};
+use watchgoose_types::{root_status::WatchedRoot, uncovered::UncoveredReason};
 
 impl Facts {
     pub fn check(&self) -> Report {

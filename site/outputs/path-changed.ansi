@@ -1,7 +1,7 @@
-$ watchy path-status notes.txt
-[34;1m•[0m [1m~/project/notes.txt[0m [34;1mhas changed since watchy looked[0m
+$ watchgoose path-status notes.txt
+[34;1m•[0m [1m~/project/notes.txt[0m [34;1mhas changed since watchgoose looked[0m
   A file in ~/project · no change found for 3 minutes
 
-  The disk differs from watchy's view. A query may still miss this change.
-  [2mSize[0m           [2mwatchy[0m [34;1m5 bytes[0m
+  The disk differs from watchgoose's view. A query may still miss this change.
+  [2mSize[0m           [2mwatchgoose[0m [34;1m5 bytes[0m
                  [2mdisk[0m   [34;1m6 bytes[0m

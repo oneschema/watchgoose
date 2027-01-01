@@ -12,7 +12,7 @@ use super::{
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::fmt;
-use watchy_types::{
+use watchgoose_types::{
     daemon_status::DaemonStatus,
     root_status::{RootState, RootStatus},
 };
@@ -38,7 +38,7 @@ pub fn write_overview(
             let mut page = Page::new(out, options);
             let styles = page.styles();
             let headline = Text::new()
-                .words(styles.heading, "watchy")
+                .words(styles.heading, "watchgoose")
                 .words(styles.note, "isn't running");
             page.line(page.marked(0, Level::Note), &headline)?;
             let start = options.shell.start();
@@ -83,6 +83,6 @@ fn write_daemon(page: &mut Page<'_>, daemon: &DaemonStatus) -> fmt::Result {
 }
 
 fn suggest(page: &mut Page<'_>, purpose: &str, command: &'static str) -> fmt::Result {
-    let command = page.watchy(&[Arg::Is(command)]);
+    let command = page.watchgoose(&[Arg::Is(command)]);
     page.action(2, &format!("{purpose}, run `{command}`."))
 }

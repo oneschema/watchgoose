@@ -6,11 +6,11 @@ use crate::{
     query::generators::Depth,
     search::{Search, imp::Reason},
 };
-use std::collections::BTreeMap;
-use watchy::{
+use gander::{
     FileKind, PathRef, RelPath,
     view::{View, Which},
 };
+use std::collections::BTreeMap;
 
 pub(super) const MAX_BATCH_LEN: usize = 64 * 1024;
 

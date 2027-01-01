@@ -33,8 +33,9 @@ use std::{fs, io::Write};
 use tempfile::NamedTempFile;
 
 pub const NO_HOME: &str = "can't find your home directory. Set $HOME in your environment";
-pub const OTHER_SETTINGS: &str = "the installed service has other settings, such as another PATH. To replace it, run `watchy \
-     uninstall`, and then `watchy install`";
+pub const OTHER_SETTINGS: &str = "the installed service has other settings, such as \
+     another PATH. To replace it, run `watchgoose uninstall`, and then `watchgoose \
+     install`";
 pub const RETRY: Duration = Duration::from_millis(200);
 
 // <llm-prose>
@@ -47,7 +48,7 @@ pub fn check_location(location: &Location) -> Result<(), String> {
     let problem = if location.socket.is_some() || location.test_state_dir.is_some() {
         "the service always uses the default socket. Leave out `--socket` and `--test-state-dir`"
     } else if is_in_container() {
-        "a container can't have a service of its own. Run `watchy start` instead"
+        "a container can't have a service of its own. Run `watchgoose start` instead"
     } else {
         return Ok(());
     };
@@ -84,7 +85,7 @@ impl Settings {
             ("XDG_STATE_HOME", state_home().ok_or(NO_HOME)?.into()),
         ]);
         // <llm-prose>
-        // Watchy itself doesn't read `XDG_CONFIG_HOME` on Windows, but Git does.
+        // Watchgoose itself doesn't read `XDG_CONFIG_HOME` on Windows, but Git does.
         // </llm-prose>
         #[cfg(windows)]
         environment
@@ -132,8 +133,8 @@ pub fn check_no_daemon(lock: &Path) -> Result<(), String> {
     match lock_owner(lock) {
         LockOwner::Nobody => Ok(()),
         LockOwner::Daemon(owner) => Err(format!(
-            "a daemon that isn't the service is running{}. Stop it with `watchy stop`, and try \
-             again",
+            "a daemon that isn't the service is running{}. Stop it with `watchgoose \
+             stop`, and try again",
             in_parentheses(owner)
         )),
     }
@@ -188,7 +189,7 @@ pub fn failed_installation(error: &str, removed: Result<(), String>) -> String {
         Ok(()) => format!("{error}\n\nThe service isn't installed"),
         Err(cleanup) => format!(
             "{error}\n\nThe service couldn't be removed again: {cleanup}\n\nTo try once more, run \
-             `watchy uninstall`"
+             `watchgoose uninstall`"
         ),
     }
 }

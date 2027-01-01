@@ -3,7 +3,7 @@
 [31;1m✗[0m [1mDaemon[0m
   A daemon (process 41327) is there, but doesn't accept connections. Either it's
   just starting or ending, or it has lost its socket.
-  Programs that use watchy get no responses, or have to look at all files
+  Programs that use watchgoose get no responses, or have to look at all files
   themselves.
   [36;1m→[0m If this is still so in a minute, end it:
       [36mkill 41327[0m
@@ -14,7 +14,7 @@
 [31;1m✗[0m [1mDaemon[0m
   The daemon accepts connections, but doesn't respond as it should: it didn't
   respond within 5 seconds.
-  Programs that use watchy get no responses, or have to look at all files
+  Programs that use watchgoose get no responses, or have to look at all files
   themselves.
   [36;1m→[0m If this is still so in a minute, end it:
       [36mkill 41327[0m
@@ -24,7 +24,7 @@
 
 [31;1m✗[0m [1mDaemon[0m
   The socket of the daemon can't be used: Permission denied (os error 13).
-  Programs that use watchy get no responses, or have to look at all files
+  Programs that use watchgoose get no responses, or have to look at all files
   themselves.
   [36;1m→[0m Make sure that the socket belongs to you.
 
@@ -34,7 +34,7 @@
 [31;1m✗[0m [1mDaemon[0m
   The daemon sees a different file system than this program, for example because
   only one of them runs in a container or a sandbox.
-  Programs that use watchy get no responses, or have to look at all files
+  Programs that use watchgoose get no responses, or have to look at all files
   themselves.
   [36;1m→[0m Stop the daemon and start it in the same environment as this program (for
     example, both on the host or both in the same container), or run this
@@ -44,9 +44,9 @@
 [31;1m✗[0m [31;1m1 problem[0m · [2m11 checks[0m
 
 [31;1m✗[0m [1mDaemon[0m
-  A program that listens on /tmp/sock responded, but it doesn't know watchy's
-  protocol. It said: unknown command watchy-hello.
-  Programs that use watchy get no responses, or have to look at all files
+  A program that listens on /tmp/sock responded, but it doesn't know
+  watchgoose's protocol. It said: unknown command watchgoose-hello.
+  Programs that use watchgoose get no responses, or have to look at all files
   themselves.
   [36;1m→[0m Check which program listens there. It can be Watchman, for example.
 
@@ -54,41 +54,43 @@
 [31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
 
 [31;1m✗[0m [1mVersion of the daemon[0m
-  The daemon is another development build of watchy 0.1.0 than this program. The
-  daemon is watchy 0.1.0 (development build, program file modified 2026-12-28
-  15:20:00), and this program is watchy 0.1.0.
-  Commands such as [36mwatchy list[0m don't work with this daemon.
+  The daemon is another development build of watchgoose 0.1.0 than this program.
+  The daemon is watchgoose 0.1.0 (development build, program file modified
+  2026-12-28 15:20:00), and this program is watchgoose 0.1.0.
+  Commands such as [36mwatchgoose list[0m don't work with this daemon.
   [36;1m→[0m To fix this, restart the daemon. If a service manager runs it, restart it
     there. Otherwise, run:
-      [36mwatchy stop[0m
-      [36mwatchy start[0m
+      [36mwatchgoose stop[0m
+      [36mwatchgoose start[0m
 
 
 [31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
 
 [31;1m✗[0m [1mVersion of the daemon[0m
-  The daemon is another development build of watchy 0.1.0 than this program. The
-  daemon is watchy 0.1.0 (development build, program file modified 2026-12-28
-  15:20:00), and this program is watchy 0.1.0.
-  Commands such as [36mwatchy list[0m don't work with this daemon.
-  [36;1m→[0m Watchy can't tell whether the daemon or this program is newer. If it's the
-    daemon, use its program in place of this one. If it's this program, restart
-    the daemon. If a service manager runs it, restart it there. Otherwise, run:
-      [36mwatchy stop[0m
-      [36mwatchy start[0m
+  The daemon is another development build of watchgoose 0.1.0 than this program.
+  The daemon is watchgoose 0.1.0 (development build, program file modified
+  2026-12-28 15:20:00), and this program is watchgoose 0.1.0.
+  Commands such as [36mwatchgoose list[0m don't work with this daemon.
+  [36;1m→[0m Watchgoose can't tell whether the daemon or this program is newer. If it's
+    the daemon, use its program in place of this one. If it's this program,
+    restart the daemon. If a service manager runs it, restart it there.
+    Otherwise, run:
+      [36mwatchgoose stop[0m
+      [36mwatchgoose start[0m
 
 
 [34;1m•[0m [34;1m1 note[0m · [2m12 checks[0m
 
 [34;1m•[0m [1mVersion of the daemon[0m
-  The daemon is watchy 0.1.0 (development build, program file modified
-  2026-12-28 15:20:00), and this program is watchy 0.1.0 (development build,
+  The daemon is watchgoose 0.1.0 (development build, program file modified
+  2026-12-28 15:20:00), and this program is watchgoose 0.1.0 (development build,
   program file modified 2026-12-29 16:20:00).
-  [36;1m→[0m Watchy can't tell whether the daemon or this program is newer. If it's the
-    daemon, use its program in place of this one. If it's this program, restart
-    the daemon. If a service manager runs it, restart it there. Otherwise, run:
-      [36mwatchy stop[0m
-      [36mwatchy start[0m
+  [36;1m→[0m Watchgoose can't tell whether the daemon or this program is newer. If it's
+    the daemon, use its program in place of this one. If it's this program,
+    restart the daemon. If a service manager runs it, restart it there.
+    Otherwise, run:
+      [36mwatchgoose stop[0m
+      [36mwatchgoose start[0m
 
 
 [33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m
@@ -99,25 +101,25 @@
   too.
   [36;1m→[0m To fix this, restart the daemon. If a service manager runs it, restart it
     there. Otherwise, run:
-      [36mwatchy stop[0m
-      [36mwatchy start[0m
+      [36mwatchgoose stop[0m
+      [36mwatchgoose start[0m
 
 
 [33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m
 
 [33;1m▲[0m [1mVersion of the daemon[0m
-  The daemon is watchy 0.0.9, and this program is watchy 0.1.0.
+  The daemon is watchgoose 0.0.9, and this program is watchgoose 0.1.0.
   What has changed in the newer version isn't in both of them yet.
   [36;1m→[0m To fix this, restart the daemon. If a service manager runs it, restart it
     there. Otherwise, run:
-      [36mwatchy stop[0m
-      [36mwatchy start[0m
+      [36mwatchgoose stop[0m
+      [36mwatchgoose start[0m
 
 
 [33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m
 
 [33;1m▲[0m [1mVersion of the daemon[0m
-  The daemon is watchy 0.10.0, and this program is watchy 0.1.0.
+  The daemon is watchgoose 0.10.0, and this program is watchgoose 0.1.0.
   What has changed in the newer version isn't in both of them yet.
   [36;1m→[0m Update this program, or use the one that the daemon runs.
 
@@ -125,13 +127,13 @@
 [34;1m•[0m [34;1m2 notes[0m · [2m13 checks[0m
 
 [34;1m•[0m [1mOther daemons[0m
-  Process 8 is a watchy daemon too. Its socket is /tmp/my \u{60}test\u{60}/sock,
-  and its program is /opt/old/watchy.
+  Process 8 is a watchgoose daemon too. Its socket is /tmp/my
+  \u{60}test\u{60}/sock, and its program is /opt/old/watchgoose.
   [36;1m→[0m That's fine if you use it. Otherwise, you can stop it:
-      [36mwatchy --socket PATH stop[0m
+      [36mwatchgoose --socket PATH stop[0m
 
 [34;1m•[0m [1mOther daemons[0m
-  Process 10 is a watchy daemon too. Its socket couldn't be found, for example
-  because it's in a container, and its program is /opt/old/watchy.
+  Process 10 is a watchgoose daemon too. Its socket couldn't be found, for
+  example because it's in a container, and its program is /opt/old/watchgoose.
   [36;1m→[0m That's fine if you use it. Otherwise, you can stop it:
       [36mkill 10[0m

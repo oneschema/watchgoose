@@ -8,6 +8,7 @@ use crate::{
     id::{CommitId, ObjectId, Revision},
     tree::{self, Entry},
 };
+use gander::{Clock, LocalRoot, RelPath};
 use std::{
     collections::{BTreeSet, HashSet},
     ffi::OsStr,
@@ -16,8 +17,7 @@ use std::{
 };
 #[cfg(unix)]
 use std::{ffi::OsString, os::unix::ffi::OsStringExt};
-use watchy::{Clock, LocalRoot, RelPath};
-use watchy_sys::read_regular_file;
+use watchgoose_sys::read_regular_file;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {

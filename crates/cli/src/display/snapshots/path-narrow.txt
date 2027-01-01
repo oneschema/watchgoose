@@ -3,7 +3,7 @@
   A file in ~/dev/omicron
   no change found for 3 minutes
 
-  On the disk and in watchy's view:
+  On the disk and in watchgoose's view:
   Size           12,345 bytes (12 KB)
   Permissions    rw-r--r-- (644)
   Owner          user (1000), group
@@ -28,7 +28,7 @@
   A file in ~/dev/omicron
   no change found for 3 minutes
 
-  On the disk and in watchy's view:
+  On the disk and in watchgoose's view:
   Size           48,000,000 bytes (48
                  MB)
   Permissions    rw-r--r-- (644)

@@ -6,4 +6,4 @@
 • Daemon
   The daemon is stopped, and only starts when you start it.
   → To start it now, run:
-      watchy start
+      watchgoose start

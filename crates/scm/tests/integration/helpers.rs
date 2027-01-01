@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use gander::{
+    FileKind, HiddenPaths, Ignore, LocalGander, LocalRoot, RelPath, SyncMode, Visibility,
+    WatchOptions, view::View,
+};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -12,11 +16,7 @@ use std::{
 };
 use tempfile::TempDir;
 use tokio::runtime::{Builder, Handle, Runtime};
-use watchy::{
-    FileKind, HiddenPaths, Ignore, LocalRoot, LocalWatchy, RelPath, SyncMode, Visibility,
-    WatchOptions, view::View,
-};
-use watchy_scm::{CommitId, Comparer, Comparison, Repository, Revision, ScmError};
+use watchgoose_scm::{CommitId, Comparer, Comparison, Repository, Revision, ScmError};
 
 pub(crate) struct WorkingCopy {
     _dir: TempDir,
@@ -142,7 +142,7 @@ impl Watched {
             }))
         });
         let options = WatchOptions { ignore, ..WatchOptions::default() };
-        let watch = async { LocalWatchy::new().watch_with(root, options).await };
+        let watch = async { LocalGander::new().watch_with(root, options).await };
         let root = runtime.block_on(watch).expect("the root can be watched");
         let comparer = RefCell::new(Comparer::new(&root).expect("the root is watched"));
         Self { runtime, root, comparer }

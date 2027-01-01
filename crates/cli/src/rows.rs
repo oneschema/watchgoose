@@ -12,11 +12,11 @@ use crate::{
     utf8::{AcceptedStrings, LeftOut},
     value::{Object, Table, Value},
 };
-use std::cmp::Reverse;
-use watchy::{
+use gander::{
     FileKind, PathRef, RelPath, Stat,
     view::{Stamp, Tick},
 };
+use std::cmp::Reverse;
 
 const S_IFDOOR: u32 = 0o150_000;
 const S_IFSOCK: u32 = 0o140_000;

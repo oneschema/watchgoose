@@ -34,7 +34,7 @@ use crate::display::{
 use owo_colors::Style;
 use serde_json::{Value as Json, json};
 use std::path::Path;
-use watchy_types::{
+use watchgoose_types::{
     daemon_status::DaemonStatus,
     path_status::{InView, PathStatus},
     paths::PathBytes,
@@ -168,7 +168,7 @@ fn install_and_uninstall() {
         file: Some(bytes("/home/user/.local/bin/watchman")),
         reason: None,
     };
-    let log = "To see its log, run `journalctl --user --unit=watchy.service`.";
+    let log = "To see its log, run `journalctl --user --unit=watchgoose.service`.";
     let service = |status| ServicePart {
         kind: "systemd user service",
         notes: vec![log.to_owned()],

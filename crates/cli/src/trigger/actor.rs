@@ -15,6 +15,7 @@ use crate::{
     system::{ChildExits, CommandId, Exit, RunningCommand, outcome_of},
     utf8::AcceptedStrings,
 };
+use gander::view::Tick;
 use iddqd::{IdOrdItem, id_upcast};
 use std::{
     convert::Infallible,
@@ -32,8 +33,7 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, debug, error, info, info_span, warn};
-use watchy::view::Tick;
-use watchy_types::root_status::RunOutcome;
+use watchgoose_types::root_status::RunOutcome;
 
 const FIRST_SYNC_RETRY: Duration = Duration::from_secs(1);
 const FIRST_START_RETRY: Duration = Duration::from_secs(1);
@@ -190,8 +190,9 @@ impl fmt::Display for StillRunning {
         }
         write!(
             f,
-            "is still running {} seconds after watchy tried to stop it. It may run as another \
-             user, or have left its process group. Stop it by hand if it shouldn't keep running",
+            "is still running {} seconds after watchgoose tried to stop it. It may run \
+             as another user, or have left its process group. Stop it by hand if it \
+             shouldn't keep running",
             STOP_TIMEOUT.as_secs()
         )
     }
@@ -660,8 +661,8 @@ pub(super) enum Known {
     Nothing,
     Through(Position),
     // <llm-prose>
-    /// The command may remember files that are gone, and watchy can't list which ones.
-    /// The next run therefore gets every matching file with `WATCHMAN_SINCE` unset,
+    /// The command may remember files that are gone, and watchgoose can't list which
+    /// ones. The next run therefore gets every matching file with `WATCHMAN_SINCE` unset,
     /// telling the command to forget any omitted file.
     ///
     /// This state lasts until a file matches, because we never run a command with no

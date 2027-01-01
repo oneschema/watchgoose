@@ -28,7 +28,7 @@ use tokio::{
     time::sleep,
 };
 use tracing::{debug, warn};
-use watchy_sys::windows::security::{Descriptor, Sid, to_wide, why_not_ours};
+use watchgoose_sys::windows::security::{Descriptor, Sid, to_wide, why_not_ours};
 use windows_sys::{
     Wdk::Storage::FileSystem::{
         FILE_PIPE_CLOSING_STATE, FILE_PIPE_LOCAL_INFORMATION, FilePipeLocalInformation,
@@ -66,7 +66,7 @@ pub type ToolStream = File;
 pub fn default_address(state_dir: &Path) -> PathBuf {
     let name = state_dir.to_string_lossy().replace('_', "__").replace('-', "_-");
     let name = name.replace(['\\', '/', ':'], "-");
-    format!("{PREFIX}watchy-{name}").into()
+    format!("{PREFIX}watchgoose-{name}").into()
 }
 
 pub fn check_address(path: &Path) -> Result<(), AddressError> {
@@ -81,8 +81,8 @@ pub fn check_address(path: &Path) -> Result<(), AddressError> {
 
 #[derive(Debug, Error)]
 #[error(
-    "{} can't be the name of the daemon's pipe. Choose one like {PREFIX}watchy with --sockname, \
-     with at most {MAX_ADDRESS_LEN} characters and no other backslash",
+    "{} can't be the name of the daemon's pipe. Choose one like {PREFIX}watchgoose with \
+     --sockname, with at most {MAX_ADDRESS_LEN} characters and no other backslash",
     path.display()
 )]
 pub struct AddressError {
@@ -302,10 +302,10 @@ pub fn has_left<H: AsHandle>(stream: &H) -> bool {
     // `FilePipeLocalInformation` and holds only integers, and the kernel writes at most
     // `size_of_val(&information)` bytes to it.
     //
-    // Although the handle is opened for overlapped I/O, `query` in `watchy-sys` explains
-    // why this call still finishes its writes before returning and queues no packet on
-    // the handle's I/O completion port. Otherwise, Tokio would mistake an unknown packet
-    // for one of its own and use a number in it as a pointer.
+    // Although the handle is opened for overlapped I/O, `query` in `watchgoose-sys`
+    // explains why this call still finishes its writes before returning and queues no
+    // packet on the handle's I/O completion port. Otherwise, Tokio would mistake an
+    // unknown packet for one of its own and use a number in it as a pointer.
     // </llm-prose>
     let status = unsafe {
         NtQueryInformationFile(
@@ -359,13 +359,13 @@ mod tests {
         task::spawn_blocking,
         time::timeout,
     };
-    use watchy_sys::windows::security::{NotOurs, is_administrator};
+    use watchgoose_sys::windows::security::{NotOurs, is_administrator};
     use windows_sys::Win32::Foundation::ERROR_INVALID_OWNER;
 
     fn address() -> PathBuf {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        format!("{PREFIX}watchy-test-{}-{number}", process::id()).into()
+        format!("{PREFIX}watchgoose-test-{}-{number}", process::id()).into()
     }
 
     pub(super) fn listener() -> Listener {
@@ -527,7 +527,7 @@ mod tests {
         });
     }
 
-    const PIPE_VARIABLE: &str = "WATCHY_TEST_PIPE";
+    const PIPE_VARIABLE: &str = "WATCHGOOSE_TEST_PIPE";
 
     #[test]
     #[ignore = "another test runs this"]
@@ -623,12 +623,12 @@ mod tests {
     fn an_address_has_to_be_the_name_of_a_pipe() {
         let state_dir = Path::new(r"C:\Users\me\dir");
         let default = default_address(state_dir);
-        assert_eq!(default, Path::new(r"\\.\pipe\watchy-C--Users-me-dir"));
+        assert_eq!(default, Path::new(r"\\.\pipe\watchgoose-C--Users-me-dir"));
         check_address(&default).expect("it is a pipe");
         for (path, name) in
             [(r"C:\a-b", "C--a_-b"), (r"C:\a_-b", "C--a___-b"), (r"C:\a_\b", "C--a__-b")]
         {
-            let address = format!("{PREFIX}watchy-{name}");
+            let address = format!("{PREFIX}watchgoose-{name}");
             assert_eq!(default_address(Path::new(path)), Path::new(&address));
         }
         let long = format!("{PREFIX}{}", "x".repeat(MAX_ADDRESS_LEN));

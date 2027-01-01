@@ -11,7 +11,7 @@ use std::{collections::BTreeSet, fs, time::Instant};
 
 const HOLDING: &str = "if [ -p \"$0.hold\" ]; then : > \"$0.held\"; read _ < \"$0.hold\"; fi; \
                        { echo \"$WATCHMAN_SINCE\"; echo \"$WATCHMAN_CLOCK\"; \
-                       echo \"$WATCHY_WARNING\"; cat; } > \"$0\"";
+                       echo \"$WATCHGOOSE_WARNING\"; cat; } > \"$0\"";
 
 impl TestTrigger {
     fn holding() -> Self {

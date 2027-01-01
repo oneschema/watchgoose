@@ -178,10 +178,10 @@ const COMMANDS: &[&[Command]] = &[
     log::COMMANDS,
     server::COMMANDS,
     debug::COMMANDS,
-    WATCHY_COMMANDS,
+    WATCHGOOSE_COMMANDS,
 ];
 
-const WATCHY_COMMANDS: &[Command] = &[
+const WATCHGOOSE_COMMANDS: &[Command] = &[
     Command::status("daemon-status", PathArgument::None, run!(status::daemon_status)),
     Command::status(
         "root-status",
@@ -193,12 +193,12 @@ const WATCHY_COMMANDS: &[Command] = &[
         PathArgument::RequiredAsGiven,
         run!(status::path_status),
     ),
-    Command::anyone("watchy-hello", PathArgument::None, run!(protocol::hello)),
-    Command::native("watchy-look-again", run_native!(native::look_again)),
-    Command::native("watchy-query", run_native!(native::query)),
-    Command::native("watchy-sync", run_native!(native::sync)),
-    Command::native("watchy-wait", run_native!(native::wait)),
-    Command::native("watchy-watch", run_native!(native::watch)),
+    Command::anyone("watchgoose-hello", PathArgument::None, run!(protocol::hello)),
+    Command::native("watchgoose-look-again", run_native!(native::look_again)),
+    Command::native("watchgoose-query", run_native!(native::query)),
+    Command::native("watchgoose-sync", run_native!(native::sync)),
+    Command::native("watchgoose-wait", run_native!(native::wait)),
+    Command::native("watchgoose-watch", run_native!(native::watch)),
 ];
 
 pub(super) fn check_count(args: &[Value], count: usize) -> Result<(), CommandError> {
@@ -227,7 +227,7 @@ pub fn resolve_path_argument(args: &mut Vec<Value>) -> Result<(), CommandError> 
         PathArgument::None => return Ok(()),
         PathArgument::Required => system::canonicalize,
         PathArgument::RequiredAsGiven | PathArgument::AsGivenOrCurrent => {
-            watchy_sys::absolute
+            watchgoose_sys::absolute
         }
     };
     if command.path_argument == PathArgument::AsGivenOrCurrent && args.len() == 1 {
@@ -260,7 +260,7 @@ mod tests {
         for command in Command::all() {
             let is_native = command.protocol == Protocol::Native;
             assert!(
-                !is_native || command.name.starts_with("watchy-"),
+                !is_native || command.name.starts_with("watchgoose-"),
                 "{}",
                 command.name
             );

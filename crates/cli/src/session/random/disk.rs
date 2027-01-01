@@ -255,8 +255,8 @@ impl PlannedChange {
 }
 
 // <llm-prose>
-/// `set_permissions` makes watchy see the new hard link. Watchy can miss writes through a
-/// link it never saw (a known limit).
+/// `set_permissions` makes watchgoose see the new hard link. Watchgoose can miss writes
+/// through a link it never saw (a known limit).
 // </llm-prose>
 fn link(file: &Path, link: &Path) -> io::Result<()> {
     fs::hard_link(file, link)?;
@@ -337,8 +337,8 @@ impl Disk {
 
     // <llm-prose>
     /// Checks `path` and its ancestor directories for paths differing only in case that
-    /// may have changed since `moment`. Watchy may report `path` too in case the volume
-    /// is case-insensitive, and reports a directory along with everything in it.
+    /// may have changed since `moment`. Watchgoose may report `path` too in case the
+    /// volume is case-insensitive, and reports a directory along with everything in it.
     // </llm-prose>
     pub(super) fn has_other_spelling_changed(
         &self,

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::value::Value;
+use gander::mailbox::{Inbox, ask, mailbox};
 use tokio::sync::{mpsc, oneshot};
-use watchy::mailbox::{Inbox, ask, mailbox};
 
 pub type StatusReply = oneshot::Sender<Vec<Value>>;
 

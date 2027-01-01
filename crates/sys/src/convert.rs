@@ -14,8 +14,8 @@ use std::{
     time::Duration,
 };
 #[cfg(not(target_os = "linux"))]
-use watchy_core::dirs::Found;
-use watchy_core::{
+use watchgoose_core::dirs::Found;
+use watchgoose_core::{
     dirs::Entry,
     errno::Errno,
     path::Name,
@@ -35,7 +35,7 @@ pub fn os_errno(number: i32) -> Errno {
 }
 
 // <llm-prose>
-/// Returns an open file's metadata as a [`Stat`], matching what watchy records in a view.
+/// Returns an open file's metadata as a [`Stat`], matching what gander records in a view.
 // </llm-prose>
 pub fn stat_file(file: &File) -> io::Result<Stat> {
     Ok(stat(&fstat(file)?))
@@ -43,7 +43,7 @@ pub fn stat_file(file: &File) -> io::Result<Stat> {
 
 // <llm-prose>
 // Some calls fail with `ELOOP` when a symlink replaces a directory, and `ENOTDIR` makes
-// watchy treat the directory as removed instead of unreadable.
+// gander treat the directory as removed instead of unreadable.
 // </llm-prose>
 pub(crate) fn lookup_errno(error: RawErrno) -> Errno {
     match error {

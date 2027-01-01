@@ -1,12 +1,12 @@
 
 [36;1m○[0m [1mLimit on inotify watches[0m
-  [36;1m→[0m Watchy will raise [36mfs.inotify.max_user_watches[0m to 1,048,576, now and after
-    each reboot.
+  [36;1m→[0m Watchgoose will raise [36mfs.inotify.max_user_watches[0m to 1,048,576, now and
+    after each reboot.
 
 
 
 [36;1m○[0m [1mLimit on inotify watches[0m
-  [36;1m→[0m To raise [36mfs.inotify.max_user_watches[0m to 1,048,576, watchy will run these
+  [36;1m→[0m To raise [36mfs.inotify.max_user_watches[0m to 1,048,576, watchgoose will run these
     commands, and [36msudo[0m may ask for your password:
-      [36mecho fs.inotify.max_user_watches=1048576 | sudo tee /etc/sysctl.d/99-watchy-max_user_watches.conf[0m
-      [36msudo sysctl -p /etc/sysctl.d/99-watchy-max_user_watches.conf[0m
+      [36mecho fs.inotify.max_user_watches=1048576 | sudo tee /etc/sysctl.d/99-watchgoose-max_user_watches.conf[0m
+      [36msudo sysctl -p /etc/sysctl.d/99-watchgoose-max_user_watches.conf[0m

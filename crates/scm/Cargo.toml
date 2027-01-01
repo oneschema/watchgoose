@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0
 
 [package]
-name = "watchy-scm"
-description = "Finds the files that differ from a Git or jj commit, for watchy"
+name = "watchgoose-scm"
+description = "Finds the files that differ from a Git or jj commit, for watchgoose"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,13 +11,13 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+gander.workspace = true
 sha1.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "process", "rt", "time"] }
 tokio-util.workspace = true
-watchy.workspace = true
-watchy-sys.workspace = true
+watchgoose-sys.workspace = true
 
 [dev-dependencies]
 hegeltest.workspace = true

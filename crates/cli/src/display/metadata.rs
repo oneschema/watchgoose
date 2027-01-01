@@ -9,7 +9,7 @@ use super::{
 };
 use crate::system::device_name;
 use std::collections::BTreeMap;
-use watchy_types::stat::{
+use watchgoose_types::stat::{
     Access, DeviceId, FileId, FileKind, GroupId, Permissions, Stat, Timestamp,
     UnixAccess, UserId, WindowsAccess,
 };
@@ -93,8 +93,8 @@ fn push_both(
         let text = Text::new().word(styles.secondary, Printable::new(source));
         text.words(styles.level(Level::Note), value)
     };
-    rows.push((label, text("watchy", view)));
-    rows.push(("", text("disk  ", disk)));
+    rows.push((label, text("watchgoose", view)));
+    rows.push(("", text("disk      ", disk)));
 }
 
 struct Value {

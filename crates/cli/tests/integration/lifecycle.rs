@@ -28,7 +28,7 @@ fn a_log_that_is_a_pipe_needs_a_reader() {
     let pipe = named_pipe();
     let log = create_state_dir(dir.path()).join("log");
     symlink(&*pipe, &log).expect("symlink created");
-    let start = || watchy(dir.path()).arg("start").output().expect("command ran");
+    let start = || watchgoose(dir.path()).arg("start").output().expect("command ran");
     let failed = start();
     let stderr = String::from_utf8_lossy(&failed.stderr);
     assert!(!failed.status.success(), "{stderr}");
@@ -68,10 +68,10 @@ fn a_daemon_that_cant_start_is_reported_at_once() {
         let log = create_state_dir(dir.path()).join("log");
         symlink("/nonexistent/log", &log).expect("symlink created");
         let started = Instant::now();
-        let output = watchy(dir.path()).args(args).output().expect("command ran");
+        let output = watchgoose(dir.path()).args(args).output().expect("command ran");
         // <llm-prose>
-        // `watchy` retries for 20 seconds after a transient startup failure, and a log
-        // file that can't be opened isn't one.
+        // `watchgoose` retries for 20 seconds after a transient startup failure, and a
+        // log file that can't be opened isn't one.
         // </llm-prose>
         assert!(started.elapsed() < Duration::from_secs(20));
         assert!(!output.status.success(), "{args:?}: {}", output.status);
@@ -101,7 +101,7 @@ fn start_waits_until_the_last_daemon_has_released_its_lock() {
     let lock = lock.expect("the daemon created this file");
     lock.lock().expect("the lock can be taken");
     thread::scope(|scope| {
-        let start = scope.spawn(|| output(watchy(dir.path()).arg("start")));
+        let start = scope.spawn(|| output(watchgoose(dir.path()).arg("start")));
         wait_until(RECEIVE_TIMEOUT, "the new daemon finds the lock", || {
             fs::read_to_string(&log).expect("log read").contains("another daemon")
         });
@@ -228,7 +228,7 @@ fn deep_trigger_in_bser(root: &Path, name: &str, depth: usize) -> Vec<u8> {
 fn a_daemon_that_was_killed_is_replaced() {
     let dir = ToolDir(Daemon::start().kill());
     assert!(socket(dir.path()).exists(), "a killed daemon leaves its socket behind");
-    output(watchy(dir.path()).arg("start"));
+    output(watchgoose(dir.path()).arg("start"));
 }
 
 fn own_files(dir: &Path) -> (u64, Vec<u8>) {
@@ -249,7 +249,7 @@ fn a_daemon_leaves_the_files_of_the_next_one_alone() {
     let dir = first.dir.path().to_owned();
     fs::remove_dir_all(state_dir(&dir)).expect("directory deleted");
 
-    output(watchy(&dir).arg("start"));
+    output(watchgoose(&dir).arg("start"));
     let mut next = Client::connect(&socket(&dir));
     watch(&mut next, &roots[1]);
     let before = own_files(&dir);
@@ -289,7 +289,7 @@ fn a_daemon_whose_directory_was_deleted_ends_by_itself() {
     let pid = Pid::from_child(&first.child);
     kill_process(pid, Signal::STOP).expect("signal sent");
     fs::remove_dir_all(state_dir(&dir)).expect("directory deleted");
-    output(watchy(&dir).arg("start"));
+    output(watchgoose(&dir).arg("start"));
     let mut next = Client::connect(&socket(&dir));
     watch(&mut next, &root);
     set_trigger(&mut next, &root, &trigger, "created");
@@ -356,7 +356,7 @@ fn roots_share_the_configured_limit_on_directories() {
     });
     let counts = roots.each_ref().map(|root| {
         let status = client.send(&json!(["debug-root-status", root]));
-        status["root_status"]["watchy_uncovered"]["unregistered"].clone()
+        status["root_status"]["watchgoose_uncovered"]["unregistered"].clone()
     });
     let expected = if cfg!(target_os = "macos") {
         [Value::Null, json!(2)]
@@ -370,11 +370,11 @@ fn roots_share_the_configured_limit_on_directories() {
 fn a_setting_that_has_no_effect_any_more_is_in_the_log() {
     let daemon = Daemon::start();
     let mut client = daemon.connect();
-    let root = configured_root(&mut client, &json!({"watchy_trust_fsevents": false}));
+    let root = configured_root(&mut client, &json!({"watchgoose_trust_fsevents": false}));
     let dir = daemon.stop();
     let log = fs::read_to_string(state_dir(dir.path()).join("log")).expect("log read");
     let expected = format!(
-        "{}: the setting watchy_trust_fsevents has no effect any more",
+        "{}: the setting watchgoose_trust_fsevents has no effect any more",
         root.display()
     );
     assert_eq!(log.matches(&expected).count(), 1, "{log}");
@@ -785,7 +785,7 @@ fn other_users_can_look_but_not_change_anything() {
         "watch",
         "watch-list",
         "watch-project",
-        "watchy-hello",
+        "watchgoose-hello",
     ];
     assert_eq!(commands, for_everybody);
     for command in ["watch", "watch-project"] {

@@ -19,7 +19,7 @@ use hegel::{
     generators::{self as gs, Generator},
 };
 use serde_json::json;
-use watchy_types::{
+use watchgoose_types::{
     paths::PathBytes,
     root_status::{
         FinishedRun, QueryStatus, QueryTimes, RootState, RootStatus, RunOutcome, Signal,

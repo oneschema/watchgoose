@@ -2,7 +2,7 @@
   149,798 files in 21,034 directories · watched for 3 hours
 
   ▲ 48,211 paths are on a file system that doesn't report every change
-    Watchy looks at them itself before each response, so responses can take
+    Watchgoose looks at them itself before each response, so responses can take
     longer.
     → To make responses faster, list directories in `ignore_dirs` of the root's
       `.watchmanconfig`. Only list those whose files no client needs, because
@@ -17,7 +17,7 @@
   149,798 files in 21,034 directories · watched for 3 hours
 
   ▲ Events don't work
-    Too many events were waiting, and the system dropped some. So watchy has
+    Too many events were waiting, and the system dropped some. So watchgoose has
     read the whole tree in the last 14 syncs, and every query is slow.
     → To give the system more room for events, raise the sysctl
       `fs.inotify.max_queued_events`. In a container, this is only possible on

@@ -11,7 +11,7 @@ use crate::{
     world::Touched,
 };
 use std::{collections::BTreeSet, mem};
-use watchy_core::{
+use watchgoose_core::{
     engine::SyncMode,
     path::RelPath,
     stat::{FileId, FileKind, Ino, Stat},
@@ -79,7 +79,7 @@ impl<P: SimPlatform> Checker<P> {
                 && !self.engine.platform().refused.contains(path)
             {
                 return Err(format!(
-                    "watchy has forgotten that {path:?} had several links"
+                    "gander has forgotten that {path:?} had several links"
                 ));
             }
         }
@@ -87,7 +87,7 @@ impl<P: SimPlatform> Checker<P> {
     }
 
     // <llm-prose>
-    // Called after a sync. Watchy had to find a file's hard links if the sync could see
+    // Called after a sync. Gander had to find a file's hard links if the sync could see
     // at least two names for it inside the root beforehand and it didn't change during
     // the sync.
     // </llm-prose>

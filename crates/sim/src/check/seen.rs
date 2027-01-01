@@ -5,7 +5,7 @@ use crate::{
     world::World,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use watchy_core::{
+use watchgoose_core::{
     errno::Errno,
     path::RelPath,
     stat::{Ino, Stat, Timestamp},
@@ -14,7 +14,7 @@ use watchy_core::{
 
 // <llm-prose>
 /// Comparable path state, leaving out `State` fields like `is_racy` that depend on when
-/// watchy looked.
+/// gander looked.
 // </llm-prose>
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Seen {
@@ -57,7 +57,7 @@ impl Seen {
     }
 
     // <llm-prose>
-    /// Watchy doesn't report changes to an unopened directory's size, link count, mtime,
+    /// Gander doesn't report changes to an unopened directory's size, link count, mtime,
     /// or ctime, so callers can differ from the view in those fields.
     // </llm-prose>
     pub(super) fn reported_part(self, store: &Store, path: &RelPath) -> Self {

@@ -6,7 +6,7 @@
 # has to be set. AGENTS.md has the command.
 #
 # If a match only wants some of the variants, put
-# `#[cfg_attr(watchy_nightly, expect(non_exhaustive_omitted_patterns))]` on it.
+# `#[cfg_attr(watchgoose_nightly, expect(non_exhaustive_omitted_patterns))]` on it.
 #
 # `RUSTFLAGS` in the environment replaces all of these flags, so don't set it.
 # </llm-prose>
@@ -18,5 +18,5 @@ rustflags = [
     "non_exhaustive_omitted_patterns",
     "-Zcrate-attr=feature(non_exhaustive_omitted_patterns_lint)",
     "--cfg",
-    "watchy_nightly",
+    "watchgoose_nightly",
 ]

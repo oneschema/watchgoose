@@ -17,7 +17,7 @@ use crate::{
     value::{Object, Value, add_warning, count},
 };
 use std::{path::Path, time::Duration};
-use watchy_types::{daemon_status::ProcessMemory, units::ByteSize};
+use watchgoose_types::{daemon_status::ProcessMemory, units::ByteSize};
 
 pub(super) const COMMANDS: &[Command] = &[
     Command::owner("debug-recrawl", PathArgument::Required, run!(debug_recrawl)),
@@ -159,7 +159,7 @@ async fn debug_status(session: &mut Session, _: &[Value]) -> Result<Reply, Comma
     let mut answer = response([
         ("roots", Value::Array(roots)),
         ("clients", Value::Array(clients)),
-        ("watchy_process", process_memory()),
+        ("watchgoose_process", process_memory()),
     ]);
     add_warning(&mut answer, left_out.warning());
     Ok(answer.into())

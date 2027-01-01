@@ -13,7 +13,7 @@ import sys
 from itertools import combinations
 from pathlib import Path
 
-CSS = Path(__file__).resolve().parent.parent / "src/theme/css/watchy.css"
+CSS = Path(__file__).resolve().parent.parent / "src/theme/css/watchgoose.css"
 SCHEMES = ("default", "slate")
 BACKGROUND = "band"
 TEXT = ("ink", "ink-soft")

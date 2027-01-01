@@ -11,7 +11,7 @@ use super::{
 };
 use owo_colors::Style;
 use std::{cmp::Reverse, fmt};
-use watchy_types::{
+use watchgoose_types::{
     config::{ConfigFile, DaemonConfig},
     daemon_status::{DaemonStatus, LogTarget},
     limits::{Limit, LimitKind},
@@ -42,7 +42,8 @@ pub fn write_daemon_status(
         && verdict.level >= Level::Warning
     {
         page.blank()?;
-        let status = page.watchy(&[Arg::Is("root-status"), Arg::Path(&worst_root.path)]);
+        let status =
+            page.watchgoose(&[Arg::Is("root-status"), Arg::Path(&worst_root.path)]);
         page.action_with_commands(2, "To see more about a root, run:", &[status])?;
     }
     Ok(())
@@ -58,7 +59,7 @@ pub fn write_summary(
         |level| roots.iter().filter(|(_, verdict)| verdict.level == level).count() as u64;
 
     let mut headline = Text::new()
-        .words(styles.heading, "watchy")
+        .words(styles.heading, "watchgoose")
         .words(styles.heading, &daemon.daemon_version);
     let worst = roots.first().map_or(Level::Fine, |(_, verdict)| verdict.level);
     let worst = if worst >= Level::Warning { worst } else { Level::Fine };
@@ -111,7 +112,7 @@ pub fn with_verdicts(daemon: &DaemonStatus) -> Vec<(&RootStatus, Verdict)> {
 
 fn write_no_roots(page: &mut Page<'_>, indent: usize) -> fmt::Result {
     page.plain(indent, "No directory is watched.")?;
-    let watch = page.watchy(&[Arg::Is("watch"), Arg::Is("PATH")]);
+    let watch = page.watchgoose(&[Arg::Is("watch"), Arg::Is("PATH")]);
     page.action_with_commands(indent, "To watch one, run:", &[watch])
 }
 
@@ -153,10 +154,12 @@ fn file_text(page: &Page<'_>, text: Text, path: Option<&PathBytes>) -> Text {
 }
 
 fn limit_row(limit: &Limit) -> (&'static str, Text) {
-    let used = human::number(limit.used_by_watchy);
+    let used = human::number(limit.used_by_watchgoose);
     let used = match limit.allowed {
-        Some(allowed) => format!("{used} of {} used by watchy", human::number(allowed)),
-        None => format!("{used} used by watchy"),
+        Some(allowed) => {
+            format!("{used} of {} used by watchgoose", human::number(allowed))
+        }
+        None => format!("{used} used by watchgoose"),
     };
     let label = match &limit.kind {
         LimitKind::InotifyWatches => "Watches",

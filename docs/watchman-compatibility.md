@@ -2,13 +2,14 @@
 
 # Watchman compatibility
 
-Watchy is a daemon and a command-line tool that speak
+Watchgoose is a daemon and a command-line tool that speak
 [Watchman](https://facebook.github.io/watchman/)'s protocol so existing Watchman clients can use
-it. This document explains how to run Watchman clients with watchy, where watchy differs from
-Watchman, and which features aren't supported.
+it. This document explains how to run Watchman clients with watchgoose, where watchgoose differs
+from Watchman, and which features aren't supported.
 
-Because the daemon is a layer over the watchy library, promises P1 to P6 in the [design](design.md)
-hold for its responses too. Whenever Watchman's behavior would break a promise, we keep the promise.
+Because the daemon is a layer over the watchgoose library, promises P1 to P6 in the
+[design](design.md) hold for its responses too. Whenever Watchman's behavior would break a promise,
+we keep the promise.
 
 ## Existing clients
 
@@ -17,9 +18,9 @@ The binary's command line depends on the name you invoke it under:
 - As `watchman`, it accepts Watchman's options and commands and prints Watchman's responses. The
   output stays compatible with Watchman's, though its
   [layout can be different](#other-differences).
-- As `watchy`, it provides [a command line of its own](#the-watchy-command-line). You can also run
-  Watchman commands through `watchy watchman`. For example, `watchy watchman watch-list` does the
-  same thing as `watchman watch-list`.
+- As `watchgoose`, it provides [a command line of its own](#the-watchgoose-command-line). You can
+  also run Watchman commands through `watchgoose watchman`. For example,
+  `watchgoose watchman watch-list` does the same thing as `watchman watch-list`.
 
 We have tested jj with Watchman as its fsmonitor backend on Linux, macOS, illumos, and Windows,
 and Buck2 on Linux, macOS, and Windows. Other clients are untested.
@@ -28,9 +29,9 @@ If you use Buck2 on macOS with a directory tree of more than about 2,500 directo
 [`max-open-directories`](#open-directories-on-macos). Otherwise, if a file with several hard links
 is deleted, a build can still use the old file.
 
-**Don't use Git's `fsmonitor-watchman.sample` hook with watchy.** With it enabled, `git status` can
-miss changes after the daemon restarts or when a file name isn't valid UTF-8. If you have enabled
-the hook, turn it off in that repository and run `git status` again:
+**Don't use Git's `fsmonitor-watchman.sample` hook with watchgoose.** With it enabled, `git status`
+can miss changes after the daemon restarts or when a file name isn't valid UTF-8. If you have
+enabled the hook, turn it off in that repository and run `git status` again:
 
 ```bash
 git config --local core.fsmonitor false
@@ -42,39 +43,39 @@ directory was deleted while the daemon wasn't running, a complete list can't nam
 trusting what it previously knew about that directory. The daemon can't distinguish the hook from
 another client that sends the same query.
 
-Before using a Watchman client, start the daemon by running `watchy install` from your normal login
-shell:
+Before using a Watchman client, start the daemon by running `watchgoose install` from your normal
+login shell:
 
 ```bash
-watchy install
+watchgoose install
 ```
 
-This starts watchy as a service. It also creates `watchman` next to `watchy` so that
-Watchman clients can find it. On Linux, macOS, and illumos, `watchman` is a symlink to `watchy`. On
-Windows, `watchman.exe` is a launcher that starts watchy. If you're in a container, on Linux without
-systemd, or want to try watchy without installing a service, you can start the daemon in the
-background with `watchy start` and create `watchman` with `watchy install --no-service`. See
-["Running the daemon as a service"](#running-the-daemon-as-a-service) for details on each operating
-system, how to place `watchman` in a specific directory with `--watchman-dir`, and how to run
-`watchy start --foreground` under your own service manager.
+This starts watchgoose as a service. It also creates `watchman` next to `watchgoose` so that
+Watchman clients can find it. On Linux, macOS, and illumos, `watchman` is a symlink to `watchgoose`.
+On Windows, `watchman.exe` is a launcher that starts watchgoose. If you're in a container, on Linux
+without systemd, or want to try watchgoose without installing a service, you can start the daemon in
+the background with `watchgoose start` and create `watchman` with `watchgoose install --no-service`.
+See ["Running the daemon as a service"](#running-the-daemon-as-a-service) for details on each
+operating system, how to place `watchman` in a specific directory with `--watchman-dir`, and how to
+run `watchgoose start --foreground` under your own service manager.
 
-Most clients find the daemon by running `watchman get-sockname`. Unlike Watchman, watchy never
+Most clients find the daemon by running `watchman get-sockname`. Unlike Watchman, watchgoose never
 starts the daemon when a client connects. A daemon started on demand would inherit the environment
 of whichever program happened to run first, such as `GIT_DIR` from a Git hook or the `PATH` of a
 nix shell, and keep it for days, passing it on to triggers. If the daemon isn't running, a Watchman
-client that runs `watchman` to find it receives an error telling you to run `watchy start`. For
-example, a Buck2 build fails with "watchy isn't running. Run `watchy start`, then try again". After
-you run `watchy start`, the next build works without restarting Buck2.
+client that runs `watchman` to find it receives an error telling you to run `watchgoose start`. For
+example, a Buck2 build fails with "watchgoose isn't running. Run `watchgoose start`, then try
+again". After you run `watchgoose start`, the next build works without restarting Buck2.
 
 Some clients also connect to the socket named by the `WATCHMAN_SOCK` environment variable. To start
-the daemon and print its socket path, run `watchy start`.
+the daemon and print its socket path, run `watchgoose start`.
 
 ### jj
 
-With the daemon running and `watchman` on `PATH`, you can try watchy in one repository first by
+With the daemon running and `watchman` on `PATH`, you can try watchgoose in one repository first by
 running `jj config set --repo fsmonitor.backend watchman`. To check whether `jj` can reach the
-daemon, run `jj debug watchman status`. Once you want to use watchy across all of your repositories,
-set it in your user config instead:
+daemon, run `jj debug watchman status`. Once you want to use watchgoose across all of your
+repositories, set it in your user config instead:
 
 ```bash
 jj config set --user fsmonitor.backend watchman
@@ -84,13 +85,13 @@ jj debug watchman status
 To undo this, run `jj config unset --repo fsmonitor.backend`, or pass `--user` if you enabled it
 in your user config.
 
-After you enable it, the first `jj` command you run in a repository causes watchy to start watching
-that repository, and the repository then appears in `watchy list`. If the daemon isn't running,
-`jj debug watchman status` shows watchy's error, while `jj status` silently falls back to scanning
-every file itself so its output stays accurate.
+After you enable it, the first `jj` command you run in a repository causes watchgoose to start
+watching that repository, and the repository then appears in `watchgoose list`. If the daemon isn't
+running, `jj debug watchman status` shows watchgoose's error, while `jj status` silently falls back
+to scanning every file itself so its output stays accurate.
 
-The daemon keeps its socket, log, and list of watches in `$XDG_STATE_HOME/watchy/$USER-state`, or
-in `~/.local/state/watchy/$USER-state` if `XDG_STATE_HOME` isn't set. Because Watchman uses
+The daemon keeps its socket, log, and list of watches in `$XDG_STATE_HOME/watchgoose/$USER-state`,
+or in `~/.local/state/watchgoose/$USER-state` if `XDG_STATE_HOME` isn't set. Because Watchman uses
 different directories, both daemons can run at the same time.
 
 ### Containers
@@ -98,20 +99,20 @@ different directories, both daemons can run at the same time.
 Tools such as distrobox and toolbox run containers that share your home directory with the host,
 but `/usr` inside the container is a different directory from `/usr` on the host, and even your
 home directory can have a different path. As a result, each container needs its own daemon, which
-you start inside the container with `watchy start`. You can't install a service with
-`watchy install` inside a recognized container. The container daemon stores its files in
+you start inside the container with `watchgoose start`. You can't install a service with
+`watchgoose install` inside a recognized container. The container daemon stores its files in
 `containers/<name>` under the state directory described above, for example in
-`~/.local/state/watchy/$USER-state/containers/podman-dev`. When you use a repository from both the
-host and a container:
+`~/.local/state/watchgoose/$USER-state/containers/podman-dev`. When you use a repository from both
+the host and a container:
 
 - Both daemons see all changes.
 - If you run `jj` on one side and then on the other, the first query gets a complete list of files
   because the previous response came from the other daemon. After that, queries are fast again.
 - The two daemons keep separate lists of watches and triggers.
 
-For privileged containers such as distrobox and toolbox, watchy reads the container's name from
+For privileged containers such as distrobox and toolbox, watchgoose reads the container's name from
 `/run/.containerenv`. A container owned by the superuser gets a name such as `root-podman-dev`. If
-there is no name, or if using it would make the socket path too long, watchy uses the first 12
+there is no name, or if using it would make the socket path too long, watchgoose uses the first 12
 digits of the container's ID instead. Because recreating a container with Docker or a plain
 `podman run` assigns a new ID, the new container starts with no watches.
 
@@ -122,109 +123,111 @@ itself, which is slow but correct. Some notes:
 
 - A sandbox that keeps `/`, for example with `bwrap --bind / /`, uses the daemon outside. If the
   sandbox has its own `/tmp`, the daemon doesn't see files in there.
-- If you run `watchy start` inside a sandbox while no daemon is running, it starts a daemon there.
-  Outside the sandbox, the tool then fails until you run `watchy stop` and then `watchy start`
-  outside.
+- If you run `watchgoose start` inside a sandbox while no daemon is running, it starts a daemon
+  there. Outside the sandbox, the tool then fails until you run `watchgoose stop` and then
+  `watchgoose start` outside.
 - When you pass a socket with `--socket` or Watchman's `--unix-listener-path`, the tool uses it as
   given without comparing anything.
-- Only the tool and the Rust library's `Watchy::connect` make this comparison. A client that
-  connects to a socket directly, for example through `WATCHMAN_SOCK`, can compare `watchy_root` in
-  the `get-sockname` response with its own `/`.
+- Only the tool and the Rust library's `Gander::connect_watchgoose` make this comparison. A client
+  that connects to a socket directly, for example through `WATCHMAN_SOCK`, can compare
+  `watchgoose_root` in the `get-sockname` response with its own `/`.
 
 Some known limits:
 
-- Watchy never deletes state directories for containers that have been removed.
+- Watchgoose never deletes state directories for containers that have been removed.
 - Docker containers that share a network, such as with `--network container:a`, can look like the
-  same container. If they also share your home directory, only one of them can use watchy at a
+  same container. If they also share your home directory, only one of them can use watchgoose at a
   time.
-- If several machines share your home directory over a network, only the first one can use watchy.
-  On the other machines, `watchy start` fails after 20 seconds, and other commands say that watchy
-  isn't running. To avoid that, set `XDG_STATE_HOME` to a local directory.
+- If several machines share your home directory over a network, only the first one can use
+  watchgoose. On the other machines, `watchgoose start` fails after 20 seconds, and other commands
+  say that watchgoose isn't running. To avoid that, set `XDG_STATE_HOME` to a local directory.
 - illumos zones aren't recognized as containers. If two zones share your home directory, only one of
-  them can use watchy at a time.
+  them can use watchgoose at a time.
 
 ### Windows
 
-Watchy supports NTFS and ReFS (Dev Drives). FAT32 and exFAT aren't supported. We have tested watchy
-on Windows 11 on ARM64.
+Watchgoose supports NTFS and ReFS (Dev Drives). FAT32 and exFAT aren't supported. We have tested
+watchgoose on Windows 11 on ARM64.
 
 In a few rare cases, responses can be out of date. For example, a directory on ReFS can have old
-timestamps until the next [background check](#uncovered-paths-p1-and-p3), when watchy periodically
-re-checks paths where the system doesn't report every change. Without the volume's
-[change journal](#the-change-journal), watchy can also miss a change in a directory while that
-directory is being renamed. The design lists all of these cases under
-["Known limits"](design.md#known-limits).
+timestamps until the next [background check](#uncovered-paths-p1-and-p3), when watchgoose
+periodically re-checks paths where the system doesn't report every change. Without the volume's
+[change journal](#the-change-journal), watchgoose can also miss a change in a directory while that
+directory is being renamed. The design lists all of these cases under ["Known
+limits"](design.md#known-limits).
 
 #### Starting the daemon
 
-To install watchy as a scheduled task that starts when you log in, run `watchy install` (see
+To install watchgoose as a scheduled task that starts when you log in, run `watchgoose install` (see
 ["Windows (Task Scheduler)"](#windows-task-scheduler) under ["Running the daemon as a
 service"](#running-the-daemon-as-a-service)). To start it in the background without installing a
-service, run `watchy start`. To run it under your own service manager, run
-`watchy start --foreground --logfile=-`. When `watchy start` starts a daemon without the service,
-it runs in its own windowless console, so closing your terminal doesn't stop it. The daemon can
-still stop early:
+service, run `watchgoose start`. To run it under your own service manager, run
+`watchgoose start --foreground --logfile=-`. When `watchgoose start` starts a daemon without the
+service, it runs in its own windowless console, so closing your terminal doesn't stop it. The daemon
+can still stop early:
 
-- If you run `watchy start` from an editor or a build system, the daemon can stop when that program
-  exits. Some editors and build systems run child processes in a Windows _job object_ and terminate
-  it when they finish. Watchy leaves the job object if the job object allows that, but otherwise
-  stops too, and you have to run `watchy start` again. To avoid this, run `watchy install`.
+- If you run `watchgoose start` from an editor or a build system, the daemon can stop when that
+  program exits. Some editors and build systems run child processes in a Windows _job object_ and
+  terminate it when they finish. Watchgoose leaves the job object if the job object allows that, but
+  otherwise stops too, and you have to run `watchgoose start` again. To avoid this, run
+  `watchgoose install`.
 - Windows stops the daemon when you log out.
 
 #### `watchman.exe` for clients
 
 Clients such as jj need `watchman.exe` on `PATH` so they can run `watchman get-sockname`. To create
-`watchman.exe` in the same directory as `watchy.exe`, run `watchy install`. This `watchman.exe`
-is a launcher: it only starts `watchy.exe` with the same arguments and passes on its exit code. See
-["Running the daemon as a service"](#running-the-daemon-as-a-service) for when `watchy install`
-skips creating the launcher and how to choose another directory with `--watchman-dir`.
+`watchman.exe` in the same directory as `watchgoose.exe`, run `watchgoose install`. This
+`watchman.exe` is a launcher: it only starts `watchgoose.exe` with the same arguments and passes on
+its exit code. See ["Running the daemon as a service"](#running-the-daemon-as-a-service) for when
+`watchgoose install` skips creating the launcher and how to choose another directory with
+`--watchman-dir`.
 
-If `watchy install` can't create `watchman.exe`, for example because the directory isn't writable,
-it exits with 1. The service stays installed and running. After fixing the cause, run the same
-command again with `--no-service` to create only the launcher. To install only the service, pass
-`--no-watchman`.
+If `watchgoose install` can't create `watchman.exe`, for example because the directory isn't
+writable, it exits with 1. The service stays installed and running. After fixing the cause, run the
+same command again with `--no-service` to create only the launcher. To install only the service,
+pass `--no-watchman`.
 
-Before updating `watchy.exe`, run `watchy stop`, because Windows doesn't let you overwrite a
-running program. After the update, run `watchy start`. If you update `watchy.exe` at the same path,
-`watchman.exe` starts the new version, so you don't need to create the launcher again. If you move
-`watchy.exe`, `watchman.exe` can't start it. It prints an error saying so and tells you to delete
-`watchman.exe` and run `watchy install` again.
+Before updating `watchgoose.exe`, run `watchgoose stop`, because Windows doesn't let you overwrite a
+running program. After the update, run `watchgoose start`. If you update `watchgoose.exe` at the
+same path, `watchman.exe` starts the new version, so you don't need to create the launcher again. If
+you move `watchgoose.exe`, `watchman.exe` can't start it. It prints an error saying so and tells you
+to delete `watchman.exe` and run `watchgoose install` again.
 
-A `watchman.cmd` or `watchman.bat` file that runs `watchy watchman` isn't enough. The Rust library
-`watchman_client`, which jj uses, only finds `.exe` files.
+A `watchman.cmd` or `watchman.bat` file that runs `watchgoose watchman` isn't enough. The Rust
+library `watchman_client`, which jj uses, only finds `.exe` files.
 
 #### Triggers on Windows
 
 <!-- --8<-- [start:windows-triggers] -->
 
-- **Stopping a command.** Watchy immediately terminates the command and every process it started.
-  Windows has no equivalent of SIGTERM for windowless programs, so the command can't clean up
-  first.
+- **Stopping a command.** Watchgoose immediately terminates the command and every process it
+  started. Windows has no equivalent of SIGTERM for windowless programs, so the command can't clean
+  up first.
 - **Batch files.** To run a batch file, specify the `.cmd` or `.bat` file directly with its
-  extension, such as `["build.cmd"]`. With `append_files`, watchy quotes the file names so
+  extension, such as `["build.cmd"]`. With `append_files`, watchgoose quotes the file names so
   `build.cmd` receives a file named `a&calc.js` as a single argument. If a name can't be quoted
-  safely, watchy logs an error and doesn't start the command.
-- **`cmd` with `append_files`.** Watchy refuses to run `cmd` with `append_files`. Windows allows
+  safely, watchgoose logs an error and doesn't start the command.
+- **`cmd` with `append_files`.** Watchgoose refuses to run `cmd` with `append_files`. Windows allows
   `&` in file names, so for a file named `a&calc.js`, `["cmd", "/c", "build"]` would run `calc.js`.
   Specify the batch file directly instead, or pass the file names on standard input with
   `"stdin": "NAME_PER_LINE"`.
 - **PowerShell with `append_files`.** When using PowerShell with `append_files`, run a script with
   `-File`, such as `["powershell", "-NoProfile", "-File", "lint.ps1"]`, so the script receives the
   file names as arguments. Otherwise, PowerShell would run part of a file named `a;calc;.txt`.
-  Before `-File`, watchy only accepts `-NoProfile`, `-NoLogo`, `-NonInteractive`,
+  Before `-File`, watchgoose only accepts `-NoProfile`, `-NoLogo`, `-NonInteractive`,
   `-ExecutionPolicy`, and `-WindowStyle`.
 - **Other shells.** Running `wsl` without `--exec` similarly passes arguments through a shell, and
-  watchy doesn't guard against that. Use `wsl --exec`, or pass the file names on standard input.
+  watchgoose doesn't guard against that. Use `wsl --exec`, or pass the file names on standard input.
 - **Programs.** A command name without a directory is looked up on `PATH`. If it has no extension,
-  watchy only looks for an `.exe` file. A relative path such as `tools\build.cmd` is resolved
+  watchgoose only looks for an `.exe` file. A relative path such as `tools\build.cmd` is resolved
   relative to the command's working directory.
 - **Processes run by batch files.** `cmd` normally searches the current directory first, so a
-  `git.exe` inside a repository could run instead of your `git`. Watchy disables that behavior for
-  trigger commands. To run a program from the current directory, prefix it with `.\`, as in
+  `git.exe` inside a repository could run instead of your `git`. Watchgoose disables that behavior
+  for trigger commands. To run a program from the current directory, prefix it with `.\`, as in
   `.\build.cmd`.
 - **Many files.** With `append_files`, the entire command line, including the program, its
   arguments, the file names, and quoting, has to fit within 32,000 characters, or 7,500 characters
-  for a batch file. If some file names don't fit and are left out, watchy sets
+  for a batch file. If some file names don't fit and are left out, watchgoose sets
   `WATCHMAN_FILES_OVERFLOW` to `true`. File names sent on standard input don't have this limit.
 - **Environment variables.** `WATCHMAN_ROOT` and `WATCHMAN_RELATIVE_ROOT` use `/` between path
   components, matching the daemon's responses.
@@ -240,8 +243,8 @@ A `watchman.cmd` or `watchman.bat` file that runs `watchy watchman` isn't enough
   it.
 - Each root has one name regardless of how a client writes it, and responses use the casing that the
   directories have on the volume.
-- Watchy keeps the `\\?\` prefix in the response if the path would mean something else without it,
-  such as for a directory named `nul` or `name.`, or for a path longer than 260 characters.
+- Watchgoose keeps the `\\?\` prefix in the response if the path would mean something else without
+  it, such as for a directory named `nul` or `name.`, or for a path longer than 260 characters.
   Responses for those paths use `\`.
 - In `ignore-dirs`, `ignore_dirs`, `relative_root`, and the `path`, `dirname`, and `name` query
   terms, `a\b` and `a/b` mean the same thing. Glob patterns only accept `/`.
@@ -251,28 +254,28 @@ A `watchman.cmd` or `watchman.bat` file that runs `watchy watchman` isn't enough
 
 #### The change journal
 
-Windows can record each file change on a volume in a _change journal_, which watchy reads
+Windows can record each file change on a volume in a _change journal_, which watchgoose reads
 alongside operating-system events. For example, if one program writes to `dir\file` while another
 renames `dir`, the event for the write can carry the old path or not arrive at all, while the
 journal still records the change.
 
-**If the journal can't be used, watchy still works, but it can miss that kind of change** until
-something else happens to the file. On ReFS, watchy can also report a deleted file as existing
+**If the journal can't be used, watchgoose still works, but it can miss that kind of change** until
+something else happens to the file. On ReFS, watchgoose can also report a deleted file as existing
 until the next [background check](#uncovered-paths-p1-and-p3). When the journal isn't available,
-watchy writes one warning to the log for each watched directory, and logs another message when the
-journal can be used again. To check the journal's current state, run
-`watchy watchman debug-watcher-info C:\src\repo` and look at the `watchy_journal` field.
+watchgoose writes one warning to the log for each watched directory, and logs another message when
+the journal can be used again. To check the journal's current state, run
+`watchgoose watchman debug-watcher-info C:\src\repo` and look at the `watchgoose_journal` field.
 
 The system drive, usually `C:`, normally has a journal, because Windows features such as search
 indexing create it. Other drives, including Dev Drives, have no journal when they're new. They get
-one once a program or an administrator creates it. Watchy never creates one, because that's a
+one once a program or an administrator creates it. Watchgoose never creates one, because that's a
 setting on the machine. To create a journal for `D:`, run this as administrator:
 
 ```powershell
 fsutil usn createjournal m=33554432 a=8388608 D:
 ```
 
-Watchy notices the new journal automatically, though this takes 30 seconds or more. A journal of
+Watchgoose notices the new journal automatically, though this takes 30 seconds or more. A journal of
 this size holds 32 MiB of records. If `dropped_records` in `debug-watcher-info` grows, a larger
 journal helps.
 
@@ -280,46 +283,46 @@ journal helps.
 
 Clients connect to a named pipe. `watchman get-sockname` returns its name in both `sockname` and
 `named_pipe`, matching Watchman. Watchman also listens on a Unix domain socket on Windows and
-returns its path in `unix_domain`, whereas watchy only provides the named pipe. Watchman's clients
-for Rust, Node.js, and Python use the named pipe by default, though Python's `transport="unix"`
-doesn't work with watchy on Windows.
+returns its path in `unix_domain`, whereas watchgoose only provides the named pipe. Watchman's
+clients for Rust, Node.js, and Python use the named pipe by default, though Python's
+`transport="unix"` doesn't work with watchgoose on Windows.
 
 To select a different pipe with `watchman` on Windows, pass `--named-pipe-path PIPE` or
 `--sockname PIPE`. If you pass both, `--named-pipe-path` takes precedence. On other operating
 systems, `watchman` accepts `--named-pipe-path` and ignores it because those systems use Unix
-domain sockets. `watchy` itself doesn't have this option and uses `--socket` instead.
+domain sockets. `watchgoose` itself doesn't have this option and uses `--socket` instead.
 
 Only one owner can use the pipe:
 
 - Normally, that owner is you. Other users can't connect, and neither can your sandboxed programs,
   which Windows runs at _low integrity_.
-- If you start watchy as administrator, the owner is the Administrators group. That daemon uses a
-  different pipe and different files from your normal daemon, and your normal programs can't
+- If you start watchgoose as administrator, the owner is the Administrators group. That daemon uses
+  a different pipe and different files from your normal daemon, and your normal programs can't
   connect to it. Otherwise, any of your programs could make it run a trigger's command as
-  administrator. An administrator's SSH session also runs watchy as administrator.
+  administrator. An administrator's SSH session also runs watchgoose as administrator.
 
 Because the state file holds your trigger commands, running as administrator restricts
 `--statefile` to paths inside the state directory shown in the table below, where normal programs
 can't change anything.
 
-Watchy itself checks the pipe before sending anything, so it notices if another user or one of your
-sandboxed programs has created a pipe with the daemon's name. A client that opens the pipe directly
-has to perform this check itself.
+Watchgoose itself checks the pipe before sending anything, so it notices if another user or one of
+your sandboxed programs has created a pipe with the daemon's name. A client that opens the pipe
+directly has to perform this check itself.
 
 | | Normally | As administrator |
 | --- | --- | --- |
-| State file, log | `%LOCALAPPDATA%\watchy` | `%ProgramData%\watchy-<your security ID>` |
-| Config file | `%APPDATA%\watchy\config.toml` | `%ProgramData%\watchy-<your security ID>\watchy\config.toml` |
+| State file, log | `%LOCALAPPDATA%\watchgoose` | `%ProgramData%\watchgoose-<your security ID>` |
+| Config file | `%APPDATA%\watchgoose\config.toml` | `%ProgramData%\watchgoose-<your security ID>\watchgoose\config.toml` |
 
 ### Config files
 
-Your own settings live in `$XDG_CONFIG_HOME/watchy/config.toml`, or in
-`~/.config/watchy/config.toml` if `XDG_CONFIG_HOME` isn't set. Every setting is optional. This
+Your own settings live in `$XDG_CONFIG_HOME/watchgoose/config.toml`, or in
+`~/.config/watchgoose/config.toml` if `XDG_CONFIG_HOME` isn't set. Every setting is optional. This
 example shows all of them:
 
 ```toml
 # Only watch directories that have at least one of these files or directories. Without this,
-# watchy watches any directory that a client asks for.
+# watchgoose watches any directory that a client asks for.
 only-watch-directories-with = [".git", ".jj", ".watchmanconfig"]
 
 # Never report these directories, or anything in them. The paths start at the watched directory.
@@ -339,8 +342,8 @@ always-crawl = false
 # Possible values: "refuse", "allow-nested", and "allow".
 full-crawls = "refuse"
 
-# How many directories watchy keeps open, for all watched directories together. Without this,
-# watchy chooses a number that fits the system. This only has an effect on macOS.
+# How many directories watchgoose keeps open, for all watched directories together. Without this,
+# watchgoose chooses a number that fits the system. This only has an effect on macOS.
 max-open-directories = 4096
 ```
 
@@ -348,19 +351,19 @@ The values shown above for `settle`, `idle-timeout`, `always-crawl`, and `full-c
 defaults. Some notes:
 
 - `settle` keeps subscriptions from receiving a separate message for each file in a large change.
-  Watchy doesn't guarantee that every file in a message has been quiet for the full settle time,
+  Watchgoose doesn't guarantee that every file in a message has been quiet for the full settle time,
   because a file that changes right before the message is built can still be included.
-- Watchy parses `config.toml` strictly. If there's a mistake, the command-line tool tells you which
-  line is wrong and what it expects, and no daemon starts until you fix it. A daemon that's already
-  running keeps its existing settings, and commands still work, though they print a warning. To
-  apply changes to your settings, run `watchy stop` and then `watchy start`.
-- To use a different config file, pass `--config-file`. `watchy start` passes that path to a daemon
-  it starts in the background, and `watchy install` saves it in the service's configuration. If you
-  run `watchy start --foreground` under another service manager, the daemon may not see your
-  `XDG_CONFIG_HOME`, so pass `--config-file` there as well. When the daemon starts, it logs which
-  config file it read. If the running daemon uses a different config file than the tool, every
-  command prints a warning. You can also see the daemon's config file in the `watchy_config` field
-  of the `get-sockname` response.
+- Watchgoose parses `config.toml` strictly. If there's a mistake, the command-line tool tells you
+  which line is wrong and what it expects, and no daemon starts until you fix it. A daemon that's
+  already running keeps its existing settings, and commands still work, though they print a warning.
+  To apply changes to your settings, run `watchgoose stop` and then `watchgoose start`.
+- To use a different config file, pass `--config-file`. `watchgoose start` passes that path to a
+  daemon it starts in the background, and `watchgoose install` saves it in the service's
+  configuration. If you run `watchgoose start --foreground` under another service manager, the
+  daemon may not see your `XDG_CONFIG_HOME`, so pass `--config-file` there as well. When the daemon
+  starts, it logs which config file it read. If the running daemon uses a different config file than
+  the tool, every command prints a warning. You can also see the daemon's config file in the
+  `watchgoose_config` field of the `get-sockname` response.
 - `ignore-dirs` applies to every watched directory. With `ignore-dirs = ["target"]`,
   `/src/a/target` is ignored when `/src/a` is watched, but `/src/a/b/target` isn't. If a project
   also sets `ignore_dirs` of its own, both lists apply.
@@ -371,13 +374,13 @@ defaults. Some notes:
   `watch-project` fails if the matching directory also contains a file named `.nowatchman`.
   Changing this setting doesn't stop existing watches, but a newly started daemon won't restore
   watches that don't match it.
-- `full-crawls` controls whether watchy watches directories on file systems that don't report every
-  change (see ["File systems that need full crawls"](#file-systems-that-need-full-crawls)). By
+- `full-crawls` controls whether watchgoose watches directories on file systems that don't report
+  every change (see ["File systems that need full crawls"](#file-systems-that-need-full-crawls)). By
   default, it is `"refuse"`, so both the watched directory and every directory below it must report
   every change. Set it to `"allow-nested"` to allow directories below the watched directory that
-  need full crawls while still refusing the watched directory itself, or to `"allow"` to allow
-  both. Any other value causes an error that lists those three values. There is no project setting
-  in `.watchmanconfig` or per-request option for this.
+  need full crawls while still refusing the watched directory itself, or to `"allow"` to allow both.
+  Any other value causes an error that lists those three values. There is no project setting in
+  `.watchmanconfig` or per-request option for this.
 - Durations require a unit, for example `"500ms"`, `"90s"`, or `"1h 30min"`.
 - `max-open-directories` is accepted on every operating system, so you can use the same config file
   everywhere.
@@ -385,38 +388,38 @@ defaults. Some notes:
 As in Watchman, a project's own settings live in `.watchmanconfig` inside the watched directory,
 called the _root_. Project settings override yours, except that `ignore_dirs` adds to your list.
 
-Watchy uses these `.watchmanconfig` settings and ignores all others: `content_hash_max_items`,
+Watchgoose uses these `.watchmanconfig` settings and ignores all others: `content_hash_max_items`,
 `content_hash_warming`, `enforce_unique_subscription_names`, `gc_age_seconds`,
 `gc_interval_seconds`, `idle_reap_age_seconds`, `ignore_dirs`, `ignore_vcs`, `settle`, and
-`suppress_recrawl_warnings`. In `.watchmanconfig`, `settle` is given in milliseconds. Watchy also
-supports a watchy-specific setting, `watchy_always_crawl`, described
+`suppress_recrawl_warnings`. In `.watchmanconfig`, `settle` is given in milliseconds. Watchgoose
+also supports a watchgoose-specific setting, `watchgoose_always_crawl`, described
 [below](#uncovered-paths-p1-and-p3).
 
 As in Watchman, `.watchmanconfig` is only read when a watch starts. To pick up changes to it, stop
-watching the directory with `watchy unwatch` and watch it again. Running `watchy unwatch` also
-deletes the watch's triggers. To see the active triggers, settings, and ignored directories for a
-root, run `watchy root-status --json`.
+watching the directory with `watchgoose unwatch` and watch it again. Running `watchgoose unwatch`
+also deletes the watch's triggers. To see the active triggers, settings, and ignored directories for
+a root, run `watchgoose root-status --json`.
 
 #### Watchman global settings
 
-Watchy doesn't use Watchman's system-level or user-level settings. If they contain settings that
-watchy has an equivalent for, the daemon logs a message when it starts. If they restrict watching
-with `root_restrict_files` or `enforce_root_files`, `watchy start` also reports that until you set
-`only-watch-directories-with`.
+Watchgoose doesn't use Watchman's system-level or user-level settings. If they contain settings that
+watchgoose has an equivalent for, the daemon logs a message when it starts. If they restrict
+watching with `root_restrict_files` or `enforce_root_files`, `watchgoose start` also reports that
+until you set `only-watch-directories-with`.
 
 <!-- --8<-- [start:global-settings] -->
 
-| Setting | In watchy |
+| Setting | In watchgoose |
 |---|---|
 | `root_restrict_files`, or `root_files` with `enforce_root_files` | `only-watch-directories-with` |
 | `root_files` without `enforce_root_files` | Not supported. `watch-project` uses a fixed list unless you set `only-watch-directories-with`. |
 | `ignore_dirs` | `ignore-dirs` |
 | `settle` | `settle`, with a unit |
 | `idle_reap_age_seconds` | `idle-timeout`, with a unit, and `"never"` instead of 0 |
-| `spawn_watchman_service` | Not supported. To set up a service, run `watchy install`, or run `watchy start --foreground` under your own service manager. |
+| `spawn_watchman_service` | Not supported. To set up a service, run `watchgoose install`, or run `watchgoose start --foreground` under your own service manager. |
 | `content_hash_max_items`, `content_hash_warming`, `enforce_unique_subscription_names`, `gc_*`, `ignore_vcs`, `suppress_recrawl_warnings` | Supported in a project's `.watchmanconfig`. |
 | `sock_access`, `sock_group`, `secondary_sock_group` | Not supported. Only you and the superuser can use your daemon. |
-| `illegal_fstypes`, `illegal_fstypes_advice` | Not supported. By default, watchy refuses file systems that don't report every change, such as network file systems. To change that, set `full-crawls`. |
+| `illegal_fstypes`, `illegal_fstypes_advice` | Not supported. By default, watchgoose refuses file systems that don't report every change, such as network file systems. To change that, set `full-crawls`. |
 | `min_acceptable_nice_value` | Not supported. If the daemon has a low priority, the log includes a warning. |
 
 <!-- --8<-- [end:global-settings] -->
@@ -424,78 +427,80 @@ with `root_restrict_files` or `enforce_root_files`, `watchy start` also reports 
 ### Versions
 
 The `version` command returns the version number of a Watchman release, because clients compare it
-against the release that added a feature. The `buildinfo` field contains watchy's own version.
+against the release that added a feature. The `buildinfo` field contains watchgoose's own version.
 
-After you update watchy, a running daemon stays on the old version until you restart it with
-`watchy stop` and then `watchy start`. On Windows, run `watchy stop` before updating `watchy.exe`,
-and `watchy start` afterwards. Unlike watchy, Watchman's daemon on Linux checks its executable once
-a minute and exits if the file has been replaced.
+After you update watchgoose, a running daemon stays on the old version until you restart it with
+`watchgoose stop` and then `watchgoose start`. On Windows, run `watchgoose stop` before updating
+`watchgoose.exe`, and `watchgoose start` afterwards. Unlike watchgoose, Watchman's daemon on Linux
+checks its executable once a minute and exits if the file has been replaced.
 
-### The `watchy` command line
+### The `watchgoose` command line
 
-To list all commands, run `watchy --help`. These commands change state:
+To list all commands, run `watchgoose --help`. These commands change state:
 
-- **`watchy watch [DIR]`** watches `DIR`, or the current directory if you omit `DIR`. Unlike
+- **`watchgoose watch [DIR]`** watches `DIR`, or the current directory if you omit `DIR`. Unlike
   `watch-project`, it doesn't look for the project that the directory belongs to. If that directory
   is already inside a watched directory, the command reports that and changes nothing. In both
   cases, it waits until the watch is saved and prints a warning if saving fails. The tool sends
   `["watch", DIR, {"unless_covered": true}]`, and the daemon's response includes `is_new`. Without
   `unless_covered`, the protocol `watch` command behaves the same as in Watchman.
-- **`watchy unwatch [DIR]`** stops watching a directory and deletes its triggers. If the daemon has
-  the count, the command prints how many triggers there were.
-- **`watchy install`** installs and starts watchy as a service on Linux (systemd), macOS (launchd),
-  illumos (SMF), or Windows (Task Scheduler). It also creates `watchman` next to
-  `watchy` so that Watchman clients can find it: a symlink on Linux, macOS, and illumos, or a
-  `watchman.exe` launcher on Windows (see
-  ["Running the daemon as a service"](#running-the-daemon-as-a-service)).
-- **`watchy uninstall`** removes the service, and deletes the `watchman` symlink (or on Windows,
-  the `watchman.exe` launcher and `watchman.watchy.json`) if it belongs to this `watchy`, leaving
-  your settings, saved watches, triggers, and `watchy` itself untouched.
-- **`watchy self schema`** prints a JSON Schema that is built into watchy: `json-output` for the
-  output of `--json`, or `protocol` for the daemon protocol. To write it to a file, pass `-o PATH`.
-- **`watchy start`** starts the daemon if it isn't running and prints the path of its socket. If
-  you installed the service and didn't pass `--socket`, `watchy start` starts that service rather
-  than launching a separate background daemon. In a recognized container or an elevated shell on
-  Windows, `watchy start` ignores the service. When you pass `--socket`, `watchy start` always
-  starts a background daemon directly. `watchy start` always uses the default files, or the files
-  for `--socket` if you pass it. To use `--logfile`, `--statefile`, `--pidfile`, `--log-level`, or
-  `--no-save-state`, run `watchy start --foreground`. Without `--foreground`, passing any of those
-  options fails with exit code 2.
-- **`watchy stop`** stops the daemon and returns once another daemon can start. If you installed
-  the service, `watchy stop` also stops the service even if its daemon keeps failing to start. The
-  next daemon restores your watches. If the daemon can't save the latest watch changes, for example
-  because the disk is full, the daemon stops anyway and `watchy stop` prints a warning. If the
-  daemon is still running after a minute, `watchy stop` fails. Because `watchy stop` only checks
-  the elapsed time between its requests to the daemon, it waits longer if the daemon accepts a
-  connection and never responds.
-- **`watchy start --foreground`** runs the daemon in the current process until it's stopped, for
+- **`watchgoose unwatch [DIR]`** stops watching a directory and deletes its triggers. If the daemon
+  has the count, the command prints how many triggers there were.
+- **`watchgoose install`** installs and starts watchgoose as a service on Linux (systemd), macOS
+  (launchd), illumos (SMF), or Windows (Task Scheduler). It also creates `watchman` next to
+  `watchgoose` so that Watchman clients can find it: a symlink on Linux, macOS, and illumos, or a
+  `watchman.exe` launcher on Windows (see ["Running the daemon as a
+  service"](#running-the-daemon-as-a-service)).
+- **`watchgoose uninstall`** removes the service, and deletes the `watchman` symlink (or on Windows,
+  the `watchman.exe` launcher and `watchman.watchgoose.json`) if it belongs to this `watchgoose`,
+  leaving your settings, saved watches, triggers, and `watchgoose` itself untouched.
+- **`watchgoose self schema`** prints a JSON Schema that is built into watchgoose: `json-output` for
+  the output of `--json`, or `protocol` for the daemon protocol. To write it to a file, pass
+  `-o PATH`.
+- **`watchgoose start`** starts the daemon if it isn't running and prints the path of its socket. If
+  you installed the service and didn't pass `--socket`, `watchgoose start` starts that service
+  rather than launching a separate background daemon. In a recognized container or an elevated shell
+  on Windows, `watchgoose start` ignores the service. When you pass `--socket`, `watchgoose start`
+  always starts a background daemon directly. `watchgoose start` always uses the default files, or
+  the files for `--socket` if you pass it. To use `--logfile`, `--statefile`, `--pidfile`,
+  `--log-level`, or `--no-save-state`, run `watchgoose start --foreground`. Without `--foreground`,
+  passing any of those options fails with exit code 2.
+- **`watchgoose stop`** stops the daemon and returns once another daemon can start. If you installed
+  the service, `watchgoose stop` also stops the service even if its daemon keeps failing to start.
+  The next daemon restores your watches. If the daemon can't save the latest watch changes, for
+  example because the disk is full, the daemon stops anyway and `watchgoose stop` prints a warning.
+  If the daemon is still running after a minute, `watchgoose stop` fails. Because `watchgoose stop`
+  only checks the elapsed time between its requests to the daemon, it waits longer if the daemon
+  accepts a connection and never responds.
+- **`watchgoose start --foreground`** runs the daemon in the current process until it's stopped, for
   interactive use or service managers. To log to stderr under your own service manager, pass
-  `--logfile=-`. `watchman --foreground` and `watchy watchman --foreground` behave the same way.
+  `--logfile=-`. `watchman --foreground` and `watchgoose watchman --foreground` behave the same way.
 
 To select another daemon, pass `--socket`. A separate daemon needs only a socket path. For example,
-if you pass `--socket /run/user/1000/test.sock`, watchy stores its log and saved watches in
-`/run/user/1000/test.sock.files`, leaving your normal daemon untouched. On Windows, watchy stores
-those files in a subdirectory of the state directory named after the pipe.
+if you pass `--socket /run/user/1000/test.sock`, watchgoose stores its log and saved watches in
+`/run/user/1000/test.sock.files`, leaving your normal daemon untouched. On Windows, watchgoose
+stores those files in a subdirectory of the state directory named after the pipe.
 
 These commands only inspect state:
 
-- **`watchy`** with no subcommand shows a short status of the current directory, or of the daemon
-  if the current directory isn't watched.
-- **`watchy list`** lists the watched directories. A directory counts as "up to date" if watchy has
-  finished reading it, knows of no missed changes, and hasn't spent a second or more catching up
-  with changes. A change that the operating system hasn't reported yet doesn't count.
-- **`watchy socket`** prints the path of the socket, even when no daemon is running.
-- **`watchy daemon-status`**, **`watchy root-status [PATH]`**, and **`watchy path-status PATH`**
-  display the responses to [the commands of the same names](#watchy-specific-commands). If you omit
-  `PATH`, `watchy root-status` checks the current directory. These commands fail if the daemon
-  isn't running, though they still succeed if nothing watches the path.
-- **`watchy doctor`** checks for [problems](#troubleshooting). It doesn't change anything unless
+- **`watchgoose`** with no subcommand shows a short status of the current directory, or of the
+  daemon if the current directory isn't watched.
+- **`watchgoose list`** lists the watched directories. A directory counts as "up to date" if
+  watchgoose has finished reading it, knows of no missed changes, and hasn't spent a second or more
+  catching up with changes. A change that the operating system hasn't reported yet doesn't count.
+- **`watchgoose socket`** prints the path of the socket, even when no daemon is running.
+- **`watchgoose daemon-status`**, **`watchgoose root-status [PATH]`**, and
+  **`watchgoose path-status PATH`** display the responses to [the commands of the same
+  names](#watchgoose-specific-commands). If you omit `PATH`, `watchgoose root-status` checks the
+  current directory. These commands fail if the daemon isn't running, though they still succeed if
+  nothing watches the path.
+- **`watchgoose doctor`** checks for [problems](#troubleshooting). It doesn't change anything unless
   you pass `--fix`.
-- **`watchy version`** prints watchy's version.
+- **`watchgoose version`** prints watchgoose's version.
 
 Whether a command prints text or JSON, and what it reports, never depends on whether its output is
-a terminal. Writing to a terminal changes only the presentation: watchy adjusts the line width and
-uses colors instead of backticks.
+a terminal. Writing to a terminal changes only the presentation: watchgoose adjusts the line width
+and uses colors instead of backticks.
 
 **The text output is for humans and can change in any release.** Scripts should use `--json`. New
 fields can appear in JSON output at any time, so ignore any fields you don't recognize. Existing
@@ -507,7 +512,7 @@ fields keep their names and meanings. New values can also appear in these fields
 - the `source` of a setting or of an ignored directory, `full_crawls` in `config.settings`, the
   `kind` of a limit, and `log`
 - `outcome`, which reports how the last run of a trigger ended
-- in `watchy doctor`: `check`, `by`, and `result` in both lists
+- in `watchgoose doctor`: `check`, `by`, and `result` in both lists
 
 <!-- --8<-- [end:new-json-values] -->
 
@@ -534,7 +539,7 @@ described in the [JSON Schema](../crates/cli/schemas/json-format-1.json):
 - `list` puts an object for each root in `roots`, containing its `path`, the file count in `files`,
   and the count of triggers that failed in their last run in `failed_triggers`. Those counts are
   `null` until they're known.
-- `watchy` with no subcommand includes either `root_status` or `daemon_status`, with the same
+- `watchgoose` with no subcommand includes either `root_status` or `daemon_status`, with the same
   contents as the command of that name. If the daemon isn't running, `daemon_status` is `null`.
 
 Errors and warnings are written to stderr. When you pass `--json`, each error or warning is a
@@ -542,10 +547,10 @@ single line containing a JSON object with an `error` or `warning` field, and the
 the last line when a command fails.
 
 If the daemon isn't running, `watch`, `unwatch`, `list`, `daemon-status`, `root-status`, and
-`path-status` exit with 3 and print "watchy isn't running. Run `watchy start`, then try again",
-including any `--socket` and `--config-file` options you passed. `watchy` with no subcommand,
-`stop`, `socket`, and `doctor` still exit with 0 when no daemon is running, except that `doctor`
-exits with 1 if saved triggers are waiting for the daemon.
+`path-status` exit with 3 and print "watchgoose isn't running. Run `watchgoose start`, then try
+again", including any `--socket` and `--config-file` options you passed. `watchgoose` with no
+subcommand, `stop`, `socket`, and `doctor` still exit with 0 when no daemon is running, except that
+`doctor` exits with 1 if saved triggers are waiting for the daemon.
 
 Commands use these exit codes:
 
@@ -554,7 +559,7 @@ Commands use these exit codes:
 | Code | Meaning |
 | --- | --- |
 | 0 | The command succeeded. |
-| 1 | The command failed, or `watchy doctor` found something to fix or couldn't run a check. |
+| 1 | The command failed, or `watchgoose doctor` found something to fix or couldn't run a check. |
 | 2 | The command-line arguments are invalid. |
 | 3 | The daemon isn't running. |
 
@@ -566,69 +571,70 @@ interface doesn't have these options and works as in Watchman.
 
 #### Running the daemon as a service
 
-`watchy install` sets up watchy as a service on Linux (systemd), macOS (launchd), illumos (SMF), and
-Windows (Task Scheduler). It also creates `watchman` next to the `watchy` binary you ran so that
-Watchman clients can find it:
+`watchgoose install` sets up watchgoose as a service on Linux (systemd), macOS (launchd), illumos
+(SMF), and Windows (Task Scheduler). It also creates `watchman` next to the `watchgoose` binary you
+ran so that Watchman clients can find it:
 
 - On Linux, macOS, and illumos, `watchman` is a symlink to that binary.
-- On Windows, `watchman.exe` is a launcher: a copy of `watchy.exe` that only starts the installed
-  `watchy.exe` with the same arguments and passes on its exit code. If `watchman.exe` is killed,
-  `watchy.exe` ends too. The path of `watchy.exe` is in `watchman.watchy.json` beside it. If you
-  update `watchy.exe` at the same path, `watchman.exe` starts the new version. If you move
-  `watchy.exe`, `watchman.exe` can't start it, and it tells you to delete `watchman.exe` and run
-  `watchy install` again.
+- On Windows, `watchman.exe` is a launcher: a copy of `watchgoose.exe` that only starts the
+  installed `watchgoose.exe` with the same arguments and passes on its exit code. If `watchman.exe`
+  is killed, `watchgoose.exe` ends too. The path of `watchgoose.exe` is in
+  `watchman.watchgoose.json` beside it. If you update `watchgoose.exe` at the same path,
+  `watchman.exe` starts the new version. If you move `watchgoose.exe`, `watchman.exe` can't start
+  it, and it tells you to delete `watchman.exe` and run `watchgoose install` again.
 
-`watchy uninstall` removes both the service and `watchman`, leaving your settings, saved watches,
-triggers, and `watchy` itself untouched. Neither command edits Git or jj settings, changes shell
-startup files or `PATH`, or uses `sudo`. On illumos, however, watchy runs SMF commands with
-`pfexec`.
+`watchgoose uninstall` removes both the service and `watchman`, leaving your settings, saved
+watches, triggers, and `watchgoose` itself untouched. Neither command edits Git or jj settings,
+changes shell startup files or `PATH`, or uses `sudo`. On illumos, however, watchgoose runs SMF
+commands with `pfexec`.
 
 On Linux without `systemctl`, or inside a recognized container such as Docker, Podman, or distrobox,
 installing or removing the service fails with exit code 1. In those environments, to start the
-daemon in the background, run `watchy start`. Under your own service manager, run
-`watchy start --foreground --logfile=-`, which logs to stderr. To create `watchman` without
+daemon in the background, run `watchgoose start`. Under your own service manager, run
+`watchgoose start --foreground --logfile=-`, which logs to stderr. To create `watchman` without
 installing a service, pass `--no-service`.
 
-Run `watchy install` from your normal login shell. The installed service saves:
+Run `watchgoose install` from your normal login shell. The installed service saves:
 
 - your `PATH`, so that the daemon and your triggers find the same programs
 - the environment variables that locate your settings: `XDG_CONFIG_HOME`, `GIT_CONFIG_GLOBAL`,
   `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_NOSYSTEM`, `JJ_CONFIG`, and on Unix `XDG_STATE_HOME`
-- the resolved path of the `watchy` binary
+- the resolved path of the `watchgoose` binary
 - the absolute path of your config file, from `--config-file` or the default location
 
-If you change any of those variables, the config file path, or the location of `watchy`, including
-changing the target of a symlink that points to `watchy`, run `watchy uninstall` and then
-`watchy install`. Watchy won't replace an existing service whose settings differ. Running
-`watchy install` again with the same settings succeeds, and starts the service if it is stopped.
+If you change any of those variables, the config file path, or the location of `watchgoose`,
+including changing the target of a symlink that points to `watchgoose`, run `watchgoose uninstall`
+and then `watchgoose install`. Watchgoose won't replace an existing service whose settings differ.
+Running `watchgoose install` again with the same settings succeeds, and starts the service if it is
+stopped.
 
-`watchy install` first checks whether it can create `watchman`. If not, it exits with 1, changes
+`watchgoose install` first checks whether it can create `watchman`. If not, it exits with 1, changes
 nothing, and says what to do. This happens if:
 
-- the directory containing `watchy` isn't on `PATH`
+- the directory containing `watchgoose` isn't on `PATH`
 - another `watchman` already exists anywhere on `PATH`
 - a file named `watchman`, or `watchman.exe` on Windows, already exists in that directory, because
-  watchy never replaces an existing file
+  watchgoose never replaces an existing file
 - the directory belongs to a package manager: under `/nix/store`, `/etc/profiles`,
   `~/.nix-profile`, `/opt/homebrew`, `/home/linuxbrew`, or `/usr`, including subdirectories such as
   `/usr/local`
 
-To install only the service in these cases, pass `--no-watchman`. If an earlier `watchy install`
+To install only the service in these cases, pass `--no-watchman`. If an earlier `watchgoose install`
 created `watchman`, it stays valid as long as programs find it first on `PATH`.
 
-Next, `watchy install` installs and starts the service, waiting up to 20 seconds for the daemon to
-respond. If installing or starting the service fails, watchy exits with 1 without creating
-`watchman` and suggests `watchy start` or `watchy install --no-service`. `watchy install` never
-starts a background daemon on its own. If a step fails while creating the service for the first
-time, watchy undoes the partial installation and reports that it did so. If that cleanup also fails,
-watchy reports the failure and suggests `watchy uninstall`.
+Next, `watchgoose install` installs and starts the service, waiting up to 20 seconds for the daemon
+to respond. If installing or starting the service fails, watchgoose exits with 1 without creating
+`watchman` and suggests `watchgoose start` or `watchgoose install --no-service`.
+`watchgoose install` never starts a background daemon on its own. If a step fails while creating the
+service for the first time, watchgoose undoes the partial installation and reports that it did so.
+If that cleanup also fails, watchgoose reports the failure and suggests `watchgoose uninstall`.
 
-After the service is running, `watchy install` creates `watchman`.
+After the service is running, `watchgoose install` creates `watchman`.
 
 If creating `watchman` (or `watchman.exe` on Windows) fails, for example because the directory
-isn't writable, the service stays installed and running, and `watchy install` prints an error and
-exits with 1. After fixing the cause, run the same command with `--no-service` to create `watchman`
-without changing the service.
+isn't writable, the service stays installed and running, and `watchgoose install` prints an error
+and exits with 1. After fixing the cause, run the same command with `--no-service` to create
+`watchman` without changing the service.
 
 Some notes on options, stopping, and uninstalling:
 
@@ -637,48 +643,49 @@ Some notes on options, stopping, and uninstalling:
   `--no-watchman`. You can't pass both options together, and you can't combine `--no-watchman` with
   `--watchman-dir`.
 - **Choosing another directory for `watchman`.** To place `watchman` in a directory other than the
-  one containing `watchy`, pass `--watchman-dir DIR`, where `DIR` is an absolute path to an
+  one containing `watchgoose`, pass `--watchman-dir DIR`, where `DIR` is an absolute path to an
   existing directory on `PATH`. With `--watchman-dir`, package-manager directories are allowed, and
   `DIR` may appear earlier on `PATH` than another `watchman`, though not after one.
 - **Other options.** You can't pass `--socket` or daemon options such as `--log-level` to
-  `watchy install`. Global options such as `--json` and `--config-file` can go before or after
-  `install` or `uninstall`, for example `watchy --json install` or `watchy install --json`.
-- **Exit codes.** `watchy install` and `watchy uninstall` exit with 0 when they succeed, including
-  when nothing needed to change. They exit with 1 if anything you asked for isn't done. There is one
-  exception: `watchy uninstall` leaves a `watchman` that watchy didn't create in place, prints a
-  warning, and exits with 0, or with 1 if you passed `--no-service` or `--watchman-dir`. Both
-  commands exit with 2 when the options are invalid or `--watchman-dir` isn't an absolute path to an
-  existing directory.
+  `watchgoose install`. Global options such as `--json` and `--config-file` can go before or after
+  `install` or `uninstall`, for example `watchgoose --json install` or `watchgoose install --json`.
+- **Exit codes.** `watchgoose install` and `watchgoose uninstall` exit with 0 when they succeed,
+  including when nothing needed to change. They exit with 1 if anything you asked for isn't done.
+  There is one exception: `watchgoose uninstall` leaves a `watchman` that watchgoose didn't create
+  in place, prints a warning, and exits with 0, or with 1 if you passed `--no-service` or
+  `--watchman-dir`. Both commands exit with 2 when the options are invalid or `--watchman-dir` isn't
+  an absolute path to an existing directory.
 - **Service installation failures.** Installing the service fails if `PATH` contains a relative
-  entry, if `config.toml` has an error, if a service or service file with watchy's name already
-  exists and wasn't created by watchy, or if a non-service daemon is already running. If a
-  non-service daemon is already running, stop it with `watchy stop` first.
-- **Stopping and updating.** On all supported operating systems, `watchy stop` also stops a service
-  whose daemon keeps failing to start, for example because of a broken config file. After updating
-  watchy at the same path on Unix, run `watchy stop` and then `watchy start` to switch to the
-  updated binary. On Windows, run `watchy stop` before updating `watchy.exe`, and `watchy start`
-  afterwards.
-- **Uninstalling.** `watchy uninstall` removes the service first, and if that fails, it exits with 1
-  without touching `watchman`. Next, it deletes `watchman`, but only if it belongs to the `watchy`
-  binary you ran:
+  entry, if `config.toml` has an error, if a service or service file with watchgoose's name already
+  exists and wasn't created by watchgoose, or if a non-service daemon is already running. If a
+  non-service daemon is already running, stop it with `watchgoose stop` first.
+- **Stopping and updating.** On all supported operating systems, `watchgoose stop` also stops a
+  service whose daemon keeps failing to start, for example because of a broken config file. After
+  updating watchgoose at the same path on Unix, run `watchgoose stop` and then `watchgoose start` to
+  switch to the updated binary. On Windows, run `watchgoose stop` before updating `watchgoose.exe`,
+  and `watchgoose start` afterwards.
+- **Uninstalling.** `watchgoose uninstall` removes the service first, and if that fails, it exits
+  with 1 without touching `watchman`. Next, it deletes `watchman`, but only if it belongs to the
+  `watchgoose` binary you ran:
 
   - On Linux, macOS, and illumos, `watchman` must be a symlink to the exact path of that binary.
-  - On Windows, `watchman.watchy.json` must have the path of that binary (ignoring letter case and a
-    `\\?\` prefix) and the hash of `watchman.exe`. Both files are deleted.
+  - On Windows, `watchman.watchgoose.json` must have the path of that binary (ignoring letter case
+    and a `\\?\` prefix) and the hash of `watchman.exe`. Both files are deleted.
 
-  Any other file, including a copy of `watchy.exe` made by hand, is left
-  untouched, and watchy prints a warning and exits with 0, or with 1 if you passed `--no-service`
-  or `--watchman-dir`. `PATH` doesn't matter for `watchy uninstall`, and the command still succeeds
-  if the service or `watchman` is already missing. If you installed `watchman` with
-  `--watchman-dir`, pass the same `--watchman-dir` when uninstalling.
+  Any other file, including a copy of `watchgoose.exe` made by hand, is left
+  untouched, and watchgoose prints a warning and exits with 0, or with 1 if you passed
+  `--no-service` or `--watchman-dir`. `PATH` doesn't matter for `watchgoose uninstall`, and the
+  command still succeeds if the service or `watchman` is already missing. If you installed
+  `watchman` with `--watchman-dir`, pass the same `--watchman-dir` when uninstalling.
 
 ##### Linux (systemd)
 
-`watchy install` writes a systemd user unit to `$XDG_CONFIG_HOME/systemd/user/watchy.service`, or
-`~/.config/systemd/user/watchy.service` by default, and enables it for `default.target` so that the
-service starts when you log in. In `--json` output, `service.file` is this unit file path.
-`watchy install` doesn't change systemd's lingering setting, so by default systemd's user manager
-and the daemon stop after your last logout.
+`watchgoose install` writes a systemd user unit to
+`$XDG_CONFIG_HOME/systemd/user/watchgoose.service`, or `~/.config/systemd/user/watchgoose.service`
+by default, and enables it for `default.target` so that the service starts when you log in. In
+`--json` output, `service.file` is this unit file path. `watchgoose install` doesn't change
+systemd's lingering setting, so by default systemd's user manager and the daemon stop after your
+last logout.
 
 The unit records `XDG_CONFIG_HOME` and `XDG_STATE_HOME` using their defaults if unset, along with
 `PATH` and any of the Git and jj variables listed above that are set in the installing shell. Every
@@ -688,58 +695,61 @@ Installing the service fails if `PATH` has an empty entry, if a path contains a 
 or non-UTF-8 bytes, or if the binary's path contains a quote or backslash.
 
 The service logs to the systemd journal, which you can view with
-`journalctl --user --unit=watchy.service`. If the daemon fails, systemd restarts it after 5 seconds
-using `Restart=on-failure`. If the daemon loses its socket or lock file, it exits with 1 so that
-systemd restarts it. When you run `watchy stop`, the daemon exits with 0, so the service stays
-stopped until you run `watchy start`, run `systemctl --user start watchy.service`, or log in again
-to start the user manager. systemd gives the daemon 45 seconds to stop.
+`journalctl --user --unit=watchgoose.service`. If the daemon fails, systemd restarts it after 5
+seconds using `Restart=on-failure`. If the daemon loses its socket or lock file, it exits with 1 so
+that systemd restarts it. When you run `watchgoose stop`, the daemon exits with 0, so the service
+stays stopped until you run `watchgoose start`, run `systemctl --user start watchgoose.service`, or
+log in again to start the user manager. systemd gives the daemon 45 seconds to stop.
 
-To customize the unit, run `systemctl --user edit watchy.service`. `watchy uninstall` leaves drop-in
-files untouched. After updating watchy at the same path, you can also restart the service with
-`systemctl --user restart watchy.service`. If `~/.config/systemd/user/watchy.service` exists but
-wasn't created by watchy, `watchy start` fails and tells you to run
-`systemctl --user start watchy.service`, and `watchy uninstall` leaves the file untouched.
+To customize the unit, run `systemctl --user edit watchgoose.service`. `watchgoose uninstall` leaves
+drop-in files untouched. After updating watchgoose at the same path, you can also restart the
+service with `systemctl --user restart watchgoose.service`. If
+`~/.config/systemd/user/watchgoose.service` exists but wasn't created by watchgoose,
+`watchgoose start` fails and tells you to run `systemctl --user start watchgoose.service`, and
+`watchgoose uninstall` leaves the file untouched.
 
 ##### macOS (launchd)
 
-`watchy install` writes `~/Library/LaunchAgents/dev.watchy.daemon.plist`, and then loads and starts
-`gui/<UID>/dev.watchy.daemon` in launchd immediately. Watchy looks up your home directory in the
-user database rather than reading `$HOME`. In `--json` output, `service.file` is the plist path.
+`watchgoose install` writes `~/Library/LaunchAgents/dev.watchgoose.daemon.plist`, and then loads and
+starts `gui/<UID>/dev.watchgoose.daemon` in launchd immediately. Watchgoose looks up your home
+directory in the user database rather than reading `$HOME`. In `--json` output, `service.file` is
+the plist path.
 
 launchd starts the service at each graphical login and stops it at logout. To install or start the
-service, you must have an active graphical login session on the Mac. Running `watchy install` over
-SSH works while that graphical session is active, and otherwise fails and suggests logging in or
-using `watchy start` without a service. `watchy uninstall` works even without a graphical session.
+service, you must have an active graphical login session on the Mac. Running `watchgoose install`
+over SSH works while that graphical session is active, and otherwise fails and suggests logging in
+or using `watchgoose start` without a service. `watchgoose uninstall` works even without a graphical
+session.
 
 Besides the saved variables listed above, launchd adds `HOME`, `USER`, `LOGNAME`, `SHELL`,
 `TMPDIR`, and `SSH_AUTH_SOCK`. The daemon writes its log, including startup errors, to the normal
-`log` file in the socket directory shown by `watchy socket`, and `watchy install` prints that path.
-As a launchd service, the daemon can have up to 10,240 files open.
+`log` file in the socket directory shown by `watchgoose socket`, and `watchgoose install` prints
+that path. As a launchd service, the daemon can have up to 10,240 files open.
 
 If the daemon crashes or exits with a nonzero status, launchd restarts it at most once every 10
-seconds. If the daemon was last started less than 10 seconds ago, `watchy start` can take up to 10
-seconds. When you run `watchy stop`, the daemon stays stopped until you run `watchy start` or log in
-again. If the daemon keeps failing, `watchy stop` unloads the service, and `watchy start` or the
-next login loads it again.
+seconds. If the daemon was last started less than 10 seconds ago, `watchgoose start` can take up to
+10 seconds. When you run `watchgoose stop`, the daemon stays stopped until you run
+`watchgoose start` or log in again. If the daemon keeps failing, `watchgoose stop` unloads the
+service, and `watchgoose start` or the next login loads it again.
 
-`watchy uninstall` waits until the daemon has exited. If only the plist file was deleted,
-`watchy install` replaces the loaded service, and `watchy uninstall` removes it.
+`watchgoose uninstall` waits until the daemon has exited. If only the plist file was deleted,
+`watchgoose install` replaces the loaded service, and `watchgoose uninstall` removes it.
 
-macOS shows a notification that "watchy" can run in the background and lists it in System Settings
-under General, Login Items & Extensions. If loading the service fails for any reason other than
-`launchctl disable`, the error message points you to that Login Items setting. If the service was
-disabled in launchd, `watchy install` and `watchy start` fail and tell you to run
-`launchctl enable gui/<UID>/dev.watchy.daemon`. To inspect launchd's state for the service, run
-`launchctl print gui/$(id -u)/dev.watchy.daemon`.
+macOS shows a notification that "watchgoose" can run in the background and lists it in System
+Settings under General, Login Items & Extensions. If loading the service fails for any reason other
+than `launchctl disable`, the error message points you to that Login Items setting. If the service
+was disabled in launchd, `watchgoose install` and `watchgoose start` fail and tell you to run
+`launchctl enable gui/<UID>/dev.watchgoose.daemon`. To inspect launchd's state for the service, run
+`launchctl print gui/$(id -u)/dev.watchgoose.daemon`.
 
 Your terminal's privacy permissions don't apply to the launchd service. To watch Desktop, Documents,
-network file systems, or external volumes, allow `watchy` in System Settings under Privacy &
-Security and then restart the service. `watchy install` prints a hint about this.
+network file systems, or external volumes, allow `watchgoose` in System Settings under Privacy &
+Security and then restart the service. `watchgoose install` prints a hint about this.
 
 ##### illumos (SMF)
 
-`watchy install` creates a per-user SMF instance named `svc:/site/watchy/daemon:uid<UID>`. In
-`--json` output, `service.file` is this instance name, and no manifest file stays on disk. The
+`watchgoose install` creates a per-user SMF instance named `svc:/site/watchgoose/daemon:uid<UID>`.
+In `--json` output, `service.file` is this instance name, and no manifest file stays on disk. The
 service starts when the system boots, after `milestone/multi-user`, rather than at login. It runs as
 the installing user with that user's default groups, in their home directory. Installing, starting,
 stopping, and removing the service runs `pfexec svccfg` and `pfexec svcadm`, so your account needs
@@ -747,67 +757,69 @@ the `Service Management` rights profile.
 
 Besides the saved variables listed above, the service keeps `HOME`, `LOGNAME`, and `USER` from the
 installing shell, along with SMF's own variables. Because SMF truncates values after 4,095 bytes,
-`watchy install` fails if `PATH` is longer than that. `watchy start` and `watchy stop` only use the
-SMF service if it was installed with the same `XDG_STATE_HOME`, because otherwise the service's
-daemon uses a different socket.
+`watchgoose install` fails if `PATH` is longer than that. `watchgoose start` and `watchgoose stop`
+only use the SMF service if it was installed with the same `XDG_STATE_HOME`, because otherwise the
+service's daemon uses a different socket.
 
-The service logs to `/var/svc/log/site-watchy-daemon:uid<UID>.log`, which stays on disk after
-`watchy uninstall`. SMF restarts the daemon after every exit, including a clean exit, so
-`watchman shutdown-server` and `watchy watchman shutdown-server` only restart it. To stop the
-daemon, run `watchy stop`, which disables the service until the next boot using `svcadm disable -t`.
-Running `watchy start` enables it again, even from the maintenance state. If the daemon keeps
-failing, SMF restarts it about once a second until it succeeds or you run `watchy stop`, because
-SMF has no setting for a longer restart delay. Trigger commands that are already running when the
-daemon crashes keep running.
+The service logs to `/var/svc/log/site-watchgoose-daemon:uid<UID>.log`, which stays on disk after
+`watchgoose uninstall`. SMF restarts the daemon after every exit, including a clean exit, so
+`watchman shutdown-server` and `watchgoose watchman shutdown-server` only restart it. To stop the
+daemon, run `watchgoose stop`, which disables the service until the next boot using
+`svcadm disable -t`. Running `watchgoose start` enables it again, even from the maintenance state.
+If the daemon keeps failing, SMF restarts it about once a second until it succeeds or you run
+`watchgoose stop`, because SMF has no setting for a longer restart delay. Trigger commands that are
+already running when the daemon crashes keep running.
 
-`watchy uninstall` leaves the empty `site/watchy/daemon` service behind, because deleting it would
-delete other users' instances. `svcs` doesn't show this empty service. If nobody else on the system
-uses it, you can remove it with `pfexec svccfg delete site/watchy/daemon`.
+`watchgoose uninstall` leaves the empty `site/watchgoose/daemon` service behind, because deleting it
+would delete other users' instances. `svcs` doesn't show this empty service. If nobody else on the
+system uses it, you can remove it with `pfexec svccfg delete site/watchgoose/daemon`.
 
 ##### Windows (Task Scheduler)
 
-`watchy install` creates a scheduled task named `watchy-<SID>`, where `<SID>` is your security
-identifier. The task starts when you log in, and `watchy install` starts it immediately. Installing
-the service doesn't need administrator rights. The service's settings are stored in
-`%LOCALAPPDATA%\watchy\service.json`, which is `service.file` in `--json` output.
-`watchy uninstall` stops the daemon and deletes the scheduled task and `service.json`.
+`watchgoose install` creates a scheduled task named `watchgoose-<SID>`, where `<SID>` is your
+security identifier. The task starts when you log in, and `watchgoose install` starts it
+immediately. Installing the service doesn't need administrator rights. The service's settings are
+stored in `%LOCALAPPDATA%\watchgoose\service.json`, which is `service.file` in `--json` output.
+`watchgoose uninstall` stops the daemon and deletes the scheduled task and `service.json`.
 
-You can't run `watchy install` or `watchy uninstall` from an elevated administrator shell, because
-an administrator daemon uses its own files and named pipe, whereas the service always runs without
-administrator rights. In an elevated shell, `watchy start` ignores the service and starts a
-separate daemon.
+You can't run `watchgoose install` or `watchgoose uninstall` from an elevated administrator shell,
+because an administrator daemon uses its own files and named pipe, whereas the service always runs
+without administrator rights. In an elevated shell, `watchgoose start` ignores the service and
+starts a separate daemon.
 
-The scheduled task runs a small supervisor, which is a second `watchy.exe` process with no console
-window. If the daemon crashes or exits with an error, the supervisor restarts it after 5 seconds.
-`watchy stop` stops both the daemon and the supervisor, even while the supervisor is waiting to
-restart a daemon that keeps failing, and both stay stopped until you run `watchy start` or log in
-again. Ending the task in Task Scheduler doesn't stop the daemon, so use `watchy stop` instead. If
-the supervisor is killed on its own, the daemon keeps running, but nothing restarts it after a
-crash. To restore the supervisor, run `watchy stop` and then `watchy start`.
+The scheduled task runs a small supervisor, which is a second `watchgoose.exe` process with no
+console window. If the daemon crashes or exits with an error, the supervisor restarts it after 5
+seconds. `watchgoose stop` stops both the daemon and the supervisor, even while the supervisor is
+waiting to restart a daemon that keeps failing, and both stay stopped until you run
+`watchgoose start` or log in again. Ending the task in Task Scheduler doesn't stop the daemon, so
+use `watchgoose stop` instead. If the supervisor is killed on its own, the daemon keeps running, but
+nothing restarts it after a crash. To restore the supervisor, run `watchgoose stop` and then
+`watchgoose start`.
 
 The service saves the variables listed above from the installing shell, including `XDG_CONFIG_HOME`
 if it is set, because Git reads it. Every other variable comes from the Windows login environment.
 Empty entries in `PATH` are skipped because installers often leave an extra semicolon, while a
-relative entry causes `watchy install` to fail. The service writes its log to
-`%LOCALAPPDATA%\watchy\log`, the same file that `watchy start` uses. The log also records when and
-why the daemon was restarted.
+relative entry causes `watchgoose install` to fail. The service writes its log to
+`%LOCALAPPDATA%\watchgoose\log`, the same file that `watchgoose start` uses. The log also records
+when and why the daemon was restarted.
 
 Some Windows-specific limits and recovery notes:
 
 - **Percent signs in the binary's path.** Task Scheduler expands the name of any existing
-  environment variable wrapped in percent signs in the path to `watchy.exe`, such as `%TEMP%`. If
-  `watchy.exe` is in such a directory, `watchy install` fails after 20 seconds and removes the
-  service. Spaces, `&`, and a single `%` work.
+  environment variable wrapped in percent signs in the path to `watchgoose.exe`, such as `%TEMP%`.
+  If `watchgoose.exe` is in such a directory, `watchgoose install` fails after 20 seconds and
+  removes the service. Spaces, `&`, and a single `%` work.
 - **Hanging daemons.** If the daemon accepts a connection and hangs without responding,
-  `watchy install`, `watchy start`, and `watchy stop` wait until you press Ctrl-C, because reading
-  from a Windows named pipe has no timeout. End the hanging daemon in Task Manager.
-- **Moved binary or deleted task.** If `watchy.exe` was moved or deleted, `watchy start` reports
-  that and tells you to run `watchy uninstall` and then `watchy install`. If the scheduled task was
-  deleted by hand, `watchy start` tells you to run `watchy install`, which creates it again.
+  `watchgoose install`, `watchgoose start`, and `watchgoose stop` wait until you press Ctrl-C,
+  because reading from a Windows named pipe has no timeout. End the hanging daemon in Task Manager.
+- **Moved binary or deleted task.** If `watchgoose.exe` was moved or deleted, `watchgoose start`
+  reports that and tells you to run `watchgoose uninstall` and then `watchgoose install`. If the
+  scheduled task was deleted by hand, `watchgoose start` tells you to run `watchgoose install`,
+  which creates it again.
 
 #### Daemon environment
 
-When `watchy start` launches a daemon in the background, it passes on a fixed set of environment
+When `watchgoose start` launches a daemon in the background, it passes on a fixed set of environment
 variables so that temporary shell settings don't stay in a long-lived daemon:
 
 - **All systems**: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LANGUAGE`, `LC_*`, `TZ`,
@@ -819,9 +831,9 @@ variables so that temporary shell settings don't stay in a long-lived daemon:
   `PROGRAMFILES`, `PROGRAMFILES(X86)`, `USERNAME`, and `USERDOMAIN`.
 
 When the daemon runs in the background, trigger commands also receive only these variables, plus the
-variables that watchy sets itself.
+variables that watchgoose sets itself.
 
-If you start the daemon in the foreground with `watchy start --foreground`, it keeps your whole
+If you start the daemon in the foreground with `watchgoose start --foreground`, it keeps your whole
 environment. Whichever way the daemon was started, trigger commands never receive Git's repository
 variables, such as `GIT_DIR` and `GIT_INDEX_FILE`.
 
@@ -831,8 +843,8 @@ You can have the daemon run a command whenever matching files change by setting 
 example, this runs `./build.sh` when Rust files change:
 
 ```bash
-watchy watchman watch .
-watchy watchman -- trigger . build '**/*.rs' -- ./build.sh
+watchgoose watchman watch .
+watchgoose watchman -- trigger . build '**/*.rs' -- ./build.sh
 ```
 
 If matching files already exist, `./build.sh` runs once for all of them. If no files match, the
@@ -850,9 +862,9 @@ differ.
 To inspect or remove the trigger, use these commands:
 
 ```bash
-watchy root-status
-watchy watchman trigger-list .
-watchy watchman trigger-del . build
+watchgoose root-status
+watchgoose watchman trigger-list .
+watchgoose watchman trigger-del . build
 ```
 
 Triggers don't run while the daemon is stopped, and file changes don't start the daemon. See
@@ -860,21 +872,22 @@ Triggers don't run while the daemon is stopped, and file changes don't start the
 
 ### Troubleshooting
 
-To check for problems with watchy, run `watchy doctor`. It explains what each result means and
-tells you how to fix it. `watchy doctor` works even if the daemon isn't running or doesn't respond,
-and none of its checks wait for more than a few seconds, even on a slow network file system. So if
-a command seems to hang, you can run `watchy doctor` in another terminal. If you interrupt the
-hanging command, it may have taken effect anyway.
+To check for problems with watchgoose, run `watchgoose doctor`. It explains what each result means
+and tells you how to fix it. `watchgoose doctor` works even if the daemon isn't running or doesn't
+respond, and none of its checks wait for more than a few seconds, even on a slow network file
+system. So if a command seems to hang, you can run `watchgoose doctor` in another terminal. If you
+interrupt the hanging command, it may have taken effect anyway.
 
-`watchy doctor` doesn't change anything or run other programs unless you pass `--fix`. To list the
-checks that passed as well, pass `--verbose`. `watchy doctor` inspects:
+`watchgoose doctor` doesn't change anything or run other programs unless you pass `--fix`. To list
+the checks that passed as well, pass `--verbose`. `watchgoose doctor` inspects:
 
 - **The daemon**: whether it is running and responding, whether it is from the same build as this
-  `watchy` binary, which other daemons you have on Linux, who can access the daemon's files,
+  `watchgoose` binary, which other daemons you have on Linux, who can access the daemon's files,
   whether the saved watches exist and can be read, and whether saved triggers are waiting for a
   daemon that isn't running
 - **inotify limits**: `max_user_watches` and `max_user_instances`
-- **Programs**: whether the first `watchy` and the first `watchman` in your `PATH` are this program
+- **Programs**: whether the first `watchgoose` and the first `watchman` in your `PATH` are this
+  program
 - **Settings**: mistakes in `config.toml` and in each `.watchmanconfig`, and changes that the
   daemon hasn't read yet
 - **Each watched directory**: whether it still exists and can be read, whether the daemon watches
@@ -887,29 +900,31 @@ Some results are notes rather than problems:
 - A stopped daemon. If saved triggers are waiting for it, this is reported as a warning instead.
 - A missing `watchman` command.
 - Another running daemon that works.
-- A `watchy` or `watchman` in `PATH` that is a script.
+- A `watchgoose` or `watchman` in `PATH` that is a script.
 - A directory in the state file that the daemon doesn't watch, when the daemon may be using another
   state file.
 
-If something couldn't be checked, `watchy doctor` says so instead of reporting it as fine. The exit
-code is 0 if there is nothing to fix and everything could be checked, and 1 otherwise.
+If something couldn't be checked, `watchgoose doctor` says so instead of reporting it as fine. The
+exit code is 0 if there is nothing to fix and everything could be checked, and 1 otherwise.
 
-To have watchy apply safe repairs, run `watchy doctor --fix`. It shows each change it can make and
-asks for your confirmation before applying it, then runs `doctor`'s checks again. It only makes
-changes that can't harm anything that already works:
+To have watchgoose apply safe repairs, run `watchgoose doctor --fix`. It shows each change it can
+make and asks for your confirmation before applying it, then runs `doctor`'s checks again. It only
+makes changes that can't harm anything that already works:
 
-- **Permissions of the daemon's files.** `watchy doctor --fix` removes other users' permissions on
-  the daemon's files.
-- **Low inotify limits, on Linux.** Raising inotify limits requires administrator access, so watchy
-  writes a file to `/etc/sysctl.d` and applies it. If watchy isn't allowed to write there, it shows
-  the commands with `sudo` and runs them if you confirm that prompt. In a container, the limits
-  belong to the host, so `watchy doctor --fix` prints the commands instead of running them.
+- **Permissions of the daemon's files.** `watchgoose doctor --fix` removes other users' permissions
+  on the daemon's files.
+- **Low inotify limits, on Linux.** Raising inotify limits requires administrator access, so
+  watchgoose writes a file to `/etc/sysctl.d` and applies it. If watchgoose isn't allowed to write
+  there, it shows the commands with `sudo` and runs them if you confirm that prompt. In a container,
+  the limits belong to the host, so `watchgoose doctor --fix` prints the commands instead of running
+  them.
 
 To accept all fixes, pass in `--yes` (this will not run commands that require `sudo`). For fixes
 that need administrator access, it prints the commands for you to run instead.
-`watchy doctor --fix` never restarts the daemon, and never stops another daemon or an unresponsive
-daemon. If a daemon needs a restart, `watchy doctor` tells you to restart it through your service
-manager if one runs it, or to run `watchy stop` and then `watchy start` otherwise.
+`watchgoose doctor --fix` never restarts the daemon, and never stops another daemon or an
+unresponsive daemon. If a daemon needs a restart, `watchgoose doctor` tells you to restart it
+through your service manager if one runs it, or to run `watchgoose stop` and then `watchgoose start`
+otherwise.
 
 For machine-readable output, pass `--json`. The output contains a `checks` array with one object
 for each of `doctor`'s checks:
@@ -920,17 +935,17 @@ for each of `doctor`'s checks:
 - `subject`: included when several entries can share the same check name. It holds a `directory` or
   a `process_id`, with `directory` set to `null` if the path isn't UTF-8.
 - `meaning` and `fix`: included when `result` is `note`, `warning`, or `problem`. Inside `fix`,
-  `by` is `watchy`, `administrator`, or `user` depending on who can make the change, and each item
-  in `commands` has a `line`.
+  `by` is `watchgoose`, `administrator`, or `user` depending on who can make the change, and each
+  item in `commands` has a `line`.
 
 Like the text output, the message texts in JSON output can change. To apply fixes with JSON output,
 pass `--fix --json` along with `--yes`. The output then includes a `fixes` array whose entries have
 a `result` of `fixed`, `no_effect`, `failed`, or `left_to_administrator`.
 
-### Watchy-specific commands
+### Watchgoose-specific commands
 
-Watchy adds status commands that report how watchy is doing. They never watch a directory or run a
-sync, and they respond even while a sync hangs:
+Watchgoose adds status commands that report how watchgoose is doing. They never watch a directory or
+run a sync, and they respond even while a sync hangs:
 
 - **`daemon-status`** reports on the daemon itself: its version, memory usage, settings, limits,
   and the status of each root. In JSON output, `config.settings.full_crawls` is `refuse`,
@@ -945,19 +960,19 @@ sync, and they respond even while a sync hangs:
   whether it is running, and when and how its last run ended. If that run failed, both
   `root-status` and `daemon-status` report a warning. The daemon forgets trigger run results when
   it stops.
-- **`path-status`** reports on a single path: whether watchy knows about it, whether watchy's view
-  matches what is on disk, whether it is ignored and by which setting, and whether the system
-  reports changes to it. It shows the size, permissions, owner, link count, timestamps, and inode
-  number, listing both values where watchy and the disk differ. For a deleted path, it shows the
-  last values watchy recorded. It also includes the state of the root, because nothing is certain
-  about a path while the root can't be read or has lost events. If the path is a symlink,
+- **`path-status`** reports on a single path: whether watchgoose knows about it, whether
+  watchgoose's view matches what is on disk, whether it is ignored and by which setting, and whether
+  the system reports changes to it. It shows the size, permissions, owner, link count, timestamps,
+  and inode number, listing both values where watchgoose and the disk differ. For a deleted path, it
+  shows the last values watchgoose recorded. It also includes the state of the root, because nothing
+  is certain about a path while the root can't be read or has lost events. If the path is a symlink,
   `path-status` doesn't follow it.
 
 Each of these commands opens the root directory to check whether it still exists. If a file system
 doesn't respond within a second, the status says so.
 
-[The command line](#the-watchy-command-line) prints these responses as text. Clients can also send
-the commands over the socket in JSON or BSER, and `watchman root-status` prints the response as
+[The command line](#the-watchgoose-command-line) prints these responses as text. Clients can also
+send the commands over the socket in JSON or BSER, and `watchman root-status` prints the response as
 JSON:
 
 ```json
@@ -969,8 +984,9 @@ Some notes on the responses:
 
 - **Versioning**: Unlike Watchman's responses, the fields are typed and versioned, with the version
   reported in `protocol_version`. If a request omits `protocol_version` or sets it to `null`, the
-  daemon responds with version 1. To see which versions the daemon supports, send `watchy-hello`.
-  [Daemon protocol versions](protocol-versions.md) explains how a client picks one.
+  daemon responds with version 1. To see which versions the daemon supports, send
+  `watchgoose-hello`. [Daemon protocol versions](protocol-versions.md) explains how a client picks
+  one.
 - **Schema and units**: Every field is listed in the
   [JSON Schema](../crates/types/versions/schemas/v1.json). Unknown fields in the options return an
   error. Fields ending in `_ms` are in milliseconds, and fields ending in `_us` are in
@@ -986,7 +1002,7 @@ Some notes on the responses:
   `null` in `daemon-status`, because commands can contain secrets. In JSON responses, it is also
   `null` if part of the command isn't UTF-8. To see all the fields a trigger was created with, use
   `trigger-list`.
-- **Errors**: Error details appear in `watchy_error`, alongside the text in `error`.
+- **Errors**: Error details appear in `watchgoose_error`, alongside the text in `error`.
 - **Query timings**: `usual_us` is the median of the last 256 completed queries, and `slowest_us`
   is the slowest query since the watch began. Both exclude any `settle_period`.
 - **Example paths**: `examples` holds up to three paths and is always empty in `daemon-status`.
@@ -1000,39 +1016,39 @@ Some notes on the responses:
   of subscriptions, triggers, and asserted states. `root-status` and `path-status` also include
   file names, and `root-status` includes trigger commands.
 - **Permissions**: Only the user who started the daemon can run these status commands, while anyone
-  who can connect can run `watchy-hello`.
+  who can connect can run `watchgoose-hello`.
 - **Unknown values**: A field is `null` when its value isn't available, such as memory usage on
   systems other than Linux. On macOS and illumos, a subscription's `process_id` is `null`, as in
   `debug-status`.
 
-Watchy's library also uses its own native commands for `Watchy::connect`: `watchy-watch`,
-`watchy-query`, `watchy-sync`, `watchy-wait`, and `watchy-look-again`. The daemon responds to them
-only in BSER, and only for the user who started the daemon.
+Watchgoose's library also uses its own native commands for `Gander::connect_watchgoose`:
+`watchgoose-watch`, `watchgoose-query`, `watchgoose-sync`, `watchgoose-wait`, and
+`watchgoose-look-again`. The daemon responds to them only in BSER, and only for the user who started
+the daemon.
 
-Watchman clients and programs that call `watch` after `Watchy::connect` share the same watches. For
-example, `watch-del` ends the watch for those programs as well, and a watch isn't idle while one of
-them holds a handle to it. `watch_file` and `watch_entries` never contact the daemon, and
-`Watchy::new` doesn't use it at all. See [the design document](design.md#daemon-clients) for
+Watchman clients and programs that call `watch` after `Gander::connect_watchgoose` share the same
+watches. For example, `watch-del` ends the watch for those programs as well, and a watch isn't idle
+while one of them holds a handle to it. `watch_file` and `watch_entries` never contact the daemon,
+and `Gander::new` doesn't use it at all. See [the design document](design.md#daemon-clients) for
 details.
 
 ## Major differences
 
 ### Uncovered paths (P1 and P3)
 
-Like Watchman, watchy mostly looks at files that the operating system reports as changed. For some
-paths, the operating system doesn't report changes. We call these paths _uncovered_. The
-[design](design.md#uncovered-paths-and-checks) has the complete list, and the most common cases
-are:
+Like Watchman, watchgoose mostly looks at files that the operating system reports as changed. For
+some paths, the operating system doesn't report changes. We call these paths _uncovered_. The
+[design](design.md#uncovered-paths-and-checks) has the complete list, and the most common cases are:
 
 - files on network file systems, FUSE, and virtual machine shared folders, when allowed by
   `full-crawls` (see [File systems that need full crawls](#file-systems-that-need-full-crawls))
 - files with several hard links, when a program writes to one through another name
 - files that the operating system can't watch because a limit was reached
 
-Normally, a query first brings watchy's in-memory view of the directory tree up to date, which is
-called a _sync_. Every query that syncs looks at uncovered paths before responding, so it finds
+Normally, a query first brings watchgoose's in-memory view of the directory tree up to date, which
+is called a _sync_. Every query that syncs looks at uncovered paths before responding, so it finds
 changes to them. Watchman doesn't do this, so its responses can miss a change. For hard links,
-looking at uncovered paths works only for names that watchy knows (see
+looking at uncovered paths works only for names that watchgoose knows (see
 [below](#unseen-hard-links)).
 
 The trade-off is time: when `full-crawls` allows watching a network file system or another file
@@ -1040,7 +1056,7 @@ system that doesn't report every change, a syncing query reads the metadata of t
 tree, which is called a _crawl_. To make queries faster, add directories to `ignore_dirs` if no
 client needs their files, because changes in ignored directories are never reported.
 
-A query with a `sync_timeout` of `0` skips uncovered paths, though if watchy hasn't read the
+A query with a `sync_timeout` of `0` skips uncovered paths, though if watchgoose hasn't read the
 directory tree yet, that initial read still happens. The `clock` command looks at uncovered paths
 when the client passes a `sync_timeout` other than `0`, and skips them otherwise.
 
@@ -1056,25 +1072,25 @@ their responses don't include files. When starting a new watch, they read the di
 to check [file system support](#file-systems-that-need-full-crawls).
 
 **Subscriptions and triggers receive changes to uncovered paths late.** To find those changes for
-them, watchy looks at uncovered paths in the background in a _background check_. A check runs at
-most once every 10 seconds, or once every 30 seconds on illumos. If a check is slow, watchy spaces
-checks further apart: it waits 100 times as long as the check took, up to 2 minutes (unless the
-check takes longer than about 13 seconds). Checks run only if a client has queried the root since
-the last check, or if the root has subscriptions or triggers. Watchman doesn't run background
+them, watchgoose looks at uncovered paths in the background in a _background check_. A check runs at
+most once every 10 seconds, or once every 30 seconds on illumos. If a check is slow, watchgoose
+spaces checks further apart: it waits 100 times as long as the check took, up to 2 minutes (unless
+the check takes longer than about 13 seconds). Checks run only if a client has queried the root
+since the last check, or if the root has subscriptions or triggers. Watchman doesn't run background
 checks.
 
 **Queries can also miss certain changes until a background check runs.** Due to platform defects,
 this applies to the following cases, including on the first query after a long pause because checks
 run only while the root is in use:
 
-- on macOS, deleted files that once had several hard links, in directories that watchy doesn't keep
-  open (see [below](#open-directories-on-macos))
-- on illumos, changes made while watchy starts watching a file
-- on Windows, files on ReFS that were deleted while a program had them open, if watchy can't read
-  the volume's change journal
+- on macOS, deleted files that once had several hard links, in directories that watchgoose doesn't
+  keep open (see [below](#open-directories-on-macos))
+- on illumos, changes made while watchgoose starts watching a file
+- on Windows, files on ReFS that were deleted while a program had them open, if watchgoose can't
+  read the volume's change journal
 
-To see when checks run, inspect `watchy_checks` in the output of
-`watchy watchman debug-root-status /path/to/root`:
+To see when checks run, inspect `watchgoose_checks` in the output of
+`watchgoose watchman debug-root-status /path/to/root`:
 
 - `ms_since_last` is how long ago the last check started. That check found every change from before
   it started, as far as a check can find it. A crawl counts as a check unless it happened only
@@ -1084,9 +1100,9 @@ To see when checks run, inspect `watchy_checks` in the output of
   which happens when the directory tree hasn't been read yet, the operating system reports events
   for every path, no client is using the root, or syncs are failing.
 
-The same command lists the count of uncovered paths for each reason under `watchy_uncovered`. The
-numbers count what a check looks at, so a directory that the operating system can't watch counts as
-one even though every query also has to look at all the files inside it.
+The same command lists the count of uncovered paths for each reason under `watchgoose_uncovered`.
+The numbers count what a check looks at, so a directory that the operating system can't watch counts
+as one even though every query also has to look at all the files inside it.
 
 Responses include a `warning` when a limit or error stops the operating system from watching a
 path, or when a file system doesn't report every change. Other reasons, such as several hard links,
@@ -1096,15 +1112,15 @@ Instead, the next message about files carries the current warning.
 
 On macOS, due to platform bugs, queries can also miss the following changes:
 
-- **Late events.** Watchy reports the change once the event arrives. Events usually arrive almost
-  immediately, but under heavy file system load they can be delayed by several minutes.
-- **Writes to open files.** Watchy sees the change once the file is closed.
+- **Late events.** Watchgoose reports the change once the event arrives. Events usually arrive
+  almost immediately, but under heavy file system load they can be delayed by several minutes.
+- **Writes to open files.** Watchgoose sees the change once the file is closed.
 
 This limitation is not indicated in query responses. The [design](design.md#macos-fsevents)
 describes macOS FSEvents behavior in detail, and lists other cases under
 ["Known limits"](design.md#known-limits).
 
-To avoid these limits for one root, set `watchy_always_crawl` to `true` in `.watchmanconfig`. To
+To avoid these limits for one root, set `watchgoose_always_crawl` to `true` in `.watchmanconfig`. To
 apply this setting to every root, set `always-crawl = true` in `config.toml`. With this setting,
 every query that syncs crawls the whole directory tree, so it finds all of these changes. For large
 directory trees, this makes queries much slower. Subscriptions and triggers still wait for events
@@ -1114,12 +1130,12 @@ and checks, so they can still receive these changes late unless a query finds th
 
 Some file systems don't report every change, so every syncing query has to crawl the whole
 directory tree or all of a mounted subdirectory, and subscriptions and triggers receive changes
-late. Watchman watches any file system unless its type is listed in `illegal_fstypes`. Watchy
+late. Watchman watches any file system unless its type is listed in `illegal_fstypes`. Watchgoose
 instead refuses file systems that don't report every change by default, without a separate list of
 illegal file system types.
 
-To allow watching these file systems, set `full-crawls` in watchy's `config.toml` and restart the
-daemon:
+To allow watching these file systems, set `full-crawls` in watchgoose's `config.toml` and restart
+the daemon:
 
 - `full-crawls = "refuse"`: the default. Both the root and every non-ignored directory below it
   must be on a file system that reports every change.
@@ -1129,85 +1145,85 @@ daemon:
 
 Any other value is a configuration error that lists the three valid values. `full-crawls` is a
 daemon-only setting read at startup, with no `.watchmanconfig` setting and no per-request option.
-Programs that use `Watchy::connect` follow the daemon's setting, while `watch_file` and
+Programs that use `Gander::connect_watchgoose` follow the daemon's setting, while `watch_file` and
 `watch_entries` aren't affected.
 
 Which file systems report every change depends on the operating system:
 
-- **Linux**: Watchy allows ext2, ext3, ext4, btrfs, XFS, f2fs, bcachefs, ZFS, tmpfs, ramfs,
+- **Linux**: Watchgoose allows ext2, ext3, ext4, btrfs, XFS, f2fs, bcachefs, ZFS, tmpfs, ramfs,
   overlayfs, erofs, and squashfs. Every other file system needs full crawls and is refused by
   default, including NFS, SMB, Ceph, `vfat`, `exfat`, FUSE file systems such as sshfs and ntfs-3g,
   9p, virtiofs, proc, and any unknown type.
-- **macOS**: Watchy allows APFS and HFS+, provided that watchy can put its temporary cookie files
-  on the same volume as the root. Every other file system is refused by default, and APFS or HFS+
-  on a different volume from watchy's temporary files is also refused. If watchy can't place its
-  temporary files on the root's volume, the root is refused. This happens on a read-only volume, or
-  when the root is the whole volume.
-- **illumos**: Watchy allows ZFS, tmpfs, and UFS. Every other file system is refused by default.
+- **macOS**: Watchgoose allows APFS and HFS+, provided that watchgoose can put its temporary cookie
+  files on the same volume as the root. Every other file system is refused by default, and APFS or
+  HFS+ on a different volume from watchgoose's temporary files is also refused. If watchgoose can't
+  place its temporary files on the root's volume, the root is refused. This happens on a read-only
+  volume, or when the root is the whole volume.
+- **illumos**: Watchgoose allows ZFS, tmpfs, and UFS. Every other file system is refused by default.
 - **Windows**: `full-crawls` has no effect. Network file systems, FAT32, and exFAT can't be watched
   on Windows at all.
 
-Watchy still crosses mount points whose file system reports every change, such as another ext4
-disk, a ZFS dataset, or a tmpfs mount. Ignored directories don't cause a refusal, because watchy
+Watchgoose still crosses mount points whose file system reports every change, such as another ext4
+disk, a ZFS dataset, or a tmpfs mount. Ignored directories don't cause a refusal, because watchgoose
 never opens them. To leave out a nested mount without changing `full-crawls`, add that directory
 to `ignore_dirs` in `.watchmanconfig`.
 
-When you start a watch with `watch`, `watch-project`, or `watchy watch`, watchy reads the directory
-tree first, so those commands fail directly if the root or a non-ignored directory below it is
-refused. The error names the path, the file system type when it is known, and how to either ignore
-a nested directory in `.watchmanconfig` or change `full-crawls` in `config.toml`.
+When you start a watch with `watch`, `watch-project`, or `watchgoose watch`, watchgoose reads the
+directory tree first, so those commands fail directly if the root or a non-ignored directory below
+it is refused. The error names the path, the file system type when it is known, and how to either
+ignore a nested directory in `.watchmanconfig` or change `full-crawls` in `config.toml`.
 
 If a file system that needs full crawls is mounted under a root that is already watched, the watch
-ends when watchy finds it. Queries, waits, and subscriptions receive the reason as an error. Watchy
-never silently omits the directory from a response.
+ends when watchgoose finds it. Queries, waits, and subscriptions receive the reason as an error.
+Watchgoose never silently omits the directory from a response.
 
 A new watch that is refused before it ever worked isn't saved to the state file. A watch that was
 already saved in the state file, or had worked before, stays in the state file along with its
 triggers, though its triggers don't run while the watch is ended. `root-status`, `daemon-status`,
-and `watchy doctor` report why the watch ended. The watch resumes after you restart the daemon with
-a setting that allows it, or when the directory is watched again.
+and `watchgoose doctor` report why the watch ended. The watch resumes after you restart the daemon
+with a setting that allows it, or when the directory is watched again.
 
-When watchy refuses a watch, jj falls back to scanning the working copy, and Buck2 can fail the
+When watchgoose refuses a watch, jj falls back to scanning the working copy, and Buck2 can fail the
 build.
 
 #### Unseen hard links
 
-On Linux, once watchy has seen that a file has several hard links, it looks at the names it knows
-before responding to a query that syncs. This detects writes made through another name, which Linux
-doesn't report to the watched directory.
+On Linux, once watchgoose has seen that a file has several hard links, it looks at the names it
+knows before responding to a query that syncs. This detects writes made through another name, which
+Linux doesn't report to the watched directory.
 
-If a file later gets another name outside the watch, or inside a directory that watchy skips,
-watchy can miss writes through that name indefinitely. That can leave `jj status` clean or a build
-out of date. For example, this happens when one tool links a source file into a directory in
+If a file later gets another name outside the watch, or inside a directory that watchgoose skips,
+watchgoose can miss writes through that name indefinitely. That can leave `jj status` clean or a
+build out of date. For example, this happens when one tool links a source file into a directory in
 `ignore_dirs` and another tool writes to that copy without replacing it. The same can happen on
 macOS.
 
-If your tools do this, set `watchy_always_crawl` in `.watchmanconfig` as described above. This
+If your tools do this, set `watchgoose_always_crawl` in `.watchmanconfig` as described above. This
 setting takes effect when the watch starts. In the library, use `SyncMode::Crawl`.
 
-To check what jj reports without watchy, run `jj --config fsmonitor.backend=none status`.
+To check what jj reports without watchgoose, run `jj --config fsmonitor.backend=none status`.
 
 ### Open directories on macOS
 
-On macOS, watchy keeps directories open because the kernel then reports every change to the names
-in them. For directories that aren't open, watchy can initially miss that a file was deleted if the
-file ever had several hard links. A background check finds it later.
+On macOS, watchgoose keeps directories open because the kernel then reports every change to the
+names in them. For directories that aren't open, watchgoose can initially miss that a file was
+deleted if the file ever had several hard links. A background check finds it later.
 
 To limit how many directories the daemon keeps open across all watches, set `max-open-directories`
-in `config.toml`. Set it to `0` to keep no directories open. By default, watchy raises its own
+in `config.toml`. Set it to `0` to keep no directories open. By default, watchgoose raises its own
 limit on open files as far as macOS allows and caps open directories at the smallest of a quarter
 of that limit, an eighth of `kern.maxfiles`, and 8,192.
 
-Watchy logs both how many files it can have open and how many directories it will keep open at
-most. Even if you set `max-open-directories` higher than macOS allows, watchy still reserves some
-file descriptors for other work. If the daemon runs out of file descriptors, it keeps fewer
+Watchgoose logs both how many files it can have open and how many directories it will keep open at
+most. Even if you set `max-open-directories` higher than macOS allows, watchgoose still reserves
+some file descriptors for other work. If the daemon runs out of file descriptors, it keeps fewer
 directories open for several minutes.
 
-To see whether a higher limit would help, run `watchy watchman debug-root-status /path/to/root`.
-To find out how many directories aren't open, look at `unregistered` under `watchy_uncovered`.
+To see whether a higher limit would help, run `watchgoose watchman debug-root-status /path/to/root`.
+To find out how many directories aren't open, look at `unregistered` under `watchgoose_uncovered`.
 Ignored directories count too, because a file in one can have a second name that isn't ignored.
 
-On other operating systems, watchy doesn't keep directories open this way and ignores
+On other operating systems, watchgoose doesn't keep directories open this way and ignores
 `max-open-directories`:
 
 - On Linux, the relevant limits are the `fs.inotify.max_user_watches` sysctl and the
@@ -1220,32 +1236,32 @@ Suppose a client asks for files with `["type", "f"]` and later asks what changed
 file `foo` was replaced with a directory in between, Watchman's response doesn't mention `foo`
 because a directory doesn't match, so the client keeps `foo` in its list of files forever.
 
-Watchy reports `foo` with `"exists": false`. It does this for every path that changed, doesn't
+Watchgoose reports `foo` with `"exists": false`. It does this for every path that changed, doesn't
 currently match, and could have matched at the point marked by the token from an earlier response.
 That token, passed as `since`, is the client's _clock_. Subscriptions work the same way.
 
-Watchy remembers only a little about earlier states:
+Watchgoose remembers only a little about earlier states:
 
-- If a file has existed since before the clock, watchy knows that it had the same type then.
-- If the path is new, watchy knows that nothing was there.
-- Watchy doesn't know earlier sizes or timestamps, or what was there before a file that was deleted
-  and created again.
+- If a file has existed since before the clock, watchgoose knows that it had the same type then.
+- If the path is new, watchgoose knows that nothing was there.
+- Watchgoose doesn't know earlier sizes or timestamps, or what was there before a file that was
+  deleted and created again.
 
 As a result, a client can receive `"exists": false` for a path it never had. With terms on names,
 types, or `empty`, this is rare because files don't often change their type or become empty. With a
 term such as `["size", "gt", 10000]`, every small file that changes is reported this way. For any
 path reported this way, the other fields hold its current values.
 
-If an expression contains a `since` term with a clock so old that watchy has forgotten deletions
+If an expression contains a `since` term with a clock so old that watchgoose has forgotten deletions
 after it, every file counts as changed since that clock. Files can then start to match without
 changing, so the next response is a complete list with `is_fresh_instance` set to `true`. A
-subscription receives this complete list as soon as watchy forgets deletions after that clock, even
-if no file changes.
+subscription receives this complete list as soon as watchgoose forgets deletions after that clock,
+even if no file changes.
 
 P2 doesn't apply in the following cases:
 
 - **The query doesn't ask for the `exists` field.** The client couldn't tell these paths from ones
-  that match, so watchy leaves them out.
+  that match, so watchgoose leaves them out.
 - **The expression has an `exists` term.** The client has already specified which files to include:
   ones that exist, or ones that don't.
 - **Triggers.** A trigger's command receives the files that match, and nothing else.
@@ -1257,10 +1273,10 @@ P2 doesn't apply in the following cases:
 ### False positives (P3)
 
 A file can change twice within one step of its timestamp granularity, leaving the second change
-invisible in its metadata. Because of this, when watchy has to read part of a directory tree again,
-it also reports the files there that were written less than about two seconds before watchy last
-looked at them. For example, this happens after `debug-recrawl`. Watchman compares only the
-metadata.
+invisible in its metadata. Because of this, when watchgoose has to read part of a directory tree
+again, it also reports the files there that were written less than about two seconds before
+watchgoose last looked at them. For example, this happens after `debug-recrawl`. Watchman compares
+only the metadata.
 
 When `always-crawl` is set, this also happens for ordinary changes because each query reads the
 whole directory tree. Queries can then report a newly written file several times within about two
@@ -1269,21 +1285,22 @@ happens within two seconds of the write, it receives the file once more after th
 follows. After an asserted state that drops changes, a subscription can also list a file that was
 written during that state.
 
-When a file is deleted or renamed, watchy also reports any files in the same directory whose names
-differ from its old name only in case or Unicode normalization, because some volumes treat those as
-the same name. For example, deleting `A` also reports `a`.
+When a file is deleted or renamed, watchgoose also reports any files in the same directory whose
+names differ from its old name only in case or Unicode normalization, because some volumes treat
+those as the same name. For example, deleting `A` also reports `a`.
 
 ### Transient files (P3)
 
-If a file is created and deleted between two queries, both watchy and Watchman report it with
+If a file is created and deleted between two queries, both watchgoose and Watchman report it with
 `"exists": false`, because a client could have seen it in between. Watchman only does this for a
 file it has never seen before. If Watchman already marked the path as deleted earlier, it doesn't
-report the path again, whereas watchy reports every deletion.
+report the path again, whereas watchgoose reports every deletion.
 
-For a file that watchy never saw, fields such as `size` and `mode` are `null` and the file's type
-is unknown. Because the type is unknown, watchy still reports the file even with a term such as
-`["type", "f"]`. On illumos, operating-system events don't include these file names, so watchy
-doesn't report them there. See the [design](design.md#known-limits) for the other exceptions.
+For a file that watchgoose never saw, fields such as `size` and `mode` are `null` and the file's
+type is unknown. Because the type is unknown, watchgoose still reports the file even with a term
+such as `["type", "f"]`. On illumos, operating-system events don't include these file names, so
+watchgoose doesn't report them there. See the [design](design.md#known-limits) for the other
+exceptions.
 
 ### Directory reporting (P3)
 
@@ -1295,36 +1312,36 @@ file that is gone or miss one that exists. The main rules are:
   stops being a directory, forget everything below it.
 - Don't filter directories out of the query, for example with `["type", "f"]`.
 
-To support this, watchy reports more than Watchman does: after a directory is renamed, replaced, or
-has its attributes changed, watchy reports everything below it, even if nothing underneath looks
-different.
+To support this, watchgoose reports more than Watchman does: after a directory is renamed, replaced,
+or has its attributes changed, watchgoose reports everything below it, even if nothing underneath
+looks different.
 
-Watchy never reports the root itself or the directory named by `relative_root`, so a client that
+Watchgoose never reports the root itself or the directory named by `relative_root`, so a client that
 inspects files on disk has to list the root, or the `relative_root` directory, after every
 response.
 
 To receive a subscription message whenever the root or `relative_root` directory changes, set
-`watchy_directory_changes` to `true`. For example, watchy sends a message when a direct child is
-created or removed. If no files match the query, `files` is an empty list. The client still has to
-list the directory after every message, because nothing in the message says whether the directory
-itself changed. Watchman ignores `watchy_directory_changes`, so to tell whether the daemon supports
-it, a client can check for the capability of the same name.
+`watchgoose_directory_changes` to `true`. For example, watchgoose sends a message when a direct
+child is created or removed. If no files match the query, `files` is an empty list. The client still
+has to list the directory after every message, because nothing in the message says whether the
+directory itself changed. Watchman ignores `watchgoose_directory_changes`, so to tell whether the
+daemon supports it, a client can check for the capability of the same name.
 
-**Queries, triggers, and subscriptions without `watchy_directory_changes` don't receive any signal
-for these directory changes**, matching Watchman. As a result, if a file exists directly in the
-root for only a moment and the operating system doesn't report which file changed, jj can keep it
-after it is gone. That can happen on illumos, or when the root isn't watched, for example because
+**Queries, triggers, and subscriptions without `watchgoose_directory_changes` don't receive any
+signal for these directory changes**, matching Watchman. As a result, if a file exists directly in
+the root for only a moment and the operating system doesn't report which file changed, jj can keep
+it after it is gone. That can happen on illumos, or when the root isn't watched, for example because
 the limit on inotify watches has been reached.
 
 ### Content hash consistency (P3)
 
-To keep `content.sha1hex` consistent with the other fields reported for a file, watchy compares the
-open file with the reported state before and after reading its contents. If they differ, watchy
-reruns the query. `symlink_target` works the same way.
+To keep `content.sha1hex` consistent with the other fields reported for a file, watchgoose compares
+the open file with the reported state before and after reading its contents. If they differ,
+watchgoose reruns the query. `symlink_target` works the same way.
 
 If the file still differs after five more tries, for example with a log file that is constantly
-being written to, watchy returns `{"error": "..."}` for the field. It returns the same error object
-if the query's `sync_timeout` expires before watchy can rerun the query. A query with a
+being written to, watchgoose returns `{"error": "..."}` for the field. It returns the same error
+object if the query's `sync_timeout` expires before watchgoose can rerun the query. A query with a
 `sync_timeout` of `0` never reruns, because doing so would require waiting for a sync. However, a
 content read that hangs can still take longer than `sync_timeout`, including during the initial
 `subscribe`.
@@ -1333,26 +1350,26 @@ Checking the file before and after reading also detects changes that generated n
 event, such as a write through another hard link.
 
 Even with this check, the hash can still reflect a mix of old and new contents if another write
-happens while watchy is reading the file and leaves the size and all timestamps unchanged. That can
-happen when the file was written shortly before. The event for that write causes the next query to
-compute a new hash.
+happens while watchgoose is reading the file and leaves the size and all timestamps unchanged. That
+can happen when the file was written shortly before. The event for that write causes the next query
+to compute a new hash.
 
-Watchy reuses a cached hash only if no change to the file has been reported since the hash was
+Watchgoose reuses a cached hash only if no change to the file has been reported since the hash was
 computed, whereas Watchman also reuses a cached hash when the size and modification time haven't
 changed.
 
-For a symlink, Watchman returns the hash of the symlink's target, while watchy returns `null`
+For a symlink, Watchman returns the hash of the symlink's target, while watchgoose returns `null`
 because the symlink's target can change without the symlink itself changing.
 
 ### Unreadable directories (P5)
 
-When a directory can't be read, watchy reports everything below it as deleted and includes a
-`warning`, matching Watchman. Unlike Watchman, watchy clears the warning once the directory can be
-read again. Files that still exist are then reported as new, and files deleted while the directory
-was unreadable are reported as deleted a second time because the client could have seen them in the
-meantime. Watchman reports those deleted files only once.
+When a directory can't be read, watchgoose reports everything below it as deleted and includes a
+`warning`, matching Watchman. Unlike Watchman, watchgoose clears the warning once the directory can
+be read again. Files that still exist are then reported as new, and files deleted while the
+directory was unreadable are reported as deleted a second time because the client could have seen
+them in the meantime. Watchman reports those deleted files only once.
 
-When a path's metadata can't be read, watchy reports the path as existing, includes a `warning`,
+When a path's metadata can't be read, watchgoose reports the path as existing, includes a `warning`,
 and sets its fields as follows:
 
 - `type` is `?`.
@@ -1360,14 +1377,14 @@ and sets its fields as follows:
 - Size, timestamps, and other metadata fields are `null`.
 
 Subscriptions receive these warnings too. If a path becomes unreadable or readable again and no
-file has changed from the client's perspective, watchy still sends a message with an empty `files`
-list. When a message arrives without a `warning`, everything can be read again. Watchman doesn't
-send messages with an empty `files` list.
+file has changed from the client's perspective, watchgoose still sends a message with an empty
+`files` list. When a message arrives without a `warning`, everything can be read again. Watchman
+doesn't send messages with an empty `files` list.
 
 ### Lost events (P5)
 
 When too many events queue up, such as during a large build, the operating system drops events.
-Watchy then has to _crawl_, reading the whole directory tree again, and queries that need
+Watchgoose then has to _crawl_, reading the whole directory tree again, and queries that need
 up-to-date results wait for that crawl to finish. Afterward, any query whose `since` value is from
 before the loss receives a complete list with `is_fresh_instance` set to `true`, whether `since` is
 a clock, a named cursor, or a time. Subscriptions and triggers receive a complete list as well.
@@ -1383,71 +1400,71 @@ clock from which changes may be missing. On macOS, events can arrive late, so a 
 that clock can be missing too. The responses to `clock` and `flush-subscriptions` include the
 `warning` as well, whereas Watchman never puts a `warning` in the response to `clock`.
 
-If a root has subscriptions or triggers, watchy starts crawling as soon as it notices the loss and
-waits until the crawl finishes before reporting changes to them. If events are lost again during
-that crawl or soon after it, watchy pauses before crawling again. The first pause is 10 seconds, or
-30 seconds on illumos, and each pause after that doubles up to two minutes. Meanwhile,
+If a root has subscriptions or triggers, watchgoose starts crawling as soon as it notices the loss
+and waits until the crawl finishes before reporting changes to them. If events are lost again during
+that crawl or soon after it, watchgoose pauses before crawling again. The first pause is 10 seconds,
+or 30 seconds on illumos, and each pause after that doubles up to two minutes. Meanwhile,
 subscriptions receive a message with the `warning`, even if `files` is empty, and the missing
 changes arrive in a later message. The first message without the `warning` means nothing is missing
 anymore. Triggers don't run during this time.
 
 ### Root read failures (P5)
 
-Sometimes watchy temporarily can't read a root, for example because the daemon has too many open
+Sometimes watchgoose temporarily can't read a root, for example because the daemon has too many open
 files. While this lasts, queries that need up-to-date results fail, and other responses about the
 root include a `warning`.
 
-If the problem continues for a minute, watchy ends subscriptions to the root and sends their
-clients a message with `canceled` set to `true` and the reason in `error`. If watchy can read the
-root again before a minute is up, each subscription whose last message had the `warning` receives
-another message, even if `files` is empty. The watch and its triggers remain, and triggers run once
-watchy can read the changes.
+If the problem continues for a minute, watchgoose ends subscriptions to the root and sends their
+clients a message with `canceled` set to `true` and the reason in `error`. If watchgoose can read
+the root again before a minute is up, each subscription whose last message had the `warning`
+receives another message, even if `files` is empty. The watch and its triggers remain, and triggers
+run once watchgoose can read the changes.
 
 ### Merge-base queries (P6)
 
 When `since` includes `scm`, the response lists the files that differ from a _merge base_, such as
-the newest commit that the working copy shares with `main`. Watchy supports this for Git and jj,
+the newest commit that the working copy shares with `main`. Watchgoose supports this for Git and jj,
 and differs from Watchman in these ways:
 
-- **Watchy lists files that Watchman leaves out.** Watchy includes untracked Git files and the old
-  names of files renamed with `git mv`. New and deleted directories are listed too, so if you only
-  want files, filter with `["type", "f"]`.
-- **Watchy notices a new merge base even when `.git/index` hasn't changed.** Watchman caches the
+- **Watchgoose lists files that Watchman leaves out.** Watchgoose includes untracked Git files and
+  the old names of files renamed with `git mv`. New and deleted directories are listed too, so if
+  you only want files, filter with `["type", "f"]`.
+- **Watchgoose notices a new merge base even when `.git/index` hasn't changed.** Watchman caches the
   merge base until `.git/index` changes, so it misses branch moves from `git fetch` or
-  `git branch -f`. Watchy doesn't miss those moves. A subscription only checks the merge base after
-  something in the root has changed or when a client calls `flush-subscriptions`, which checks even
-  if nothing has changed. If only a branch moves, such as after `git push`, `git branch -f`, or
+  `git branch -f`. Watchgoose doesn't miss those moves. A subscription only checks the merge base
+  after something in the root has changed or when a client calls `flush-subscriptions`, which checks
+  even if nothing has changed. If only a branch moves, such as after `git push`, `git branch -f`, or
   `git update-ref`, the subscription doesn't report the new merge base until then.
 
-  While a state in the subscription's `drop` is asserted, watchy doesn't check the merge base, even
-  on `flush-subscriptions`, so a message with held changes from before that state has the last
+  While a state in the subscription's `drop` is asserted, watchgoose doesn't check the merge base,
+  even on `flush-subscriptions`, so a message with held changes from before that state has the last
   known merge base.
 - **More repositories work.** The root can be a directory inside the repository, and the repository
   can be a worktree or use SHA-256.
-- **When the merge base is new, watchy still applies `glob`, `path`, and `suffix`.** The response
-  includes both the files that differ from the merge base and all files selected by those options,
-  while Watchman lists only the files that differ. When the merge base is the same as in `since`,
-  both daemons include the selected files.
+- **When the merge base is new, watchgoose still applies `glob`, `path`, and `suffix`.** The
+  response includes both the files that differ from the merge base and all files selected by those
+  options, while Watchman lists only the files that differ. When the merge base is the same as in
+  `since`, both daemons include the selected files.
 - **A subscription still receives changes if Git or jj fails.** If Git or jj times out or fails,
-  for example because the branch was deleted, watchy sends the changes since the last message, the
-  last known merge base in `clock`, and a `warning` saying what failed.
+  for example because the branch was deleted, watchgoose sends the changes since the last message,
+  the last known merge base in `clock`, and a `warning` saying what failed.
 
   On the first failure, and on each `flush-subscriptions` where Git or jj fails, the client
   receives that message even if `files` is empty. The exception is while a state in `drop` is
-  asserted, because watchy doesn't check the merge base then. Watchy tries again after the next
-  change in the root and on each `flush-subscriptions`. Once that succeeds, the client receives a
-  message without the `warning`, even if `files` is empty. Watchman also tries again after the next
-  change, but it only logs the error and sends the client no changes until then.
+  asserted, because watchgoose doesn't check the merge base then. Watchgoose tries again after the
+  next change in the root and on each `flush-subscriptions`. Once that succeeds, the client receives
+  a message without the `warning`, even if `files` is empty. Watchman also tries again after the
+  next change, but it only logs the error and sends the client no changes until then.
 
-  The timeout for Git or jj is a minute for messages watchy sends on its own, and what is left of
-  `sync_timeout` for `flush-subscriptions` and for the first response to `subscribe`. If Git or jj
-  fails or times out during the first response to `subscribe`, `subscribe` itself fails.
-- **A subscription waits for Git's lock file, even if `defer_vcs` is `false`.** When watchy
+  The timeout for Git or jj is a minute for messages watchgoose sends on its own, and what is left
+  of `sync_timeout` for `flush-subscriptions` and for the first response to `subscribe`. If Git or
+  jj fails or times out during the first response to `subscribe`, `subscribe` itself fails.
+- **A subscription waits for Git's lock file, even if `defer_vcs` is `false`.** When watchgoose
   processes a change and sees the lock file, it defers the update until the lock file is gone. This
   makes comparing files in the middle of a checkout unlikely, though a checkout can still start
   right afterward. The response to `subscribe` and the message for `flush-subscriptions` don't
   wait.
-- **The lock-file wait only works at the top of an ordinary Git working copy.** Watchy looks for
+- **The lock-file wait only works at the top of an ordinary Git working copy.** Watchgoose looks for
   `.git/index.lock` in the root. In a Git worktree, or when the root is below the top of a
   repository, the lock file is outside the root. Also, jj releases Git's lock before it changes the
   files. In these cases, an update can arrive in the middle of a checkout, and the files that
@@ -1457,7 +1474,7 @@ and differs from Watchman in these ways:
   directory tree to compare the files with.
 
 As in Watchman, `is_fresh_instance` depends only on the clock in `since`: it is `true` if there is
-no clock, or if watchy doesn't know what has changed since then, such as after a restart. That
+no clock, or if watchgoose doesn't know what has changed since then, such as after a restart. That
 means `is_fresh_instance` can be `true` even when the response only lists the files that differ from
 a new merge base, and an unchanged merge base can still come with a complete list or with an empty
 `files` list. To handle a merge-base response, inspect its fields in this order:
@@ -1489,50 +1506,51 @@ In `mergebase-with`, pass the name of a commit:
 
 - In a Git repository, you can pass anything that `git rev-parse` recognizes as a commit.
 - In a jj repository, you can pass any revset that stands for one commit, such as `main`, `@-`, or
-  `trunk()`. If the repository also has a `.git` directory, watchy asks Git about names that jj
+  `trunk()`. If the repository also has a `.git` directory, watchgoose asks Git about names that jj
   doesn't know, such as `HEAD` or `origin/main`. The merge base is the one with jj's working-copy
   commit.
 
 In a jj repository, fetch with `jj git fetch`. After a plain `git fetch`, jj doesn't know the new
 positions of branches until you run a jj command.
 
-Watchy never triggers a jj snapshot of the working copy.
+Watchgoose never triggers a jj snapshot of the working copy.
 
 ### Root replacement
 
-If the root or a directory above it is deleted or renamed, the watch ends once watchy finds that
+If the root or a directory above it is deleted or renamed, the watch ends once watchgoose finds that
 the root is gone. As in Watchman, subscribers receive a message with `canceled` set to `true`, and
-watchy also includes `reason`. Both daemons remove the root's triggers, so watching the path again
-doesn't bring them back. If the root had any triggers, watchy logs a warning with their names.
+watchgoose also includes `reason`. Both daemons remove the root's triggers, so watching the path
+again doesn't bring them back. If the root had any triggers, watchgoose logs a warning with their
+names.
 
 Linux and illumos don't report when a directory above the root is renamed. If the root has
-subscriptions or triggers, watchy checks for this once a second. Otherwise, watchy notices the
-rename at the next change below the root, or at the next query that finds something at the root's
-path. Until then, `watch-list` still lists the root, and a query with a `sync_timeout` of 0 can
-return old results.
+subscriptions or triggers, watchgoose checks for this once a second. Otherwise, watchgoose notices
+the rename at the next change below the root, or at the next query that finds something at the
+root's path. Until then, `watch-list` still lists the root, and a query with a `sync_timeout` of 0
+can return old results.
 
-If another directory is at the root's path by the time watchy checks, watchy watches the new
+If another directory is at the root's path by the time watchgoose checks, watchgoose watches the new
 directory and reports the differences. Watchman ends the watch in some of these cases, while in
 others the next query times out.
 
-If a directory above the root is replaced with a symlink, the root has a new path. Watchy ends the
-watch and puts the new path in `reason`. A client that watches the old path again gets the new path
-in the response.
+If a directory above the root is replaced with a symlink, the root has a new path. Watchgoose ends
+the watch and puts the new path in `reason`. A client that watches the old path again gets the new
+path in the response.
 
 ### Timestamps as `since`
 
-A client can pass a Unix timestamp as `since`. If watchy has already forgotten deleted files from
-after that timestamp, or if the timestamp is from before watchy first read the whole directory
-tree, watchy responds with a complete list and sets `is_fresh_instance` to `true`. The second in
-which that first read happened counts as before. In both cases, Watchman silently omits the
-deletions.
+A client can pass a Unix timestamp as `since`. If watchgoose has already forgotten deleted files
+from after that timestamp, or if the timestamp is from before watchgoose first read the whole
+directory tree, watchgoose responds with a complete list and sets `is_fresh_instance` to `true`. The
+second in which that first read happened counts as before. In both cases, Watchman silently omits
+the deletions.
 
 **A timestamp is less exact than a clock,** because the client could have received its list at any
 moment within that second. As a result, a non-fresh response includes every change from that second
 onward, whether it happened before or after the client's list:
 
 - It can list files that the client already knows about.
-- For a path that doesn't match the query, watchy can list the path with `exists` set to `false`
+- For a path that doesn't match the query, watchgoose can list the path with `exists` set to `false`
   even if the client never had it. For example, a file could be created in that second and then
   deleted.
 - A file created in that second or later can have `new` set to `true`, even if the client already
@@ -1550,20 +1568,20 @@ clock. The `mtime` and `ctime` fields compare the file's own timestamps, which a
 
 ### State transitions
 
-Watchy waits until it is up to date before responding to `state-enter` or `state-leave`, and
+Watchgoose waits until it is up to date before responding to `state-enter` or `state-leave`, and
 notifies subscribers before sending the command response. As a result, any change a client makes
 after receiving the response to `state-enter` belongs to the asserted state, and any change made
 after `state-leave` does not. As in Watchman, if the calling client also has a subscription, it
 receives the command response before its own subscription notification.
 
-If another client is in the middle of leaving a state with the same name, watchy waits until that
-state has ended before responding to `state-enter`.
+If another client is in the middle of leaving a state with the same name, watchgoose waits until
+that state has ended before responding to `state-enter`.
 
 For `state-enter` and `state-leave`, Watchman responds first and syncs afterward. If a client
 changes something in the meantime, Watchman can count that change as happening before the state
 transition, and a subscription that drops changes can lose it.
 
-Both daemons sync for `state-enter` and `state-leave` even when `sync_timeout` is 0. In watchy,
+Both daemons sync for `state-enter` and `state-leave` even when `sync_timeout` is 0. In watchgoose,
 finding the root counts toward `sync_timeout` too. If the sync fails or takes longer than
 `sync_timeout`, `state-enter` fails and the state doesn't begin, while `state-leave` ends the state
 anyway and includes a `warning` in its response. Watchman doesn't use `sync_timeout` here. If
@@ -1576,18 +1594,18 @@ One connection can be in states with the same name on several roots. In Watchman
 ### Dropped states
 
 A subscription can drop changes during named states using `drop`, and defer changes during other
-states using `defer`. When a state that drops changes begins, watchy first sends the changes from
-before it, while Watchman can lose those. Both daemons skip changes made during the state.
+states using `defer`. When a state that drops changes begins, watchgoose first sends the changes
+from before it, while Watchman can lose those. Both daemons skip changes made during the state.
 
 If the changes from before the state can't be sent yet, for example because another state defers
-them, watchy keeps them and sends them later. Suppose a subscription has `"defer": ["build"]` and
-`"drop": ["checkout"]`:
+them, watchgoose keeps them and sends them later. Suppose a subscription has `"defer": ["build"]`
+and `"drop": ["checkout"]`:
 
 1. `build` begins, and `a` changes.
 2. `checkout` begins, `b` changes, and `checkout` ends.
-3. `build` ends. Watchy reports `a`, but not `b`. Watchman reports neither.
+3. `build` ends. Watchgoose reports `a`, but not `b`. Watchman reports neither.
 
-If a file changes both before and during `checkout`, watchy reports it too. While `checkout` is
+If a file changes both before and during `checkout`, watchgoose reports it too. While `checkout` is
 still asserted, `flush-subscriptions` also sends the changes from before `checkout` and lists the
 subscription under `dropped`.
 
@@ -1597,31 +1615,31 @@ losing a change, as long as it names the same states in `drop`. Resubscribing fr
 also deliver changes from during the state.
 
 A file deleted during a dropped state can still be in the client's list. If something else later
-appears at that path and doesn't match the query, watchy reports the path with `exists` set to
+appears at that path and doesn't match the query, watchgoose reports the path with `exists` set to
 `false` if the client asked for that field. As a result, a subscription with `drop` can receive a
 path with `exists` set to `false` even if it never had that path.
 
 If the daemon has fallen behind with a client when a dropped state begins, for example because it
-is busy with a long query, that client can still get changes from during the state. Watchy may send
-extra changes here, but it won't miss any.
+is busy with a long query, that client can still get changes from during the state. Watchgoose may
+send extra changes here, but it won't miss any.
 
 ### Resuming subscriptions
 
 A client can save the `clock` from each subscription message and later subscribe again with that
 clock as `since`, for example after a crash. It then gets every change it hasn't been sent yet, and
-possibly some changes a second time. This also holds for state messages, which is where watchy
+possibly some changes a second time. This also holds for state messages, which is where watchgoose
 differs from Watchman. Suppose a subscription has `"defer": ["build"]`:
 
 1. `build` begins, `a` changes, and `build` ends.
 2. The client receives the `state-leave` message, saves its `clock`, and crashes.
-3. The client subscribes again with that clock as `since`. Watchy reports `a`.
+3. The client subscribes again with that clock as `since`. Watchgoose reports `a`.
 
 In Watchman, the `clock` in that `state-leave` message is from the moment `build` ended, so the
-client never receives `a`. In watchy, the `clock` in a `state-enter` or `state-leave` message marks
-the point up to which the subscription has sent changes, which can be long before the state began
-or ended. Watchman's documentation says that a client can use the two clocks to find what changed
-during the state. In watchy, that works only when the subscription has the state in `drop` and
-nothing from before the state is still waiting to be sent.
+client never receives `a`. In watchgoose, the `clock` in a `state-enter` or `state-leave` message
+marks the point up to which the subscription has sent changes, which can be long before the state
+began or ended. Watchman's documentation says that a client can use the two clocks to find what
+changed during the state. In watchgoose, that works only when the subscription has the state in
+`drop` and nothing from before the state is still waiting to be sent.
 
 Other messages and their clocks:
 
@@ -1634,10 +1652,10 @@ Other messages and their clocks:
 
 ## Statistics
 
-For a [human-readable summary](#watchy-specific-commands), run `watchy daemon-status` or
-`watchy root-status`. For more detailed numbers, run `watchy watchman debug-status`. This command
-doesn't start a sync, and it responds even while a sync or a file system hangs. Its response
-follows Watchman's format, with watchy-only fields starting with `watchy_`:
+For a [human-readable summary](#watchgoose-specific-commands), run `watchgoose daemon-status` or
+`watchgoose root-status`. For more detailed numbers, run `watchgoose watchman debug-status`. This
+command doesn't start a sync, and it responds even while a sync or a file system hangs. Its response
+follows Watchman's format, with watchgoose-only fields starting with `watchgoose_`:
 
 ```json
 {
@@ -1653,7 +1671,7 @@ follows Watchman's format, with watchy-only fields starting with `watchy_`:
             "crawl-status": "crawl completed 2051ms ago, and took 538ms",
             "recrawl_info": {"count": 0},
             "queries": [],
-            "watchy_queries": {
+            "watchgoose_queries": {
                 "count": 3,
                 "not_recorded": 0,
                 "recent": [
@@ -1666,7 +1684,7 @@ follows Watchman's format, with watchy-only fields starting with `watchy_`:
                     }
                 ]
             },
-            "watchy_syncs": {
+            "watchgoose_syncs": {
                 "count": 7,
                 "failed": 0,
                 "full_rereads": {"the first read of the tree": 1},
@@ -1675,16 +1693,16 @@ follows Watchman's format, with watchy-only fields starting with `watchy_`:
                 "ms_since_last": 23,
                 "running_for_ms": null
             },
-            "watchy_checks": {"last_took_ms": 537, "ms_since_last": 2590, "ms_until_next": null},
-            "watchy_uncovered": {},
-            "watchy_view": {
+            "watchgoose_checks": {"last_took_ms": 537, "ms_since_last": 2590, "ms_until_next": null},
+            "watchgoose_uncovered": {},
+            "watchgoose_view": {
                 "files": 99999,
                 "directories": 13030,
                 "deleted": 1
             }
         }
     ],
-    "watchy_process": {"memory_bytes": 22704128, "peak_memory_bytes": 27602944},
+    "watchgoose_process": {"memory_bytes": 22704128, "peak_memory_bytes": 27602944},
     "version": "2026.12.14.00"
 }
 ```
@@ -1692,59 +1710,59 @@ follows Watchman's format, with watchy-only fields starting with `watchy_`:
 - **`queries`** lists the queries currently running. Each entry's `state` is `WaitingForSettle`,
   `WaitingForCookieSync` for a query waiting on a sync, or `Generating`. The `Generating` state
   also includes waiting for Git or jj and starting over because a file changed.
-- **`watchy_queries`** counts the queries since the watch began and lists the last 20 finished
+- **`watchgoose_queries`** counts the queries since the watch began and lists the last 20 finished
   queries, newest first. The example above omits two of the three entries. Queries for
   subscriptions and triggers aren't counted, except for a subscription's first query.
   - `files` is `null` if the query failed or its client disconnected.
   - `waited_for_sync_ms` excludes any `settle_period`.
   - `not_recorded` counts queries that weren't added to `recent`, which can happen when hundreds of
     queries start concurrently.
-- **`watchy_syncs`** reports sync statistics, including background syncs.
+- **`watchgoose_syncs`** reports sync statistics, including background syncs.
   - `failed` counts failed syncs. The other numbers apply only to syncs that succeeded.
-  - `full_rereads` breaks down how often watchy read the whole directory tree and why. Besides the
-    first read, watchy reads the whole directory tree when a client requests a recrawl, when a
-    setting requires it, when the root is replaced with another directory, when the root's
-    permissions, owner, group, or ACL may have changed, or after events are lost or arrive too
-    late. If the count for lost or late events keeps growing, queries are slower than they should
-    be.
+  - `full_rereads` breaks down how often watchgoose read the whole directory tree and why. Besides
+    the first read, watchgoose reads the whole directory tree when a client requests a recrawl, when
+    a setting requires it, when the root is replaced with another directory, when the root's
+    permissions, owner, group, or ACL may have changed, or after events are lost or arrive too late.
+    If the count for lost or late events keeps growing, queries are slower than they should be.
   - `running_for_ms` is `null` unless a sync is currently running.
-- **`watchy_view`** counts how many files and directories watchy has in memory, including the root
-  and excluding ignored paths. The `deleted` field is the number of deleted files and directories
-  watchy remembers.
-- **`watchy_process`** reports the memory usage of the whole daemon on Linux, and is empty on other
-  operating systems.
+- **`watchgoose_view`** counts how many files and directories watchgoose has in memory, including
+  the root and excluding ignored paths. The `deleted` field is the number of deleted files and
+  directories watchgoose remembers.
+- **`watchgoose_process`** reports the memory usage of the whole daemon on Linux, and is empty on
+  other operating systems.
 
-`watchy_uncovered` and `watchy_checks` are explained [above](#uncovered-paths-p1-and-p3).
+`watchgoose_uncovered` and `watchgoose_checks` are explained [above](#uncovered-paths-p1-and-p3).
 
-To get the same fields for a single root, run `watchy watchman debug-root-status /path/to/root`.
+To get the same fields for a single root, run `watchgoose watchman debug-root-status /path/to/root`.
 
-To see event counts as of the last sync, run `watchy watchman debug-watcher-info /path/to/root`.
+To see event counts as of the last sync, run `watchgoose watchman debug-watcher-info /path/to/root`.
 Its `watcher` object contains:
 
 - `total_event_count`: the event count as of the last sync.
-- `watchy_watches`: the number of files and directories watchy has registered with the operating
-  system.
-- `watchy_lost_events`: how often watchy noticed that events were lost, or might have been.
+- `watchgoose_watches`: the number of files and directories watchgoose has registered with the
+  operating system.
+- `watchgoose_lost_events`: how often watchgoose noticed that events were lost, or might have been.
 
-If watchy can't get these numbers, for example because the watch is ending, the whole `watcher`
+If watchgoose can't get these numbers, for example because the watch is ending, the whole `watcher`
 object and `view` are `null`. Individual numbers inside `watcher` are never `null`.
 
 When `watcher` isn't `null`, the response also includes fields for [Windows](#the-change-journal):
 
-- **`watchy_journal`** reports in `state` whether watchy is using the volume's change journal:
-  - `reading`: watchy is using the journal.
-  - `unusable`: watchy tried to use the journal and failed. The `error` field gives the reason, and
-    `failed_step` is `ask` if querying Windows for the journal failed, or `read` if reading it
+- **`watchgoose_journal`** reports in `state` whether watchgoose is using the volume's change
+  journal:
+  - `reading`: watchgoose is using the journal.
+  - `unusable`: watchgoose tried to use the journal and failed. The `error` field gives the reason,
+    and `failed_step` is `ask` if querying Windows for the journal failed, or `read` if reading it
     failed.
   - `not_needed`: used on operating systems that have no change journal, and also while the root
     can't be opened.
-- **`watchy_volume`** is `null` except on Windows, where it has:
+- **`watchgoose_volume`** is `null` except on Windows, where it has:
   - `file_system`: `NTFS`, `ReFS`, `other`, or `unknown` with an error.
   - `listings_without_ids`: `true` if Windows lists directories without file IDs even though the
     file system has them. When that happens, queries are slower in directories with many files.
   - `journal_losses`: counts how often journal records were missing, broken down by cause:
     - `made_again`: the journal was deleted and recreated.
-    - `dropped_records`: the journal dropped records that watchy hadn't read yet.
+    - `dropped_records`: the journal dropped records that watchgoose hadn't read yet.
     - `behind`: the journal moved back to an earlier position.
     - `failed`: the journal stopped being usable.
     - `came_back`: the journal became usable again.
@@ -1752,15 +1770,16 @@ When `watcher` isn't `null`, the response also includes fields for [Windows](#th
     After any of these events, one query has to look at every file and is slow.
 
 These responses include root paths, but no file names and no queries, so you can share them. On
-macOS and illumos, watchy doesn't know a client's process, so `peer` and `client-pid` are `null`.
+macOS and illumos, watchgoose doesn't know a client's process, so `peer` and `client-pid` are
+`null`.
 
-Watchy omits some fields that Watchman includes:
+Watchgoose omits some fields that Watchman includes:
 
 - A client's `state`, and its command line because that can name files.
 - For a running query, its `query` and `request-id`, along with how long it took to find the
   files, render them, and wait for a lock.
 - A root's `fstype`.
-- Fields that wouldn't mean anything in watchy: cookie fields, `enable_parallel_crawl`, and
+- Fields that wouldn't mean anything in watchgoose: cookie fields, `enable_parallel_crawl`, and
   everything in `recrawl_info` except `count`.
 
 Other debug commands also return fewer fields than Watchman:
@@ -1771,27 +1790,28 @@ Other debug commands also return fewer fields than Watchman:
 
 ## Other differences
 
-- **No cookie files in the root.** Watchy doesn't write to the root. To tell when it is up to date,
-  Watchman creates a file inside the root whose name starts with `.watchman-cookie-` and waits for
-  the event for it. Watchman calls this a _cookie file_. Watchy uses cookie files only on macOS,
-  and places them in a private temporary directory instead. As a result, `cookie_files` is always
-  an empty list, and a file whose name starts with `.watchman-cookie-` is reported like any other.
-- **`watch-project` in an ignored directory.** Watchy skips any existing watch or project that
+- **No cookie files in the root.** Watchgoose doesn't write to the root. To tell when it is up to
+  date, Watchman creates a file inside the root whose name starts with `.watchman-cookie-` and waits
+  for the event for it. Watchman calls this a _cookie file_. Watchgoose uses cookie files only on
+  macOS, and places them in a private temporary directory instead. As a result, `cookie_files` is
+  always an empty list, and a file whose name starts with `.watchman-cookie-` is reported like any
+  other.
+- **`watch-project` in an ignored directory.** Watchgoose skips any existing watch or project that
   ignores the requested directory, and watches the directory itself if none qualifies. For example,
   suppose `/p` is watched and its `.watchmanconfig` has `"ignore_dirs": ["node_modules"]`. For
   `/p/node_modules/lib`, Watchman still picks the watch of `/p`, even though that watch reports
   nothing in `node_modules` and queries find no files.
 - **`watch-project` with nested watches.** When several watches contain the requested directory,
-  watchy always picks the outermost one, whereas Watchman can pick any of them.
-- **File systems that don't report every change.** By default, watchy refuses to watch a root or a
-  directory below it on a file system that doesn't report every change, because every query would
+  watchgoose always picks the outermost one, whereas Watchman can pick any of them.
+- **File systems that don't report every change.** By default, watchgoose refuses to watch a root or
+  a directory below it on a file system that doesn't report every change, because every query would
   have to read all of it. Watchman refuses only the file system types listed in `illegal_fstypes`.
-  To allow such watches, set `full-crawls` in `config.toml` (see
-  ["File systems that need full crawls"](#file-systems-that-need-full-crawls)).
+  To allow such watches, set `full-crawls` in `config.toml` (see ["File systems that need full
+  crawls"](#file-systems-that-need-full-crawls)).
 - **Other file systems mounted below the root.** When another file system is mounted in a directory
-  below the root, watchy reports the files on it too, as long as that file system reports every
+  below the root, watchgoose reports the files on it too, as long as that file system reports every
   change or `full-crawls` allows it. Outside Windows, Watchman reports only the mount point
-  directory itself by default. Watchy ignores `allow_crawling_other_mounts` because it crosses
+  directory itself by default. Watchgoose ignores `allow_crawling_other_mounts` because it crosses
   mounts by default. To leave out a mounted directory, add it to `ignore_dirs`.
 - **Non-UTF-8 file names.** Only BSER clients receive non-UTF-8 file names, as their exact
   bytes. Because JSON strings must be Unicode, a JSON response omits these files and reports in
@@ -1804,63 +1824,63 @@ Other debug commands also return fewer fields than Watchman:
   - Similarly, `watch-list` and `watch-del-all` omit non-UTF-8 roots. Any other field containing a
     non-UTF-8 string, such as the `metadata` of an asserted state, is omitted as a whole and named
     in `warning`.
-  - When a trigger receives JSON on stdin, non-UTF-8 files are omitted and `WATCHY_WARNING` reports
-    the omission. With `append_files` or `NAME_PER_LINE`, the trigger receives all names as they
-    are. A trigger still runs when only non-UTF-8 files change, so its JSON input can be an empty
-    list.
-  - Watchy treats the omitted files as already reported to the client. If the client later switches
-    to BSER, it must query without `since` to receive them.
+  - When a trigger receives JSON on stdin, non-UTF-8 files are omitted and `WATCHGOOSE_WARNING`
+    reports the omission. With `append_files` or `NAME_PER_LINE`, the trigger receives all names as
+    they are. A trigger still runs when only non-UTF-8 files change, so its JSON input can be an
+    empty list.
+  - Watchgoose treats the omitted files as already reported to the client. If the client later
+    switches to BSER, it must query without `since` to receive them.
   - Error and warning messages can include file paths, where non-UTF-8 bytes are shown as `�`.
   - Neither JSON requests nor config files can contain non-UTF-8 bytes.
-- **Layout of the tool's output.** `watchy watchman` prints each JSON message on one line unless
+- **Layout of the tool's output.** `watchgoose watchman` prints each JSON message on one line unless
   stdout is a terminal or you pass `--pretty`, whereas Watchman always indents JSON unless you pass
-  `--no-pretty`. For `debug-status`, watchy prints JSON, while Watchman prints a text report in a
-  terminal or when you pass `--pretty`.
-- **Encoding between the tool and the daemon.** When `watchy watchman` prints JSON, it also talks
-  to the daemon in JSON unless you override it with `--server-encoding`, so that the daemon can
-  omit individual non-UTF-8 files as described above. Watchman's command-line tool uses BSER
-  instead. If an argument isn't UTF-8, `watchy watchman` fails with an error suggesting
+  `--no-pretty`. For `debug-status`, watchgoose prints JSON, while Watchman prints a text report in
+  a terminal or when you pass `--pretty`.
+- **Encoding between the tool and the daemon.** When `watchgoose watchman` prints JSON, it also
+  talks to the daemon in JSON unless you override it with `--server-encoding`, so that the daemon
+  can omit individual non-UTF-8 files as described above. Watchman's command-line tool uses BSER
+  instead. If an argument isn't UTF-8, `watchgoose watchman` fails with an error suggesting
   `--server-encoding=bser`.
 - **Watchman's command line without a daemon.** Unlike Watchman, running `watchman` or
-  `watchy watchman` never starts the daemon. If no daemon is running, every command prints one
+  `watchgoose watchman` never starts the daemon. If no daemon is running, every command prints one
   response on stdout in the requested encoding and exits with 1. That response contains `version`
   and `error`, and omits `sockname`. This includes `version`, `shutdown-server`,
   `list-capabilities`, and running with no command at all, while `--version` and `--help` still
   work. To start the daemon in the foreground, pass `--foreground`. Combining `--foreground` with a
   command or `-j` is an error.
-- **Unusual JSON.** Both daemons close the connection after an invalid JSON request, but watchy
+- **Unusual JSON.** Both daemons close the connection after an invalid JSON request, but watchgoose
   sends a response with an `error` first. A few edge cases also differ:
   - Lists and objects can be nested up to 127 levels deep in JSON and config files, and up to 128
     levels deep in BSER. Watchman 4.9.0 accepted 2,100 levels.
   - Both daemons refuse integers from 2^63 to 2^64 - 1. Watchman also refuses all other integers
-    that don't fit in 64 bits, whereas watchy converts them to floating-point numbers, which can
+    that don't fit in 64 bits, whereas watchgoose converts them to floating-point numbers, which can
     round them. Any option that expects an integer still fails with an error, so only values that
-    watchy passes through, such as an asserted state's `metadata`, end up rounded.
+    watchgoose passes through, such as an asserted state's `metadata`, end up rounded.
   - `-0` is a floating-point number.
-- **Duplicate keys in objects.** Watchy refuses any request in which an object contains the same
+- **Duplicate keys in objects.** Watchgoose refuses any request in which an object contains the same
   key twice, at any nesting depth and even if both values are identical. The error names the key,
   the request has no other effect, and later requests on the same connection work as usual. The
-  `watchy watchman -j` command rejects duplicate keys before connecting to the daemon, and the same
-  applies to `watchman -j` when watchy is installed as `watchman`. Watchman accepts requests with
-  duplicate keys, but uses the last value in JSON and the first value in BSER, so the same request
-  can mean two different things. In a `.watchmanconfig` file, the last value counts.
-- **BSER templates in requests.** Watchy refuses BSER templates in requests because a few bytes can
-  expand into any number of objects. Clients don't send them. Watchy still uses BSER templates in
-  its responses, matching Watchman.
-- **Backslashes.** Watchman converts backslashes in names into forward slashes, whereas watchy does
-  that only for `relative_root`. In a `name` term, a backslash can mean either a backslash or a
+  `watchgoose watchman -j` command rejects duplicate keys before connecting to the daemon, and the
+  same applies to `watchman -j` when watchgoose is installed as `watchman`. Watchman accepts
+  requests with duplicate keys, but uses the last value in JSON and the first value in BSER, so the
+  same request can mean two different things. In a `.watchmanconfig` file, the last value counts.
+- **BSER templates in requests.** Watchgoose refuses BSER templates in requests because a few bytes
+  can expand into any number of objects. Clients don't send them. Watchgoose still uses BSER
+  templates in its responses, matching Watchman.
+- **Backslashes.** Watchman converts backslashes in names into forward slashes, whereas watchgoose
+  does that only for `relative_root`. In a `name` term, a backslash can mean either a backslash or a
   slash.
 - **Duplicates.** Each path appears in a response at most once, whether or not `dedup_results` is
   set.
-- **`"since": null` in a query.** Watchy treats `"since": null` as if `since` were omitted, so the
-  client receives a complete list. Watchman returns an error.
+- **`"since": null` in a query.** Watchgoose treats `"since": null` as if `since` were omitted, so
+  the client receives a complete list. Watchman returns an error.
 - **A `relative_root` that has never existed.** For a `relative_root` that has never existed, a
-  query using `suffix`, or using `glob` with a clock in `since`, returns an empty list in watchy.
-  In Watchman it fails, though Watchman 4.9.0 only fails with `glob`. A query using `glob` with no
-  `since` fails in both daemons.
+  query using `suffix`, or using `glob` with a clock in `since`, returns an empty list in
+  watchgoose. In Watchman it fails, though Watchman 4.9.0 only fails with `glob`. A query using
+  `glob` with no `since` fails in both daemons.
 - **Suffixes with a dot.** `["suffix", ["tar.gz", "zip", "xz"]]` matches `archive.tar.gz` in
-  watchy. In Watchman, a list of three or more suffixes is compared only against what follows the
-  last dot, so it doesn't match, although a list of one or two suffixes does.
+  watchgoose. In Watchman, a list of three or more suffixes is compared only against what follows
+  the last dot, so it doesn't match, although a list of one or two suffixes does.
 - **Odd globs.** Globs and dotfiles work the same way as in Watchman except for a few patterns:
   - Consecutive slashes after `**` count as one, so `**//a` matches `a`, whereas in Watchman it
     doesn't.
@@ -1872,21 +1892,21 @@ Other debug commands also return fewer fields than Watchman:
   - `[b-a]` and `**\/a` match nothing, whereas in Watchman they can match `b` and `x/a`.
   - Both `*\/a` and `*/a` match `.x/a`, whereas in Watchman only `*/a` matches the hidden
     directory.
-- **Access times.** Watchy reads `atime` and its variants when the query runs, and returns `null`
-  for files that are gone.
+- **Access times.** Watchgoose reads `atime` and its variants when the query runs, and returns
+  `null` for files that are gone.
 - **Slow `pcre` patterns.** A pattern such as `(a+)+$` can take a very long time for some names.
-  Watchy gives up after 100,000 steps or 8 MiB of memory per name and fails the query with an error
-  containing the pattern and the name. A pattern can specify lower limits, but not higher ones.
-  Watchman's limit is much higher, and names that reach it count as not matching.
+  Watchgoose gives up after 100,000 steps or 8 MiB of memory per name and fails the query with an
+  error containing the pattern and the name. A pattern can specify lower limits, but not higher
+  ones. Watchman's limit is much higher, and names that reach it count as not matching.
 - **Canceled subscriptions.** If a subscription's query fails, for example because of a
-  slow `pcre` pattern, watchy ends the subscription and sends the client a message with `canceled`
-  set to `true` and the reason in `error`. Watchman only logs the error.
+  slow `pcre` pattern, watchgoose ends the subscription and sends the client a message with
+  `canceled` set to `true` and the reason in `error`. Watchman only logs the error.
 - **Failed subscriptions.** If a client subscribes again with the name of an existing subscription
-  and the new one can't start, watchy keeps the old subscription, whereas Watchman removes the old
-  one first. If one subscription's query fails during `flush-subscriptions`, that subscription ends
-  as described above and the remaining subscriptions are still flushed.
+  and the new one can't start, watchgoose keeps the old subscription, whereas Watchman removes the
+  old one first. If one subscription's query fails during `flush-subscriptions`, that subscription
+  ends as described above and the remaining subscriptions are still flushed.
 - **Size limits.** A request can be at most 32 MiB long and contain at most a million values,
-  counting values inside lists and objects. If a client doesn't read its messages, watchy
+  counting values inside lists and objects. If a client doesn't read its messages, watchgoose
   disconnects it once more than 64 MiB of messages are waiting so that it can't use up the daemon's
   memory. A single message counts as at most 32 MiB toward that limit, because an asserted state's
   `metadata` can take more than 64 MiB in memory and a client that reads its messages must still
@@ -1903,52 +1923,53 @@ Other debug commands also return fewer fields than Watchman:
 - **Disconnected clients.** If a client closes its connection while its query is running or
   waiting for changes to settle, the query stops soon after and its response is discarded. This
   includes queries that are hashing a large file. Other commands, such as `watch-del`, keep
-  running. However, if a command is still looking up its root one second later, watchy drops it
+  running. However, if a command is still looking up its root one second later, watchgoose drops it
   because that lookup can take forever on a hanging file system. A client that only stops sending,
   such as `nc -N`, still receives its responses.
 - **Long patterns.** A pattern in `glob`, `match`, or `imatch` can be at most 65,536 bytes long. A
   request with a longer pattern fails with an error.
 - **Long names.** Names of named cursors, asserted states, and triggers can be at most 4,096 bytes
   long. Commands with longer names fail with an error, whereas Watchman has no limit of its own.
-- **Stopping trigger commands.** When watchy stops a trigger's command, it also stops any processes
-  that the command started unless they moved to another process group, whereas Watchman stops only
-  the command itself. Watchy stops the command when the trigger is deleted or replaced, when the
-  trigger runs again, when the watch ends, and when the daemon exits. If the command has already
-  finished by then, any processes it left behind keep running. The processes receive `SIGTERM`
-  first, and then `SIGKILL` as soon as the command itself exits or after five seconds. On Windows,
-  all of them are ended immediately (see ["Triggers on Windows"](#triggers-on-windows)).
+- **Stopping trigger commands.** When watchgoose stops a trigger's command, it also stops any
+  processes that the command started unless they moved to another process group, whereas Watchman
+  stops only the command itself. Watchgoose stops the command when the trigger is deleted or
+  replaced, when the trigger runs again, when the watch ends, and when the daemon exits. If the
+  command has already finished by then, any processes it left behind keep running. The processes
+  receive `SIGTERM` first, and then `SIGKILL` as soon as the command itself exits or after five
+  seconds. On Windows, all of them are ended immediately (see ["Triggers on
+  Windows"](#triggers-on-windows)).
 - **Stopping the daemon.** When the daemon receives `SIGTERM`, `SIGINT`, or `SIGHUP`, it finishes
   responding to the clients it is serving, saves its state file, and stops trigger commands. If
   something hangs, for example on a dead network file system, it exits after at most 30 seconds
   anyway. If it receives the same signal a second time, it exits immediately and trigger commands
   can keep running. This also works if the program that started the daemon blocked these signals.
 - **Files of a stopped trigger command.** If more files change while a trigger's command is
-  running, watchy stops it and runs it again, matching Watchman. In Watchman, the new run receives
-  only the newer files, so nothing handles the files from the stopped run. In watchy, the new run
-  receives those earlier files too and `WATCHMAN_SINCE` stays the same as before, so a command
-  stopped after handling a file receives that file again. In both daemons, a command that exits on
-  its own never receives its files again, even if it fails.
+  running, watchgoose stops it and runs it again, matching Watchman. In Watchman, the new run
+  receives only the newer files, so nothing handles the files from the stopped run. In watchgoose,
+  the new run receives those earlier files too and `WATCHMAN_SINCE` stays the same as before, so a
+  command stopped after handling a file receives that file again. In both daemons, a command that
+  exits on its own never receives its files again, even if it fails.
 - **Trigger commands writing into the root.** A command that writes files can set off its own
-  trigger. After watchy stops a command, it won't stop the next run during its first ten seconds so
-  that the command has time to finish. If more files change during those ten seconds, watchy runs
-  the command again when it exits, or stops it after the ten seconds. As a result, a server
+  trigger. After watchgoose stops a command, it won't stop the next run during its first ten seconds
+  so that the command has time to finish. If more files change during those ten seconds, watchgoose
+  runs the command again when it exits, or stops it after the ten seconds. As a result, a server
   restarted on each change can restart a little later than in Watchman. In both daemons, a command
   that takes longer than ten seconds and writes files matching its own trigger is still stopped
   repeatedly, so use patterns that exclude what it writes.
-- **Unstoppable trigger commands.** Watchy may not be able to stop a trigger's command, for example
-  if it runs as another user through `sudo` or moved to another process group. If the command is
-  still running after ten seconds:
+- **Unstoppable trigger commands.** Watchgoose may not be able to stop a trigger's command, for
+  example if it runs as another user through `sudo` or moved to another process group. If the
+  command is still running after ten seconds:
   - `trigger-del` deletes the trigger, then returns an error containing the process ID. A new
     trigger with the same name waits until the old command exits.
   - Replacing the trigger makes `trigger` fail with a similar error, and the new command runs once
     the old one exits.
-  - When the trigger needs to run again, watchy logs that it can't stop the command and runs the
+  - When the trigger needs to run again, watchgoose logs that it can't stop the command and runs the
     trigger once the old command exits.
   - An exiting daemon leaves the command running.
 - **Missed deletions in triggers.** A source control command can hold up a trigger long enough
-  for watchy to forget some deletions from that period. The next run then receives every matching
-  file and leaves `WATCHMAN_SINCE` unset, as in the first run, so a command that keeps per-file
-  state knows to start over. Watchman also passes every matching file, but still sets
+  for watchgoose to forget some deletions from that period. The next run then receives every
+  matching file and leaves `WATCHMAN_SINCE` unset, as in the first run, so a command that keeps
+  per-file state knows to start over. Watchman also passes every matching file, but still sets
   `WATCHMAN_SINCE`, so the command can't tell.
 
   In both daemons, a trigger's command never runs without matching files. If no matching file is
@@ -1956,57 +1977,57 @@ Other debug commands also return fewer fields than Watchman:
   every matching file. If no file ever matches again, the command never runs and never observes the
   reset. The same happens if the trigger's expression has a `since` term with a clock that is too
   old by then.
-- **The first run of a trigger.** Watchy waits until it is up to date before running a trigger for
-  the first time, trying again every second if that fails. Watchman runs the command with what it
-  already knows.
+- **The first run of a trigger.** Watchgoose waits until it is up to date before running a trigger
+  for the first time, trying again every second if that fails. Watchman runs the command with what
+  it already knows.
 - **Triggers after a restart.** When the daemon restarts, each saved trigger runs for every
   matching file, including files it handled before the restart, and leaves `WATCHMAN_SINCE` unset
   as in the first run. Watchman does the same, so a command must cope with receiving a file twice
   even if the file hasn't changed. If no file matches after the restart, the command doesn't run
-  until one does. In watchy, that later run also omits `WATCHMAN_SINCE` because files the command
-  handled may have been deleted while the daemon wasn't running, whereas Watchman sets it so the
-  command can't tell that files are missing.
+  until one does. In watchgoose, that later run also omits `WATCHMAN_SINCE` because files the
+  command handled may have been deleted while the daemon wasn't running, whereas Watchman sets it so
+  the command can't tell that files are missing.
 
   A trigger that replaces another trigger with the same name behaves the same way. For a new
-  trigger, or one that was deleted and defined again, if no file matches at first, watchy sets
+  trigger, or one that was deleted and defined again, if no file matches at first, watchgoose sets
   `WATCHMAN_SINCE` on its first run with matching files unless the trigger loses its position
   before then.
 - **Triggers while the daemon isn't running.** Triggers run only while the daemon is running. After
-  a crash or system restart, nothing starts the daemon unless you run `watchy start` or a service
-  manager runs it. If your triggers need to run automatically, install the service with
-  [`watchy install`](#running-the-daemon-as-a-service), or run `watchy start --foreground` under
-  your own service manager. If the daemon is killed, a command it had started can keep running, and
-  can still be running when the next daemon starts the command again. A saved trigger records only
-  what to run, not whether a run has succeeded.
+  a crash or system restart, nothing starts the daemon unless you run `watchgoose start` or a
+  service manager runs it. If your triggers need to run automatically, install the service with
+  [`watchgoose install`](#running-the-daemon-as-a-service), or run `watchgoose start --foreground`
+  under your own service manager. If the daemon is killed, a command it had started can keep
+  running, and can still be running when the next daemon starts the command again. A saved trigger
+  records only what to run, not whether a run has succeeded.
 - **Trigger commands failing to start.** If the system is briefly short on a resource such as
-  memory, processes, or open files, or if the program is being replaced, watchy tries again after
-  one second. The same applies if a full disk or exhausted quota prevents watchy from writing the
-  command's input to a temporary file. After each failure, the wait doubles up to one minute and
-  the log records the wait time, though a change in the root can end the wait earlier. After other
-  errors, such as a program that doesn't exist, watchy tries again at the next change. In both
-  cases, the command also receives the files from the runs that couldn't start, which Watchman
-  never passes to it.
+  memory, processes, or open files, or if the program is being replaced, watchgoose tries again
+  after one second. The same applies if a full disk or exhausted quota prevents watchgoose from
+  writing the command's input to a temporary file. After each failure, the wait doubles up to one
+  minute and the log records the wait time, though a change in the root can end the wait earlier.
+  After other errors, such as a program that doesn't exist, watchgoose tries again at the next
+  change. In both cases, the command also receives the files from the runs that couldn't start,
+  which Watchman never passes to it.
 - **Pipes as the output of a trigger.** If a trigger's `stdout` or `stderr` is a named pipe that
-  nothing is reading, watchy tries to open the pipe twice a second and starts the command once a
+  nothing is reading, watchgoose tries to open the pipe twice a second and starts the command once a
   reader opens it. Until then, the trigger can't run again, and Watchman waits at the same point.
-  While watchy is waiting, the trigger can still be deleted or replaced and the daemon can exit, in
-  which case the command never starts. Otherwise, when the command starts, it also receives the
+  While watchgoose is waiting, the trigger can still be deleted or replaced and the daemon can exit,
+  in which case the command never starts. Otherwise, when the command starts, it also receives the
   files that changed while it waited.
 - **Triggers with incomplete results.** In both daemons, when a directory can't be read, a
-  trigger's command receives the files in it as deleted. Watchy also sets `WATCHY_WARNING` to the
-  text that clients receive in `warning`, leaving it unset when there is no warning. Watchman has
-  no equivalent. Because the warning can also be about something harmless, such as an earlier
-  `debug-recrawl`, a command that deletes something for each deleted file should check that the
-  file is really gone when `WATCHY_WARNING` is set.
-- **`PWD` in triggers.** Watchy sets `PWD` to the directory in which the trigger's command runs,
+  trigger's command receives the files in it as deleted. Watchgoose also sets `WATCHGOOSE_WARNING`
+  to the text that clients receive in `warning`, leaving it unset when there is no warning. Watchman
+  has no equivalent. Because the warning can also be about something harmless, such as an earlier
+  `debug-recrawl`, a command that deletes something for each deleted file should check that the file
+  is really gone when `WATCHGOOSE_WARNING` is set.
+- **`PWD` in triggers.** Watchgoose sets `PWD` to the directory in which the trigger's command runs,
   because some programs trust `PWD`. Watchman keeps the value from the daemon's own environment.
 - **Damaged state files.** If the daemon can't read all of its saved watches, it copies the state
   file to `state.bad`, logs that it did so, and continues with the watches it could read. The copy
   stays there until another damaged state file replaces it.
-- **State files of a newer version.** If a newer version of watchy saved watches in a format this
-  one doesn't recognize, the daemon doesn't start and leaves the file untouched. Reinstall the
+- **State files of a newer version.** If a newer version of watchgoose saved watches in a format
+  this one doesn't recognize, the daemon doesn't start and leaves the file untouched. Reinstall the
   newer version, or move the file away to start without its watches and triggers.
-- **Format of the state file.** Watchy saves its watches as BSER because JSON has no way to
+- **Format of the state file.** Watchgoose saves its watches as BSER because JSON has no way to
   represent non-UTF-8
   paths, whereas Watchman uses JSON.
 - **Watches being restored.** After a restart, the daemon restores all saved watches
@@ -2032,9 +2053,9 @@ Other debug commands also return fewer fields than Watchman:
   `.watchmanconfig` or because `full-crawls` refuses its file system (see
   ["File systems that need full crawls"](#file-systems-that-need-full-crawls)), it stays in the
   state file with its triggers so the next daemon will try again. Meanwhile, its triggers don't
-  run, `watchy root-status` and `watchy daemon-status` report why it wasn't restored, with state
-  `ended` in `daemon-status`, and `watch-del` and `watch-del-all` still delete it. For a watch
-  refused by `full-crawls`, `watchy doctor` reports the reason too. A watch that had worked
+  run, `watchgoose root-status` and `watchgoose daemon-status` report why it wasn't restored, with
+  state `ended` in `daemon-status`, and `watch-del` and `watch-del-all` still delete it. For a watch
+  refused by `full-crawls`, `watchgoose doctor` reports the reason too. A watch that had worked
   before being refused stays in the state file too, whereas a new watch refused before it works
   isn't saved. A refused watch works again after a restart with another `full-crawls` setting, or
   when the directory is watched again.
@@ -2048,7 +2069,7 @@ Other debug commands also return fewer fields than Watchman:
   and triggers still work, but their responses include a `warning`. Responses to `daemon-status`
   and `shutdown-server` include the `warning` too. Watchman only logs the error. The daemon also
   starts on a full disk, retrying every minute and again when it exits. If that last attempt fails,
-  watchy can only log the error, and even that fails if the log is on the same full disk.
+  watchgoose can only log the error, and even that fails if the log is on the same full disk.
 
   If the state file couldn't be read when the daemon started, the daemon leaves it alone, saves
   nothing until restarted, and includes a `warning` in responses. If another process deletes
@@ -2069,29 +2090,29 @@ Other debug commands also return fewer fields than Watchman:
 - **Logging to a pipe.** When you pass `--logfile=-` with `--foreground`, the daemon keeps running
   even if nothing reads its stderr. Once 16 MiB of log lines are waiting, it drops log lines and
   records that in the log later. Clients can still receive log lines with `log-level`.
-- **Running two daemons.** In both Watchman and watchy, a daemon started with another `--sockname`
-  still uses the same state file and log by default. Both programs refuse to start a second daemon
-  then: Watchman because of its pidfile, and watchy because it locks the state file. To run a
-  second daemon, pass `--statefile` or `--no-save-state`. With watchy's own command line,
-  [a socket is enough](#the-watchy-command-line).
-- **Locks.** Watchy locks a file next to its socket, whereas Watchman locks its pidfile, so two
+- **Running two daemons.** In both Watchman and watchgoose, a daemon started with another
+  `--sockname` still uses the same state file and log by default. Both programs refuse to start a
+  second daemon then: Watchman because of its pidfile, and watchgoose because it locks the state
+  file. To run a second daemon, pass `--statefile` or `--no-save-state`. With watchgoose's own
+  command line, [a socket is enough](#the-watchgoose-command-line).
+- **Locks.** Watchgoose locks a file next to its socket, whereas Watchman locks its pidfile, so two
   Watchman daemons with different pidfiles can take each other's socket. Except on Windows, if the
-  socket or the locked file is deleted or replaced, watchy exits with 1 within a minute so a
+  socket or the locked file is deleted or replaced, watchgoose exits with 1 within a minute so a
   service manager can restart it. Watchman does the same for its socket by connecting to it, but
   doesn't notice when a locked file is gone.
 - **Options that name the same file.** The daemon refuses to start if two of its files have the
   same path, such as `--pidfile` and `--statefile`, so that one can't overwrite the other. The copy
   of a damaged state file, formed by adding `.bad` to the state file's name, counts as one of these
   files.
-- **Clean shutdown.** Watchy removes its socket when exiting unless another daemon may have
-  replaced it. Watchy responds to `shutdown-server` after removing the socket, so the next command
-  never reaches the old daemon. Clients get three seconds to receive the responses to their current
-  requests before being disconnected. After that, the daemon waits up to ten seconds for trigger
-  commands to end. Saving the state file one last time and waiting for the library to end its
-  watches share a five-second limit, and if they take longer, the daemon logs a message and exits
-  anyway.
-- **Arguments to `shutdown-server`.** Watchy rejects any arguments to `shutdown-server` and leaves
-  the daemon running, whereas Watchman ignores them.
+- **Clean shutdown.** Watchgoose removes its socket when exiting unless another daemon may have
+  replaced it. Watchgoose responds to `shutdown-server` after removing the socket, so the next
+  command never reaches the old daemon. Clients get three seconds to receive the responses to their
+  current requests before being disconnected. After that, the daemon waits up to ten seconds for
+  trigger commands to end. Saving the state file one last time and waiting for the library to end
+  its watches share a five-second limit, and if they take longer, the daemon logs a message and
+  exits anyway.
+- **Arguments to `shutdown-server`.** Watchgoose rejects any arguments to `shutdown-server` and
+  leaves the daemon running, whereas Watchman ignores them.
 - **Commands while the daemon exits.** Whenever the daemon is exiting, any command that can't find
   out what is watched fails with the error `the daemon is exiting` and never reports that nothing
   is watched.
@@ -2108,7 +2129,7 @@ Other debug commands also return fewer fields than Watchman:
   Subscriptions with `scm` are the exception: they have one minute to find a new merge base and
   compare the files with it. If that time expires, the message has the last known merge base and a
   `warning`, as if Git had failed.
-- **Single time limit for `flush-subscriptions`.** For `flush-subscriptions`, watchy starts the
+- **Single time limit for `flush-subscriptions`.** For `flush-subscriptions`, watchgoose starts the
   `sync_timeout` timer when the command arrives. That timeout includes finding the root, running
   the sync, and checking all merge bases, whereas in Watchman `sync_timeout` applies only to the
   sync.
@@ -2125,10 +2146,10 @@ Other debug commands also return fewer fields than Watchman:
 - **Costs that depend on more than the change.**
   - Each query that syncs looks at all [uncovered](#uncovered-paths-p1-and-p3) files, such as files
     with several hard links, like those created by pnpm.
-  - A new, deleted, or renamed entry makes watchy list its whole directory.
-  - Running `touch` on a directory makes watchy read everything below it and report all of it as
+  - A new, deleted, or renamed entry makes watchgoose list its whole directory.
+  - Running `touch` on a directory makes watchgoose read everything below it and report all of it as
     changed, because the operating system reports `touch` and `chmod` identically and `chmod` can
-    change what watchy may read.
+    change what watchgoose may read.
   - On Linux, each mount or unmount makes every root read the mount table.
 - **Shared threads.** All roots share 512 threads for syncs, searches, and other blocking work. The
   daemon starts four of them before it is ready and keeps every thread it has started since then.
@@ -2141,10 +2162,10 @@ Other debug commands also return fewer fields than Watchman:
   open two connections.
 - **`.jj` isn't opened at all.** By default, `ignore_vcs` includes `.git`, `.hg`, `.svn`, and
   `.jj`. As in Watchman, clients see the names directly inside `.git`, `.hg`, and `.svn`, and
-  watchy doesn't open any directories inside them. For `.jj`, clients see only the `.jj` directory
-  itself.
-- **Responses during a crawl.** While watchy crawls a whole directory tree again, a query with a
-  `sync_timeout` of 0 gets a response from what watchy knew before. Other queries wait for the
+  watchgoose doesn't open any directories inside them. For `.jj`, clients see only the `.jj`
+  directory itself.
+- **Responses during a crawl.** While watchgoose crawls a whole directory tree again, a query with a
+  `sync_timeout` of 0 gets a response from what watchgoose knew before. Other queries wait for the
   crawl and fail if their `sync_timeout` expires first. Before a directory tree has been crawled
   for the first time, a query with a `sync_timeout` of 0 also waits for that first crawl, for up to
   a minute.
@@ -2189,37 +2210,37 @@ Other debug commands also return fewer fields than Watchman:
 - **Saved states.** Queries with `saved-state` fail. In Watchman, `saved-state` is used for queries
   relative to a source control commit.
 - **Mercurial and Sapling.** Queries that use `scm` in `since` require Git or jj.
-- **Triggers with `since` (including `scm`).** Watchy refuses any new trigger definition that
+- **Triggers with `since` (including `scm`).** Watchgoose refuses any new trigger definition that
   includes `since`.
-- **EdenFS.** Watchy accepts `scope_fresh_instance_threshold` and ignores it, because that option
-  only applies to EdenFS.
+- **EdenFS.** Watchgoose accepts `scope_fresh_instance_threshold` and ignores it, because that
+  option only applies to EdenFS.
 - **`bench` in queries.** This has no effect. In Watchman, it repeats a query to measure how fast
   Watchman is.
 - **`fail_if_no_saved_state` in queries.** This only matters for queries with a saved state, and
-  watchy refuses those with an error.
-- **`lock_timeout` and `always_include_directories` in queries.** Watchy refuses values that
+  watchgoose refuses those with an error.
+- **`lock_timeout` and `always_include_directories` in queries.** Watchgoose refuses values that
   Watchman refuses, and ignores other values. Neither option has any effect in Watchman's current
   source either. To limit how long a query waits, use `sync_timeout`.
 - **`--named-pipe-path`.** On Windows, `watchman --named-pipe-path` names the daemon's pipe, like
   `--sockname` and `--unix-listener-path`. If `--sockname` is also given, `--named-pipe-path` takes
   precedence. Other operating systems have no named pipes, so the option has no effect there.
-  `watchman` still accepts it, because Watchman's Python client passes it on every system. `watchy`
-  itself doesn't have this option.
-- **`--no-spawn`, `--no-local`, `--no-site-spawner`, `-S`, and `WATCHMAN_NO_SPAWN`.** Watchy
+  `watchman` still accepts it, because Watchman's Python client passes it on every system.
+  `watchgoose` itself doesn't have this option.
+- **`--no-spawn`, `--no-local`, `--no-site-spawner`, `-S`, and `WATCHMAN_NO_SPAWN`.** Watchgoose
   accepts these and ignores them, because clients never start the daemon.
-- **`--inetd`.** Watchy doesn't support `--inetd`.
-- **Debug commands.** Watchy doesn't support `debug-fsevents-inject-drop`,
+- **`--inetd`.** Watchgoose doesn't support `--inetd`.
+- **Debug commands.** Watchgoose doesn't support `debug-fsevents-inject-drop`,
   `debug-kqueue-and-fsevents-recrawl`, `debug-poison`, `debug-prof-dump`,
   `debug-set-parallel-crawl`, `debug-symlink-target-cache`, or `debug-watcher-info-clear`.
 
 <!-- --8<-- [end:unsupported] -->
 
 Clients that call `list-capabilities` find out about most of these unsupported features
-automatically, because watchy reports only the capabilities it supports.
+automatically, because watchgoose reports only the capabilities it supports.
 
 ## Running Watchman's tests
 
-To run Watchman's own Python and Node.js integration tests against watchy, pass a checkout of
+To run Watchman's own Python and Node.js integration tests against watchgoose, pass a checkout of
 Watchman to `scripts/watchman-compat.sh`:
 
 ```

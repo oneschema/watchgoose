@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 
 [package]
-name = "watchy-cli"
+name = "watchgoose-cli"
 description = "A daemon and command-line tool that speak Watchman's protocol"
 version.workspace = true
 edition.workspace = true
@@ -11,18 +11,18 @@ repository.workspace = true
 publish.workspace = true
 
 [package.metadata.binstall]
-pkg-url = "{ repo }/releases/download/watchy-{ version }/watchy-{ version }-{ target }.tar.gz"
+pkg-url = "{ repo }/releases/download/watchgoose-{ version }/watchgoose-{ version }-{ target }.tar.gz"
 bin-dir = "{ bin }{ binary-ext }"
 pkg-fmt = "tgz"
 
 [package.metadata.binstall.overrides.x86_64-apple-darwin]
-pkg-url = "{ repo }/releases/download/watchy-{ version }/watchy-{ version }-universal-apple-darwin.tar.gz"
+pkg-url = "{ repo }/releases/download/watchgoose-{ version }/watchgoose-{ version }-universal-apple-darwin.tar.gz"
 
 [package.metadata.binstall.overrides.aarch64-apple-darwin]
-pkg-url = "{ repo }/releases/download/watchy-{ version }/watchy-{ version }-universal-apple-darwin.tar.gz"
+pkg-url = "{ repo }/releases/download/watchgoose-{ version }/watchgoose-{ version }-universal-apple-darwin.tar.gz"
 
 [lib]
-name = "watchy_cli"
+name = "watchgoose_cli"
 
 [features]
 # <llm-prose>
@@ -32,10 +32,10 @@ name = "watchy_cli"
 testing = []
 
 [[bin]]
-name = "watchy"
+name = "watchgoose"
 path = "src/main.rs"
 # <llm-prose>
-# `cargo doc` would write this program's empty page over the documentation of the `watchy` library.
+# The page that `cargo doc` would write for this program is empty.
 # </llm-prose>
 doc = false
 
@@ -43,6 +43,7 @@ doc = false
 anyhow.workspace = true
 clap.workspace = true
 etcetera.workspace = true
+gander = { workspace = true, features = ["daemon"] }
 humantime.workspace = true
 iddqd.workspace = true
 jiff.workspace = true
@@ -63,10 +64,9 @@ toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 unicode-width.workspace = true
-watchy = { workspace = true, features = ["daemon"] }
-watchy-scm.workspace = true
-watchy-sys.workspace = true
-watchy-types.workspace = true
+watchgoose-scm.workspace = true
+watchgoose-sys.workspace = true
+watchgoose-types.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
@@ -76,21 +76,21 @@ rustix = { workspace = true, features = ["net", "stdio", "termios"] }
 [target.'cfg(windows)'.dependencies]
 dunce.workspace = true
 tokio = { workspace = true, features = ["process"] }
-watchy-core.workspace = true
+watchgoose-core.workspace = true
 windows-sys = { workspace = true, features = ["Wdk_System_Threading", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading", "Win32_UI_Shell"] }
 
 [dev-dependencies]
 hegeltest.workspace = true
 schemars.workspace = true
 tokio = { workspace = true, features = ["io-util", "test-util"] }
-watchy-cli = { path = ".", features = ["testing"] }
+watchgoose-cli = { path = ".", features = ["testing"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 expectorate.workspace = true
 rustix = { workspace = true, features = ["mm", "pty", "thread"] }
 
 [target.'cfg(windows)'.dev-dependencies]
-watchy-sys = { workspace = true, features = ["testing"] }
+watchgoose-sys = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

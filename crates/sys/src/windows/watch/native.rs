@@ -15,7 +15,7 @@ use std::{
     sync::{Arc, OnceLock},
     time::Duration,
 };
-use watchy_core::{
+use watchgoose_core::{
     errno::{Errno, ErrnoKind},
     path::RelPath,
     platform::FileSystem,

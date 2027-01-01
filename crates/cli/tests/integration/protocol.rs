@@ -11,10 +11,10 @@ use std::{
     path::Path,
     process::Output,
 };
-use watchy_types::{hello::HelloAnswer, version::ProtocolVersion};
+use watchgoose_types::{hello::HelloAnswer, version::ProtocolVersion};
 
 fn hello(client: &mut Client) -> HelloAnswer {
-    let answer = client.send(&json!(["watchy-hello"]));
+    let answer = client.send(&json!(["watchgoose-hello"]));
     serde_json::from_value(answer).expect("the answer is valid")
 }
 
@@ -143,8 +143,8 @@ fn whole_messages_of_version_1_never_change() {
     let root_status = json!(["root-status", "/", {"protocol_version": 1}]);
     let mut frames = vec![
         frame(
-            "watchy-hello",
-            client.send(&json!(["watchy-hello"])),
+            "watchgoose-hello",
+            client.send(&json!(["watchgoose-hello"])),
             &[
                 "version",
                 "daemon_version",
@@ -160,33 +160,37 @@ fn whole_messages_of_version_1_never_change() {
             client.send(&json!(["root-status", 7, {"protocol_version": 1}])),
             &["version", "error"],
         ),
-        frame("unknown command", client.send(&json!(["watchy-future"])), &["version"]),
+        frame(
+            "unknown command",
+            client.send(&json!(["watchgoose-future"])),
+            &["version"],
+        ),
         frame(
             "unknown version",
             client.send(&json!(["root-status", "/", {"protocol_version": 1000}])),
-            &["version", "protocol_version", "error", "watchy_error"],
+            &["version", "protocol_version", "error", "watchgoose_error"],
         ),
     ];
 
     let mut lease = daemon.connect();
     let watch = json!({"path": &*root, "mounts": []});
-    let started = send_native(&mut lease, "watchy-watch", &id, watch);
+    let started = send_native(&mut lease, "watchgoose-watch", &id, watch);
     let watch = started["answer"]["target"]["watch"].clone();
-    frames.push(frame("watchy-watch", started, &["answer"]));
+    frames.push(frame("watchgoose-watch", started, &["answer"]));
     let look = |watch: &Value| {
         let target = json!({"root": &*root, "watch": watch});
         json!({"target": target, "question": {"paths": []}})
     };
-    let answer = send_native(&mut client, "watchy-look-again", &id, look(&watch));
-    frames.push(frame("watchy-look-again", answer, &[]));
-    let answer = send_native(&mut client, "watchy-look-again", &id, look(&json!(1)));
-    frames.push(frame("watchy-look-again, refused", answer, &["version", "error"]));
+    let answer = send_native(&mut client, "watchgoose-look-again", &id, look(&watch));
+    frames.push(frame("watchgoose-look-again", answer, &[]));
+    let answer = send_native(&mut client, "watchgoose-look-again", &id, look(&json!(1)));
+    frames.push(frame("watchgoose-look-again, refused", answer, &["version", "error"]));
     let other = json!("another one");
-    let answer = send_native(&mut client, "watchy-look-again", &other, look(&watch));
-    frames.push(frame("watchy-look-again, replaced", answer, &["version", "error"]));
+    let answer = send_native(&mut client, "watchgoose-look-again", &other, look(&watch));
+    frames.push(frame("watchgoose-look-again, replaced", answer, &["version", "error"]));
     client.send(&json!(["watch-del", &*root]));
     frames.push(frame(
-        "watchy-watch, at the end",
+        "watchgoose-watch, at the end",
         native_answer(&mut lease),
         &["answer"],
     ));
@@ -208,10 +212,10 @@ fn unknown_fields_and_arguments_are_refused() {
     let mut client = daemon.connect();
     let answer = client.send(&json!(["daemon-status", {"protocl_version": 1}]));
     let expected = "unknown field `protocl_version`. If it's spelled correctly, it needs a \
-                    newer watchy";
+                    newer watchgoose";
     assert!(error_in(&answer).ends_with(expected), "{answer}");
-    let answer = client.send(&json!(["watchy-hello", {}]));
-    assert!(error_in(&answer).ends_with("too many arguments for 'watchy-hello'"));
+    let answer = client.send(&json!(["watchgoose-hello", {}]));
+    assert!(error_in(&answer).ends_with("too many arguments for 'watchgoose-hello'"));
 
     let instance_id = hello(&mut client).instance_id;
     let clock = json!({"watch": 1, "tick": 2, "epoch": 3});
@@ -219,7 +223,7 @@ fn unknown_fields_and_arguments_are_refused() {
     let request = json!({"target": {"root": "/", "watch": 1}, "question": wait});
     let envelope =
         json!({"protocol_version": 1, "instance_id": instance_id, "request": request});
-    let answer: Value = client.send_bser(&("watchy-wait", envelope));
+    let answer: Value = client.send_bser(&("watchgoose-wait", envelope));
     let expected = "unknown field `request.question.after.epoch`";
     assert!(error_in(&answer).contains(expected), "{answer}");
 }
@@ -318,16 +322,16 @@ fn a_request_with_two_instance_ids_isnt_for_another_instance() {
     let daemon = Daemon::start();
     let mut client = daemon.connect();
     let answer: Value =
-        client.send_bser(&("watchy-sync", Twice("instance_id", "another one")));
+        client.send_bser(&("watchgoose-sync", Twice("instance_id", "another one")));
     assert_eq!(error_in(&answer), twice("instance_id"));
-    assert_eq!(answer.get("watchy_error"), None, "{answer}");
+    assert_eq!(answer.get("watchgoose_error"), None, "{answer}");
 
     let request =
         json!({"instance_id": "another one", "request": 0}).as_object().cloned();
     let request = request.expect("it is an object");
-    let request = ("watchy-sync", request, Twice("a", 1));
+    let request = ("watchgoose-sync", request, Twice("a", 1));
     let answer: Value = client.send_bser(&request);
-    assert_eq!(answer["watchy_error"], json!("other_instance"), "{answer}");
+    assert_eq!(answer["watchgoose_error"], json!("other_instance"), "{answer}");
 }
 
 #[test]
@@ -381,7 +385,7 @@ fn the_tool_checks_its_input_first_and_always_answers_in_the_same_form() {
 #[test]
 fn without_a_daemon_every_command_gets_the_same_answer() {
     let dir = ToolDir::new();
-    let error = "watchy isn't running. Run `watchy start`, then try again";
+    let error = "watchgoose isn't running. Run `watchgoose start`, then try again";
     let expected = json!({"version": "2026.12.14.00", "error": error});
     let requests: [&[&str]; 10] = [
         &["get-sockname"],

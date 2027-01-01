@@ -5,30 +5,30 @@
   use, by all of your programs together.
   So 1,204 directories couldn't be
   watched.
-  Watchy looks at the rest itself before
-  each response, so queries are slower,
-  and subscriptions hear about changes
-  there late.
+  Watchgoose looks at the rest itself
+  before each response, so queries are
+  slower, and subscriptions hear about
+  changes there late.
   [36;1m→[0m An administrator can raise
     [36mfs.inotify.max_user_watches[0m to
     1,048,576, now and after each
     reboot:
-      [36mecho fs.inotify.max_user_watches=1048576 | sudo tee /etc/sysctl.d/99-watchy-max_user_watches.conf[0m
-      [36msudo sysctl -p /etc/sysctl.d/99-watchy-max_user_watches.conf[0m
+      [36mecho fs.inotify.max_user_watches=1048576 | sudo tee /etc/sysctl.d/99-watchgoose-max_user_watches.conf[0m
+      [36msudo sysctl -p /etc/sysctl.d/99-watchgoose-max_user_watches.conf[0m
 
 [33;1m▲[0m [1mVersion of the daemon[0m
-  The daemon is watchy 0.0.9, and this
-  program is watchy 0.1.0.
+  The daemon is watchgoose 0.0.9, and
+  this program is watchgoose 0.1.0.
   What has changed in the newer version
   isn't in both of them yet.
   [36;1m→[0m To fix this, restart the daemon. If
     a service manager runs it, restart
     it there. Otherwise, run:
-      [36mwatchy stop[0m
-      [36mwatchy start[0m
+      [36mwatchgoose stop[0m
+      [36mwatchgoose start[0m
 
 [33;1m▲[0m [1mUnreadable parts[0m
-  Watchy can't read 1 path in
+  Watchgoose can't read 1 path in
   ~/dev/illumos-gate.
   Responses lack what is in there.
   [36;1m→[0m Change the permissions, or list
@@ -37,7 +37,7 @@
     those whose files no client needs,
     because changes in them are never
     reported. To see examples, run:
-      [36mwatchy root-status ~/dev/illumos-gate[0m
+      [36mwatchgoose root-status ~/dev/illumos-gate[0m
 
 [36;1m→[0m To fix 1 of these 3, run
-  [36mwatchy doctor --fix[0m.
+  [36mwatchgoose doctor --fix[0m.

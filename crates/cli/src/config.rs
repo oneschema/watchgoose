@@ -6,13 +6,13 @@ use crate::{
     user_config::UserConfig,
     value::{Object, Value},
 };
-use std::{path::Path, sync::Arc, time::Duration};
-use thiserror::Error;
-use tracing::warn;
-use watchy::{
+use gander::{
     IgnoreRule, IgnoreRules, IgnoreSource, IgnoredPart, PROJECT_CONFIG_FILE,
     ProjectConfig, ProjectConfigError, RelPath,
 };
+use std::{path::Path, sync::Arc, time::Duration};
+use thiserror::Error;
+use tracing::warn;
 
 #[derive(Debug, Error)]
 #[error("Expected config value {name} to be {expected}")]
@@ -115,7 +115,7 @@ impl RootConfig {
 }
 
 // <llm-prose>
-// `watchy doctor` reports any setting missing from this list as unknown.
+// `watchgoose doctor` reports any setting missing from this list as unknown.
 // </llm-prose>
 const KNOWN_SETTINGS: [&str; 11] = [
     "content_hash_max_items",
@@ -128,7 +128,7 @@ const KNOWN_SETTINGS: [&str; 11] = [
     "ignore_vcs",
     "settle",
     "suppress_recrawl_warnings",
-    "watchy_always_crawl",
+    "watchgoose_always_crawl",
 ];
 
 pub fn unknown_settings(file: &Object) -> Vec<String> {
@@ -186,7 +186,9 @@ impl Settings {
             suppress_recrawl_warnings: config
                 .get("suppress_recrawl_warnings")?
                 .unwrap_or(false),
-            always_crawl: config.get("watchy_always_crawl")?.unwrap_or(user.always_crawl),
+            always_crawl: config
+                .get("watchgoose_always_crawl")?
+                .unwrap_or(user.always_crawl),
         })
     }
 }
@@ -242,7 +244,7 @@ mod tests {
         };
         assert_eq!(read("{}"), (second, None, true));
         let project = r#"{
-            "settle": 5, "idle_reap_age_seconds": 1, "watchy_always_crawl": false
+            "settle": 5, "idle_reap_age_seconds": 1, "watchgoose_always_crawl": false
         }"#;
         assert_eq!(read(project), (Duration::from_millis(5), Some(second), false));
     }

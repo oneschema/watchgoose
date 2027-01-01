@@ -11,7 +11,7 @@ use rustix::fs::statfs;
 #[cfg(target_os = "linux")]
 use rustix::fs::{Mode, OFlags, open};
 use std::path::Path;
-use watchy_core::{dirs::EventSupport, errno::Errno};
+use watchgoose_core::{dirs::EventSupport, errno::Errno};
 
 // <llm-prose>
 /// The file system that a directory is on.
@@ -35,7 +35,7 @@ impl DirFileSystem {
     }
 
     // <llm-prose>
-    /// Returns the file system of `dir`, without checking which volume holds watchy's
+    /// Returns the file system of `dir`, without checking which volume holds gander's
     /// cookie files. If `DirSys::event_support` returns `Partial` for APFS or HFS+, the
     /// reason is that `dir` is on a different volume, so `name` says that.
     // </llm-prose>
@@ -45,7 +45,7 @@ impl DirFileSystem {
         let event_support = macos::support_of(&fs_type);
         let name = match event_support {
             EventSupport::Local | EventSupport::LocalWithNotes => format!(
-                "{}, on another volume than watchy's temporary files",
+                "{}, on another volume than watchgoose's temporary files",
                 fs_type.as_str()
             ),
             EventSupport::Partial => fs_type.as_str().to_owned(),

@@ -84,7 +84,7 @@ impl Git {
         input: Option<Vec<u8>>,
     ) -> Result<Finished, ScmError> {
         // <llm-prose>
-        // Git's `core.fsmonitor` might be configured to call watchy itself.
+        // Git's `core.fsmonitor` might be configured to call watchgoose itself.
         // </llm-prose>
         let mut all = vec![OsString::from("-c"), OsString::from("core.fsmonitor=false")];
         if let Some(store) = &self.store {

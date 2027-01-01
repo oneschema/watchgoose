@@ -2,7 +2,7 @@
 
 use crate::{check::Checker, fs::ino_of, path::SimPath, platform::SimPlatform};
 use std::collections::BTreeMap;
-use watchy_core::{
+use watchgoose_core::{
     engine::Difference,
     kqueue::NoteKind,
     path::{Name, RelPath},
@@ -40,7 +40,7 @@ impl<P: SimPlatform> Checker<P> {
             kqueue.waiting_for(ino)
         };
         // <llm-prose>
-        // A parent note or mount note (from any mount or unmount) makes watchy only stat
+        // A parent note or mount note (from any mount or unmount) makes gander only stat
         // `path`, and for `Difference::Names` the stat hasn't changed.
         // </llm-prose>
         let has_note = |path: &RelPath, difference| {
@@ -69,7 +69,7 @@ impl<P: SimPlatform> Checker<P> {
             })
         };
         // <llm-prose>
-        // Watchy rereads the whole subtree under a replaced directory.
+        // Gander rereads the whole subtree under a replaced directory.
         // </llm-prose>
         let is_covered = |path: &RelPath| {
             let mut above = path.ancestors();
@@ -80,7 +80,7 @@ impl<P: SimPlatform> Checker<P> {
         };
         match differences.iter().find(|(path, _)| !is_covered(path)) {
             Some((path, difference)) => Err(format!(
-                "{path:?} has changed ({difference:?}), and watchy can't know"
+                "{path:?} has changed ({difference:?}), and gander can't know"
             )),
             None => Ok(()),
         }
@@ -112,14 +112,14 @@ impl<P: SimPlatform> Checker<P> {
                 let id = id_at(&child);
                 // <llm-prose>
                 // A new ID under the same name normally counts as `Difference::Names`
-                // here, unless watchy will find the new directory at `child` anyway.
+                // here, unless gander will find the new directory at `child` anyway.
                 // </llm-prose>
                 let is_found_there = || {
                     is_dir(&child)
                         && (!platform.reports_names(&child) || look(&child).is_some())
                 };
                 // <llm-prose>
-                // If watchy couldn't stat `child`, `id` is `None`, and checks retry it
+                // If gander couldn't stat `child`, `id` is `None`, and checks retry it
                 // because it's uncovered.
                 // </llm-prose>
                 real.children.get(name).is_some_and(|real| {

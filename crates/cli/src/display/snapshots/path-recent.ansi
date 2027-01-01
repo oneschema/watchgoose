@@ -1,7 +1,7 @@
 [32;1m✓[0m [1m~/dev/omicron/notes.txt[0m [32;1mis watched, and the system reports changes to it[0m
   A file in ~/dev/omicron · found or changed just now
 
-  On the disk and in watchy's view:
+  On the disk and in watchgoose's view:
   [2mSize[0m           5 bytes
   [2mPermissions[0m    rw-r--r-- (644)
   [2mOwner[0m          user (1000), group users (100)
@@ -17,7 +17,7 @@
 [32;1m✓[0m [1m~/dev/omicron/notes.txt[0m [32;1mis watched, and the system reports changes to it[0m
   A file in ~/dev/omicron
 
-  On the disk and in watchy's view:
+  On the disk and in watchgoose's view:
   [2mSize[0m           5 bytes
   [2mPermissions[0m    rw-r--r-- (644)
   [2mOwner[0m          user (1000), group users (100)
@@ -37,7 +37,7 @@
 [34;1m•[0m [1m~/dev/omicron/new.txt[0m [34;1mmay change without a report from the system[0m
   A file in ~/dev/omicron · no change found for 3 minutes
 
-  On the disk and in watchy's view:
+  On the disk and in watchgoose's view:
   [2mSize[0m           5 bytes
   [2mPermissions[0m    rw-r--r-- (644)
   [2mOwner[0m          user (1000), group users (100)
@@ -47,8 +47,8 @@
   [2mInode[0m          8675309 on device 0:49
 
   [2mWhy[0m            The system may not report a change that was already in progress
-                 when watchy began to watch this. It can take long until watchy
-                 is sure that there was none.
+                 when watchgoose began to watch this. It can take long until
+                 watchgoose is sure that there was none.
   [2mQueries[0m        can miss a change until the next check. The pause between
                  checks is 10 seconds.
   [2mSubscriptions[0m  hear about a change after the next check. The pause between

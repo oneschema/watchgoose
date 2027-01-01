@@ -2,12 +2,12 @@
 
 use crate::helpers::{Watched, WorkingCopy, run, run_ok};
 use std::{env, fs, os::unix::fs::symlink};
-use watchy_scm::ScmError;
+use watchgoose_scm::ScmError;
 
 fn is_skipped() -> bool {
-    let is_skipped = env::var_os("WATCHY_SKIP_JJ").is_some();
+    let is_skipped = env::var_os("WATCHGOOSE_SKIP_JJ").is_some();
     if is_skipped {
-        println!("skipped: WATCHY_SKIP_JJ is set");
+        println!("skipped: WATCHGOOSE_SKIP_JJ is set");
     }
     is_skipped
 }

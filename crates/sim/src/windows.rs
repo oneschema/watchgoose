@@ -23,7 +23,7 @@ use std::{
     collections::{BTreeSet, VecDeque},
     time::Duration,
 };
-use watchy_core::{
+use watchgoose_core::{
     dirs::DirSys,
     errno::{Errno, ErrnoKind},
     path::{Name, RelPath},
@@ -83,7 +83,7 @@ fn long_name(short: &Name) -> Option<Name> {
 /// Whether directory listings include file IDs.
 ///
 /// On NTFS and ReFS, listings include the same file IDs as a stat. On other file systems,
-/// watchy doesn't ask for them.
+/// gander doesn't ask for them.
 // </llm-prose>
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListingIds {
@@ -101,7 +101,7 @@ pub struct WindowsKernel {
     /// no journal.
     ///
     /// On ReFS, such a rename can have no event, which is a known limit. The model never
-    /// generates one on NTFS either, so only the journal always leads watchy to the
+    /// generates one on NTFS either, so only the journal always leads gander to the
     /// rename.
     // </llm-prose>
     pub refuses_case_renames_of_dirs: bool,
@@ -116,7 +116,7 @@ pub struct WindowsKernel {
     // <llm-prose>
     /// Limits overtaking to renames from another directory that replace an existing name,
     /// except in the handle's own directory. This is for worlds whose journal can't be
-    /// read, where watchy finds that change through the directory's `Modified` event and
+    /// read, where gander finds that change through the directory's `Modified` event and
     /// listing file IDs.
     // </llm-prose>
     pub overtakes_only_replacements: bool,
@@ -300,7 +300,7 @@ impl WindowsKernel {
             if let Effect::Renamed { from, to, replaced: Some(replaced) } = effect {
                 // <llm-prose>
                 // Replacing a different spelling generates no `Modified` event on the
-                // directory in this model, so nothing leads watchy to list it.
+                // directory in this model, so nothing leads gander to list it.
                 // </llm-prose>
                 from.dir != *moved && replaced.entry.name == to.name
             } else {
@@ -501,7 +501,7 @@ impl WindowsKernel {
             }
             // <llm-prose>
             // For `ClosedAfterDelete`, ReFS writes a record without a parent, which
-            // watchy has no use for.
+            // gander has no use for.
             // </llm-prose>
             Effect::ClosedAfterDelete(_)
             | Effect::MountChanged(_)
@@ -901,7 +901,7 @@ impl WindowsSys for SimWindows {
         };
         // <llm-prose>
         // Tests can inject "not found" for an existing file, which a real system doesn't
-        // return. No listing has a short name, so for one, watchy can treat that only as
+        // return. No listing has a short name, so for one, gander can treat that only as
         // an I/O error.
         // </llm-prose>
         let has_short_name = long != path;

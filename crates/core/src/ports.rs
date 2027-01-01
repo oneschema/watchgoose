@@ -10,7 +10,7 @@
 //! directory creates an _association_ that fires at most once, and the kernel queues its
 //! event before the system call that caused it returns.
 //!
-//! A new association doesn't make its path covered immediately. Watchy waits for `SETTLE`
+//! A new association doesn't make its path covered immediately. Gander waits for `SETTLE`
 //! and verifies that the kernel actually has it before the association is _settled_.
 // </llm-prose>
 
@@ -75,7 +75,7 @@ pub struct Target<'a, Dir> {
     pub dir: &'a Dir,
     pub name: Option<&'a Name>,
     // <llm-prose>
-    /// Watchy passes this path to `port_associate` only if `/proc` is missing (see
+    /// Gander passes this path to `port_associate` only if `/proc` is missing (see
     /// [`FoundBy`]).
     // </llm-prose>
     pub path: &'a RelPath,
@@ -95,7 +95,7 @@ impl<Dir> Copy for Target<'_, Dir> {}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FoundBy {
     // <llm-prose>
-    /// Through `Target::dir`, where watchy statted it.
+    /// Through `Target::dir`, where gander statted it.
     // </llm-prose>
     Directory,
     // <llm-prose>
@@ -173,7 +173,7 @@ pub trait PortSys<Dir> {
 }
 
 // <llm-prose>
-/// How long watchy waits after creating an association before the path can be covered.
+/// How long gander waits after creating an association before the path can be covered.
 ///
 /// A change already in progress when watching starts can finish without an event. A
 /// system call running longer than this can still be missed.
@@ -182,7 +182,7 @@ pub const SETTLE: Duration = Duration::from_secs(30);
 
 // <llm-prose>
 /// Each association uses a _slot_, and when none is free the kernel silently drops
-/// associations and events. Because a slot can stay in use briefly after watchy stops
+/// associations and events. Because a slot can stay in use briefly after gander stops
 /// counting it, we keep one in `SLOTS_FOR_EACH_SPARE` slots free (at least
 /// `FEWEST_SPARE`).
 // </llm-prose>
@@ -190,7 +190,7 @@ const SLOTS_FOR_EACH_SPARE: usize = 16;
 const FEWEST_SPARE: usize = 64;
 
 // <llm-prose>
-/// Returns how many slots watchy can use while keeping `1 / share_of_spare` of the spare
+/// Returns how many slots gander can use while keeping `1 / share_of_spare` of the spare
 /// slots free.
 // </llm-prose>
 pub(crate) fn usable_slots(capacity: usize, share_of_spare: usize) -> usize {
@@ -208,7 +208,7 @@ const UNSETTLED: Coverage = Coverage::Uncovered(Uncovered::Unsettled);
 
 // <llm-prose>
 /// `port_associate` returns success when the port is full instead of its documented
-/// `EAGAIN`, so watchy counts slots itself and reports this error.
+/// `EAGAIN`, so gander counts slots itself and reports this error.
 // </llm-prose>
 const EAGAIN: Errno = Errno::from_unix(11);
 
@@ -219,7 +219,7 @@ pub struct Ports<D, S> {
     associations: HashMap<RelPath, Association>,
     paths: HashMap<AssociationId, RelPath>,
     // <llm-prose>
-    /// Association IDs the kernel no longer had when watchy dissociated them. Their
+    /// Association IDs the kernel no longer had when gander dissociated them. Their
     /// events may still be queued, so they stay in `paths` and count toward used slots
     /// until the next drain.
     // </llm-prose>
@@ -227,7 +227,7 @@ pub struct Ports<D, S> {
     next_id: AssociationId,
     clock: ClockWatch,
     // <llm-prose>
-    /// `None` until the first drain, which runs before watchy creates any association.
+    /// `None` until the first drain, which runs before gander creates any association.
     // </llm-prose>
     signs: Option<Result<Signs, Errno>>,
     events: u64,
@@ -739,7 +739,7 @@ impl<D: DirSys, S: PortSys<D::Dir>> Platform for Ports<D, S> {
 }
 
 // <llm-prose>
-/// Watchy's record of an association. The kernel may not actually have it.
+/// Gander's record of an association. The kernel may not actually have it.
 // </llm-prose>
 #[derive(Clone, Copy, Debug)]
 struct Association {

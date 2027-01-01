@@ -4,7 +4,7 @@
 # Checks that everything a workflow needs has been decided, and prints it as `name=value` lines
 # for `$GITHUB_OUTPUT`.
 #
-#     python3 scripts/release/config.py release watchy-0.1.0
+#     python3 scripts/release/config.py release watchgoose-0.1.0
 #     python3 scripts/release/config.py site
 #
 # If something is missing, this lists all of it and fails. In a fork, it only prints
@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 CONFIG = "scripts/release/config.toml"
 GITHUB = "https://github.com/"
-PROGRAM = "watchy-cli"
+PROGRAM = "watchgoose-cli"
 
 
 class Checker:
@@ -66,7 +66,7 @@ class Checker:
 
     def release(self, tag):
         version = self.workspace["version"]
-        if tag != f"watchy-{version}":
+        if tag != f"watchgoose-{version}":
             self.problems.append(f"the tag is {tag}, but Cargo.toml has version {version}")
         changelog = (ROOT / "CHANGELOG.md").read_text()
         heading = rf"^## \[{re.escape(version)}\] - \d{{4}}-\d\d-\d\d$"

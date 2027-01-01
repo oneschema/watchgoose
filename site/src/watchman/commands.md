@@ -2,28 +2,30 @@
 
 # Commands and subscriptions
 
-Use Watchman's protocol to watch directories, subscribe to changes, and run triggers with watchy.
+Use Watchman's protocol to watch directories, subscribe to changes, and run triggers with
+watchgoose.
 
 ## Sending commands
 
-To send a JSON command from the shell, pipe it to `watchy watchman -j`. To keep printing messages
-after the first response, pass `-p`.
+To send a JSON command from the shell, pipe it to `watchgoose watchman -j`. To keep printing
+messages after the first response, pass `-p`.
 
 ```messages
-$ echo '["watch-project", "/home/alex/project/src"]' | watchy watchman -j
+$ echo '["watch-project", "/home/alex/project/src"]' | watchgoose watchman -j
 {"relative_path":"src","version":"2026.12.14.00","watch":"/home/alex/project","watcher":"inotify"}
 ```
 
-If the daemon returns an `error`, `watchy watchman` still exits with `0`, so scripts need to
-check the response for `error`. If no daemon is running, `watchy watchman` prints a response with
-`version` and `error` and exits with `1`.
+If the daemon returns an `error`, `watchgoose watchman` still exits with `0`, so scripts need to
+check the response for `error`. If no daemon is running, `watchgoose watchman` prints a response
+with `version` and `error` and exits with `1`.
 
 To talk to the daemon directly, connect to its socket (named pipe on Windows). To find
-the socket path, run `watchy --json start` or `watchy watchman get-sockname`. Send one JSON array
-per line, and watchy sends one JSON object per line. Watchy also supports BSER v1 and v2.
+the socket path, run `watchgoose --json start` or `watchgoose watchman get-sockname`. Send one JSON
+array per line, and watchgoose sends one JSON object per line. Watchgoose also supports BSER v1 and
+v2.
 
-JSON has no way to represent non-UTF-8 file names, so watchy omits them and reports the count in a
-`warning` field. If you need non-UTF-8 names, use BSER. (Rust's `watchman_client`, Python's
+JSON has no way to represent non-UTF-8 file names, so watchgoose omits them and reports the count in
+a `warning` field. If you need non-UTF-8 names, use BSER. (Rust's `watchman_client`, Python's
 `pywatchman`, and Node.js's `fb-watchman` use BSER underneath.)
 
 ## Project discovery
@@ -31,24 +33,24 @@ JSON has no way to represent non-UTF-8 file names, so watchy omits them and repo
 In the `watch-project` response above, `watch` is the watched directory, called the _root_. Use it
 as the root in all later commands, and pass `relative_path` as `relative_root` in queries.
 
-When you run `watch-project`, watchy chooses the root using these rules:
+When you run `watch-project`, watchgoose chooses the root using these rules:
 
-- Watchy searches upward for `.watchmanconfig`, `.hg`, `.git`, `.jj`, and `.svn`. It checks each
+- Watchgoose searches upward for `.watchmanconfig`, `.hg`, `.git`, `.jj`, and `.svn`. It checks each
   name across all ancestor directories before trying the next, so a higher `.watchmanconfig` wins
   over a closer `.git`.
-- If the directory is already inside an existing watch, watchy reuses it. If several existing
-  watches contain the directory, watchy picks the outermost one.
-- If the project directory has a `.nowatchman` file, watchy won't start a new watch.
+- If the directory is already inside an existing watch, watchgoose reuses it. If several existing
+  watches contain the directory, watchgoose picks the outermost one.
+- If the project directory has a `.nowatchman` file, watchgoose won't start a new watch.
 
-Unlike `watch-project` and `watchy watch`, the protocol's `watch` command watches the exact
+Unlike `watch-project` and `watchgoose watch`, the protocol's `watch` command watches the exact
 directory you pass.
 
 ## Command reference
 
 Every command needs a running daemon, including `version`, `list-capabilities`, and
 `shutdown-server`. Commands marked **Owner** can only be run by the user who started the daemon.
-For watchy's own `daemon-status`, `root-status`, `path-status`, and `watchy-hello` commands, see
-[watchy's daemon protocol](../protocol.md).
+For watchgoose's own `daemon-status`, `root-status`, `path-status`, and `watchgoose-hello` commands,
+see [watchgoose's daemon protocol](../protocol.md).
 
 | Group | Command | Purpose | Access |
 | --- | --- | --- | --- |
@@ -59,7 +61,7 @@ For watchy's own `daemon-status`, `root-status`, `path-status`, and `watchy-hell
 | Watches | `["watch-del-all"]` | Stop watching all roots and delete their triggers | Owner |
 | Watches | `["get-config", DIR]` | Return the project's `.watchmanconfig`, not user settings | Owner |
 | Queries | `["query", ROOT, {...}]` | Run a query (see [Queries, expressions, and fields](queries.md)) | |
-| Queries | `["clock", ROOT, {"sync_timeout": MS}]` | Return the current logical clock. If you omit the options object, watchy skips syncing with the file system first. | |
+| Queries | `["clock", ROOT, {"sync_timeout": MS}]` | Return the current logical clock. If you omit the options object, watchgoose skips syncing with the file system first. | |
 | Queries | `["since", ROOT, CLOCK, PATTERN...]` | Older query form with fixed fields for changes since `CLOCK` | |
 | Queries | `["find", ROOT, PATTERN...]` | Older query form with fixed fields for matching files | |
 | Subscriptions | `["subscribe", ROOT, NAME, {...}]` | Start a subscription on this connection | |
@@ -95,7 +97,8 @@ For watchy's own `daemon-status`, `root-status`, `path-status`, and `watchy-hell
 
 To receive file change notifications over an open connection as they happen, start a
 _subscription_. In the examples below, `>` marks client messages and `<` marks daemon messages.
-When you subscribe, watchy sends an acknowledgment followed by a complete list of matching files:
+When you subscribe, watchgoose sends an acknowledgment followed by a complete list of matching
+files:
 
 ```messages
 > ["subscribe", "/home/alex/project", "rust", {"expression": ["allof", ["type", "f"], ["suffix", "rs"]], "fields": ["name", "exists"]}]
@@ -103,35 +106,35 @@ When you subscribe, watchy sends an acknowledgment followed by a complete list o
 < {"clock":"c:1798716539:10:16391535007970390780:5","files":[{"name":"src/lib.rs","exists":true},{"name":"src/main.rs","exists":true}],"is_fresh_instance":true,"root":"/home/alex/project","subscription":"rust","unilateral":true,"version":"2026.12.14.00"}
 ```
 
-When `src/lib.rs` changes, watchy sends an update:
+When `src/lib.rs` changes, watchgoose sends an update:
 
 ```messages
 < {"clock":"c:1798716539:10:16391535007970390780:7","files":[{"name":"src/lib.rs","exists":true}],"is_fresh_instance":false,"root":"/home/alex/project","since":"c:1798716539:10:16391535007970390780:5","subscription":"rust","unilateral":true,"version":"2026.12.14.00"}
 ```
 
-If `src/lib.rs` is replaced with a directory, it doesn't match the expression anymore, so watchy
+If `src/lib.rs` is replaced with a directory, it doesn't match the expression anymore, so watchgoose
 reports `exists` as `false`:
 
 ```messages
 < {"clock":"c:1798716539:10:16391535007970390780:10","files":[{"name":"src/lib.rs","exists":false}],"is_fresh_instance":false,"root":"/home/alex/project","since":"c:1798716539:10:16391535007970390780:8","subscription":"rust","unilateral":true,"version":"2026.12.14.00"}
 ```
 
-If you disconnect and subscribe again with that clock as `since` when nothing has changed, watchy
-sends only the acknowledgment:
+If you disconnect and subscribe again with that clock as `since` when nothing has changed,
+watchgoose sends only the acknowledgment:
 
 ```messages
 > ["subscribe", "/home/alex/project", "rust", {"since": "c:1798716539:10:16391535007970390780:10", "expression": ["allof", ["type", "f"], ["suffix", "rs"]], "fields": ["name", "exists"]}]
 < {"asserted-states":[],"clock":"c:1798716539:10:16391535007970390780:11","subscribe":"rust","version":"2026.12.14.00"}
 ```
 
-If `src/main.rs` changed in the meantime, watchy sends the acknowledgment with clock `...:14` and
-an update:
+If `src/main.rs` changed in the meantime, watchgoose sends the acknowledgment with clock `...:14`
+and an update:
 
 ```messages
 < {"clock":"c:1798716539:10:16391535007970390780:14","files":[{"name":"src/main.rs","exists":true}],"is_fresh_instance":false,"root":"/home/alex/project","since":"c:1798716539:10:16391535007970390780:10","subscription":"rust","unilateral":true,"version":"2026.12.14.00"}
 ```
 
-If another client deletes the watch, watchy cancels the subscription:
+If another client deletes the watch, watchgoose cancels the subscription:
 
 ```messages
 < {"canceled":true,"reason":"watch-del","root":"/home/alex/project","subscription":"rust","unilateral":true,"version":"2026.12.14.00"}
@@ -146,7 +149,7 @@ Follow these rules in your client:
    where `exists` is `false`. After processing the message, save your updated file list and its
    `clock` together.
 3. After a disconnection, subscribe again with your saved clock as `since`. If the daemon
-   restarted, watchy sends a complete list.
+   restarted, watchgoose sends a complete list.
 4. If you receive a `canceled` message, watch the directory and subscribe again using your last
    saved clock.
 5. If a message includes a `warning`, show or log it. Handle messages with an empty `files` list,
@@ -154,17 +157,18 @@ Follow these rules in your client:
 
 Some notes on subscriptions:
 
-- Watchy waits until nothing in the root has changed for the _settle time_, which defaults to 20
+- Watchgoose waits until nothing in the root has changed for the _settle time_, which defaults to 20
   milliseconds. As a result, a constantly changing file such as a log can hold messages back
   indefinitely.
 - Put patterns in `expression`, because subscriptions ignore `glob`, `path`, and `suffix`.
 - Don't pass a Unix timestamp as `since`.
-- If you reuse a subscription name on the same connection, watchy replaces the first subscription
-  and returns a warning.
-- If a client doesn't read its messages, watchy disconnects it once 64 MiB of messages are waiting.
+- If you reuse a subscription name on the same connection, watchgoose replaces the first
+  subscription and returns a warning.
+- If a client doesn't read its messages, watchgoose disconnects it once 64 MiB of messages are
+  waiting.
 
 If your client reads files from disk, see [disk-reading clients](../guarantees.md#disk-clients) for
-extra requirements, including passing `"watchy_directory_changes": true`.
+extra requirements, including passing `"watchgoose_directory_changes": true`.
 
 ## States and checkouts { #states }
 
@@ -184,12 +188,12 @@ changes `src/main.rs`, and leaves:
 If the client that entered a state disconnects, the state ends and the `state-leave` message
 includes `"abandoned": true`.
 
-Watchy also holds subscriptions and triggers while `.git/index.lock` or `.hg/wlock` exists directly
-inside the watched root. To turn this off in a subscription, pass `"defer_vcs": false`. Watchy
-doesn't hold updates in Git worktrees, for roots below the top of a repository, or for jj, so
-updates can arrive in the middle of a checkout.
+Watchgoose also holds subscriptions and triggers while `.git/index.lock` or `.hg/wlock` exists
+directly inside the watched root. To turn this off in a subscription, pass `"defer_vcs": false`.
+Watchgoose doesn't hold updates in Git worktrees, for roots below the top of a repository, or for
+jj, so updates can arrive in the middle of a checkout.
 
-Watchy doesn't wait for asserted states or lock files on the initial `subscribe` response or
+Watchgoose doesn't wait for asserted states or lock files on the initial `subscribe` response or
 `flush-subscriptions`.
 
 ## Triggers { #triggers }
@@ -198,8 +202,8 @@ To run a command whenever matching files change, define a _trigger_. For example
 `./build.sh` for Rust files:
 
 ```bash
-watchy watchman watch .
-watchy watchman -- trigger . build '**/*.rs' -- ./build.sh
+watchgoose watchman watch .
+watchgoose watchman -- trigger . build '**/*.rs' -- ./build.sh
 ```
 
 Patterns match paths relative to the watched directory, so `*.rs` matches only the top directory
@@ -209,9 +213,9 @@ as arguments and JSON file details on stdin.
 To inspect or remove triggers, run:
 
 ```bash
-watchy root-status
-watchy watchman trigger-list .
-watchy watchman trigger-del . build
+watchgoose root-status
+watchgoose watchman trigger-list .
+watchgoose watchman trigger-del . build
 ```
 
 **A trigger can start itself again by writing a matching file.** Keep its outputs outside matched
@@ -230,7 +234,7 @@ You can also define a trigger as a JSON object:
 }]
 ```
 
-In this form, watchy passes no file names unless you set `append_files` or `stdin`. Unredirected
+In this form, watchgoose passes no file names unless you set `append_files` or `stdin`. Unredirected
 output goes to the daemon's log, which is never rotated. Passing an unsupported field such as
 `since`, `glob`, or `suffix` returns an error.
 
@@ -257,49 +261,49 @@ Each run receives these environment variables:
 | `WATCHMAN_CLOCK` | Current clock |
 | `WATCHMAN_SINCE` | Previous clock, if available |
 | `WATCHMAN_FILES_OVERFLOW` | `true` if some file names were left out |
-| `WATCHY_WARNING` | Set if the file list may be incomplete |
+| `WATCHGOOSE_WARNING` | Set if the file list may be incomplete |
 
-Triggers inherit the daemon's environment (see [daemon commands](../cli.md#daemon)). Watchy always
-removes Git repository variables such as `GIT_DIR` and `GIT_INDEX_FILE`.
+Triggers inherit the daemon's environment (see [daemon commands](../cli.md#daemon)). Watchgoose
+always removes Git repository variables such as `GIT_DIR` and `GIT_INDEX_FILE`.
 
 Trigger behavior:
 
-- Watchy combines multiple changes into one run and skips runs with no matching files, though a
+- Watchgoose combines multiple changes into one run and skips runs with no matching files, though a
   trigger can receive the same file twice.
 - If `WATCHMAN_SINCE` isn't set, the command receives all matching files. This happens if files
-  already match when you define a trigger, after a daemon restart, or if watchy can't tell what
+  already match when you define a trigger, after a daemon restart, or if watchgoose can't tell what
   changed, so a command that keeps state for each file has to compare all of it with this list.
-- If files change while a trigger is running, watchy stops the command and its child processes,
-  then restarts it with the stopped run's files included. On Unix, watchy sends `SIGTERM` and then
-  `SIGKILL` after up to five seconds, and on Windows it stops them immediately (see
-  [Platforms and containers](../platforms.md#windows)). If more files change during the new run,
-  watchy waits ten seconds before stopping it.
-- If a trigger exits with an error, watchy doesn't retry it with those files. Failed runs appear in
-  `watchy root-status` and `watchy list`.
-- Watchy deletes a trigger when its watch ends, whether from `watchy unwatch`, `watch-del`, or
-  deleting or moving the watched directory. Keep your trigger definitions in a script.
-- Triggers don't run while the daemon is stopped, and file changes won't start it. To start watchy
-  automatically after a restart, run `watchy install` or run `watchy start --foreground` under your
-  own service manager.
+- If files change while a trigger is running, watchgoose stops the command and its child processes,
+  then restarts it with the stopped run's files included. On Unix, watchgoose sends `SIGTERM` and
+  then `SIGKILL` after up to five seconds, and on Windows it stops them immediately (see [Platforms
+  and containers](../platforms.md#windows)). If more files change during the new run, watchgoose
+  waits ten seconds before stopping it.
+- If a trigger exits with an error, watchgoose doesn't retry it with those files. Failed runs appear
+  in `watchgoose root-status` and `watchgoose list`.
+- Watchgoose deletes a trigger when its watch ends, whether from `watchgoose unwatch`, `watch-del`,
+  or deleting or moving the watched directory. Keep your trigger definitions in a script.
+- Triggers don't run while the daemon is stopped, and file changes won't start it. To start
+  watchgoose automatically after a restart, run `watchgoose install` or run
+  `watchgoose start --foreground` under your own service manager.
 
 ## Debugging and logging { #debug }
 
-To inspect a watched root, start with `watchy root-status`, or run
-`watchy watchman debug-root-status .` for detailed statistics. The `debug-root-status` response
+To inspect a watched root, start with `watchgoose root-status`, or run
+`watchgoose watchman debug-root-status .` for detailed statistics. The `debug-root-status` response
 includes the following fields. See
 [`docs/watchman-compatibility.md`](https://github.com/watchgoose-dev/watchgoose/blob/main/docs/watchman-compatibility.md)
 for the full output.
 
 | Field | Meaning |
 | --- | --- |
-| `watchy_syncs` | How often watchy synced, and how often it read the whole directory tree and why |
-| `watchy_checks` | Background checks of paths that operating-system events don't fully cover |
-| `watchy_uncovered` | Paths that operating-system events don't fully cover, grouped by reason |
-| `watchy_queries` | Recent queries |
+| `watchgoose_syncs` | How often watchgoose synced, and how often it read the whole directory tree and why |
+| `watchgoose_checks` | Background checks of paths that operating-system events don't fully cover |
+| `watchgoose_uncovered` | Paths that operating-system events don't fully cover, grouped by reason |
+| `watchgoose_queries` | Recent queries |
 
 Debug responses include watched directory paths, so review them before sharing.
 
-To find the log file's path, run `watchy daemon-status`.
+To find the log file's path, run `watchgoose daemon-status`.
 
 To set the log level, pass `--log-level` with `0`, `1`, or `2`, or pass `off`, `error`, or `debug`
 to the `log`, `log-level`, or `global-log-level` commands:

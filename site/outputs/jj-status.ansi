@@ -8,7 +8,7 @@ $ jj status
 The working copy has no changes.
 Working copy  (@) : vqsupwkl 5205ea35 (empty) (no description set)
 Parent commit (@-): tynvmszp 9c50c33d main | one
-$ watchy root-status
+$ watchgoose root-status
 [32;1m✓[0m [1m~/project[0m [32;1mis up to date[0m
   8 files in 9 directories · watched for 75 ms
 

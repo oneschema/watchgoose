@@ -58,7 +58,7 @@ impl FakeDaemon {
 }
 
 fn elsewhere() -> Value {
-    json!({"watchy_root": "1:2", "watchy_container": "podman-other"})
+    json!({"watchgoose_root": "1:2", "watchgoose_container": "podman-other"})
 }
 
 fn text(output: &[u8]) -> String {
@@ -76,7 +76,7 @@ fn a_daemon_that_sees_other_files_is_refused() {
     for expected in [
         "1:2 in the container podman-other",
         &format!("{}:{} ", root.dev(), root.ino()),
-        "stop it with `watchy stop`, and run `watchy start` outside",
+        "stop it with `watchgoose stop`, and run `watchgoose start` outside",
         "--unix-listener-path",
     ] {
         assert!(stderr.contains(expected), "{expected}: {stderr}");
@@ -100,13 +100,13 @@ fn the_user_can_pick_a_daemon_that_sees_other_files() {
 }
 
 #[test]
-fn a_daemon_that_isnt_watchy_still_works_but_the_tool_warns() {
+fn a_daemon_that_isnt_watchgoose_still_works_but_the_tool_warns() {
     let (output, commands) = FakeDaemon::start(json!({})).run(&["watch-list"]);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(commands, ["get-sockname", "watch-list"]);
     let stderr = text(&output.stderr);
     assert!(stderr.contains("doesn't say which file system it sees"), "{stderr}");
-    assert!(!stderr.contains("watchy stop"), "{stderr}");
+    assert!(!stderr.contains("watchgoose stop"), "{stderr}");
 }
 
 #[test]
@@ -117,6 +117,6 @@ fn a_daemon_that_sees_the_same_files_is_used_without_a_word() {
     let answer: Value = serde_json::from_slice(&output.stdout).expect("it is JSON");
     let root = fs::metadata("/").expect("there is a root directory");
     let expected = format!("{}:{}", root.dev(), root.ino());
-    assert_eq!(answer["watchy_root"], json!(expected), "{answer}");
+    assert_eq!(answer["watchgoose_root"], json!(expected), "{answer}");
     assert_eq!(answer["sockname"], json!(socket(daemon.dir.path())), "{answer}");
 }

@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use std::collections::BTreeMap;
-use watchy::{
+use gander::{
     RelPath,
     view::{Doubts, Tick, View},
 };
+use std::collections::BTreeMap;
 
 // <llm-prose>
 /// Unsent paths that changed before an asserted state that drops changes began.
 ///
 /// To drop changes made during an asserted state, a subscription advances its tick past
 /// it. That would also skip earlier changes, so it saves their paths here first. Keeping
-/// the state's start and end ticks wouldn't be enough, because watchy remembers only the
-/// ticks of a path's last two changes.
+/// the state's start and end ticks wouldn't be enough, because watchgoose remembers only
+/// the ticks of a path's last two changes.
 // </llm-prose>
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HeldChanges {
@@ -31,9 +31,9 @@ impl HeldChanges {
     /// changes, and `through` is when the asserted state began.
     ///
     /// A path whose last two changes are both newer than `through` is also saved, because
-    /// watchy can't tell whether it changed earlier too. If watchy has forgotten a
-    /// deletion newer than `since` or [`Self::oldest`], this clears the saved paths, and
-    /// the client later receives a complete list.
+    /// watchgoose can't tell whether it changed earlier too. If watchgoose has forgotten
+    /// a deletion newer than `since` or [`Self::oldest`], this clears the saved paths,
+    /// and the client later receives a complete list.
     // </llm-prose>
     pub fn hold(
         &mut self,

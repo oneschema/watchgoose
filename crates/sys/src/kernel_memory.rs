@@ -10,7 +10,7 @@ use crate::convert::{errno, io_errno};
 use kstat_rs::{Ctl, Data, Error as KstatError, Kstat, Named, NamedData};
 use rustix::io::Errno as RawErrno;
 use std::{mem, sync::Mutex};
-use watchy_core::{errno::Errno, ports::FailedAllocations};
+use watchgoose_core::{errno::Errno, ports::FailedAllocations};
 
 // <llm-prose>
 /// All roots share one `Counter` because opening one takes about a millisecond and 1 MiB

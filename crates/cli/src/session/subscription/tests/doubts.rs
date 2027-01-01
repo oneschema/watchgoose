@@ -66,8 +66,8 @@ fn a_doubt_from_before_a_state_is_sent_after_it() {
 }
 
 // <llm-prose>
-// The change during `checkout` replaces `a.c`'s doubt, but watchy remembers it may have
-// changed earlier, so the session still sends `a.c` when it hears `checkout` began.
+// The change during `checkout` replaces `a.c`'s doubt, but watchgoose remembers it may
+// have changed earlier, so the session still sends `a.c` when it hears `checkout` began.
 // </llm-prose>
 #[test]
 fn a_doubt_that_a_change_replaces_is_sent_before_the_state_ends() {
@@ -97,7 +97,7 @@ fn a_doubt_about_the_directory_is_announced_to_a_client_that_asks() {
     test.take_messages();
     let library = test.root.library().clone();
     let crawl = || {
-        block(library.sync(watchy::SyncMode::Crawl, None)).expect("the root can be read");
+        block(library.sync(gander::SyncMode::Crawl, None)).expect("the root can be read");
     };
     loop {
         let file = dir.join("file.log");

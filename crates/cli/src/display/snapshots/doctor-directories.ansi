@@ -6,7 +6,7 @@
   Queries for it fail.
   [36;1m→[0m Mount it, restore it, or correct its permissions. If you don't need it any
     more, end its watch, which also deletes its triggers:
-      [36mwatchy unwatch ~/dev/propolis[0m
+      [36mwatchgoose unwatch ~/dev/propolis[0m
 
 
 [33;1m▲[0m [33;1m1 warning[0m · [2m11 checks[0m
@@ -16,7 +16,7 @@
   didn't work: the directory was deleted.
   Programs have to watch it again before they can use it.
   [36;1m→[0m Once the cause is gone, run:
-      [36mwatchy watchman watch ~/dev/old[0m
+      [36mwatchgoose watchman watch ~/dev/old[0m
 
 
 [34;1m•[0m [34;1mNo problems found, but not all could be checked[0m · [2m11 checks[0m
@@ -38,8 +38,8 @@
 [33;1m▲[0m [1mFile system without reliable events[0m
   In /net/files/photos, 48,211 paths are on a file system that doesn't report
   every change, such as a network drive.
-  Watchy looks at them itself before each response, so queries are slower, and
-  subscriptions hear about changes there late.
+  Watchgoose looks at them itself before each response, so queries are slower,
+  and subscriptions hear about changes there late.
   [36;1m→[0m Keep the files on a local disk if you can, or list directories in
     [36mignore_dirs[0m of the [36m.watchmanconfig[0m there. Only list those whose files no
     client needs, because changes in them are never reported.
@@ -53,7 +53,7 @@
   What it does for changed files may be missing or incomplete.
   [36;1m→[0m What the command prints is in the daemon's log, unless the trigger redirects
     it. To see the saved command and expression, run:
-      [36mwatchy watchman trigger-list ~/dev/omicron[0m
+      [36mwatchgoose watchman trigger-list ~/dev/omicron[0m
 
 
 [34;1m•[0m [34;1mNo problems found, but not all could be checked[0m · [2m11 checks[0m
@@ -79,15 +79,15 @@
 [33;1m▲[0m [1mProject settings[0m
   In the [36m.watchmanconfig[0m of ~/dev/omicron, ignore_dirs has an empty path, which
   is ignored.
-  Watchy skips this entry, so it reports files that you wanted to leave out.
+  Watchgoose skips this entry, so it reports files that you wanted to leave out.
   [36;1m→[0m Correct the list [36mignore_dirs[0m.
 
 
 [34;1m•[0m [34;1m1 note[0m · [2m11 checks[0m
 
 [34;1m•[0m [1mProject settings[0m
-  The [36m.watchmanconfig[0m of ~/dev/omicron has settings that watchy doesn't know:
-  [36mignore-dirs[0m, [36mx\u{60}. Run \u{60}evil[0m.
+  The [36m.watchmanconfig[0m of ~/dev/omicron has settings that watchgoose doesn't
+  know: [36mignore-dirs[0m, [36mx\u{60}. Run \u{60}evil[0m.
   [36;1m→[0m Check that they aren't typing mistakes.
 
 
@@ -95,8 +95,9 @@
 
 [33;1m▲[0m [1mProject settings[0m
   The [36m.watchmanconfig[0m of ~/dev/omicron has changed since the watch began.
-  Watchy only reads it when a watch begins, so the changes have no effect yet.
+  Watchgoose only reads it when a watch begins, so the changes have no effect
+  yet.
   [36;1m→[0m Watch the directory again. This deletes its triggers, and programs that use
     it start from the beginning:
-      [36mwatchy unwatch ~/dev/omicron[0m
-      [36mwatchy watch ~/dev/omicron[0m
+      [36mwatchgoose unwatch ~/dev/omicron[0m
+      [36mwatchgoose watch ~/dev/omicron[0m

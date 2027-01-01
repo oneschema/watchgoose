@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use gander::Errno;
 use std::io;
-use watchy::Errno;
 use windows_sys::Win32::Foundation::{
     ERROR_CANT_RESOLVE_FILENAME, ERROR_COMMITMENT_LIMIT, ERROR_NO_SYSTEM_RESOURCES,
     ERROR_NOT_ENOUGH_MEMORY, ERROR_SHARING_VIOLATION, ERROR_TOO_MANY_OPEN_FILES,

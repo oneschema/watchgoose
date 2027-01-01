@@ -13,8 +13,8 @@
 set -e -o pipefail
 
 case "$1" in
-    libraries) packages=(--workspace --exclude watchy-cli --exclude watchy-sim) ;;
-    program) packages=(--package watchy-cli) ;;
+    libraries) packages=(--workspace --exclude watchgoose-cli --exclude watchgoose-sim) ;;
+    program) packages=(--package watchgoose-cli) ;;
     *)
         echo "usage: publish.sh libraries|program" >&2
         exit 2

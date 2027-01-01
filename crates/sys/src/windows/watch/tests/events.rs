@@ -9,11 +9,11 @@ use std::{
         mpsc::{self, RecvTimeoutError},
     },
 };
-use watchy_core::{
+use watchgoose_core::{
     platform::{Barrier, LossReason, Scope},
     stat::FileKind,
 };
-use watchy_sim::{
+use watchgoose_sim::{
     fs::{CaseRule, Op},
     path::SimPath,
     windows::SimWindows,
@@ -201,7 +201,7 @@ impl Drop for WriterEnd<'_> {
 }
 
 // <llm-prose>
-// The watchdog exits the process after `WATCHY_STRESS_LIMIT_SECS` (600 by default),
+// The watchdog exits the process after `WATCHGOOSE_STRESS_LIMIT_SECS` (600 by default),
 // because a thread blocked in a system call can't be stopped any other way.
 // </llm-prose>
 #[test]
@@ -211,8 +211,8 @@ fn a_barrier_has_every_change_that_returned_before_it() {
         Ok(value) => value.parse::<u64>().expect("the variable is a number"),
         Err(_) => default,
     };
-    let files = 2_000 * number("WATCHY_TEST_SCALE", 1) as usize;
-    let limit = Duration::from_secs(number("WATCHY_STRESS_LIMIT_SECS", 600));
+    let files = 2_000 * number("WATCHGOOSE_TEST_SCALE", 1) as usize;
+    let limit = Duration::from_secs(number("WATCHGOOSE_STRESS_LIMIT_SECS", 600));
     let mut watched = Watched::new();
     let root = watched.root();
     let progress = Progress::new(THREADS);
@@ -343,7 +343,7 @@ fn a_start_on_a_deleted_root_costs_no_block() {
 // <llm-prose>
 // Tokio's blocking-pool threads exit after ten idle seconds, so most requests outlive
 // the thread that started them. A request must keep running instead of failing with
-// "operation aborted", or watchy would crawl every root repeatedly.
+// "operation aborted", or gander would crawl every root repeatedly.
 // </llm-prose>
 #[test]
 fn a_request_outlives_the_thread_that_started_it() {
@@ -432,7 +432,7 @@ fn many_rounds_leave_no_block_behind() {
 
 // <llm-prose>
 // Renaming over a differently cased name must generate a non-`Modified` event with
-// the new spelling (**measured** on NTFS and ReFS). Otherwise watchy would stat the
+// the new spelling (**measured** on NTFS and ReFS). Otherwise gander would stat the
 // old name, find a file, and never list the directory.
 // </llm-prose>
 #[test]
@@ -541,7 +541,7 @@ fn a_change_without_an_event_only_moves_the_change_time() {
 
 // <llm-prose>
 // Reading a directory can make Windows generate an event (`windows-first-look-event`
-// in `docs/platform-defects.md`). That makes watchy read it again, so the second read
+// in `docs/platform-defects.md`). That makes gander read it again, so the second read
 // must generate nothing.
 // </llm-prose>
 #[test]
@@ -702,10 +702,10 @@ fn take_events<S: WindowsSys>(sys: &mut S) -> Vec<WindowsEvent> {
 }
 
 // <llm-prose>
-// If the model generated an event that Windows doesn't, watchy could rely on it while
+// If the model generated an event that Windows doesn't, gander could rely on it while
 // simulator tests still pass. Windows may generate extra events.
 //
-// A name event can satisfy a `Modified` event for the same path, because watchy reads
+// A name event can satisfy a `Modified` event for the same path, because gander reads
 // at least as much for it and NTFS and ReFS differ here.
 //
 // The plans don't hold files open, because Windows reports a deleted file only when

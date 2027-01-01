@@ -8,7 +8,7 @@ use super::{
 };
 use serde_json::Value as Json;
 use std::fmt;
-use watchy_types::root_status::{
+use watchgoose_types::root_status::{
     FinishedRun, RunOutcome, Signal, Trigger, TriggerDefinition, TriggerRun,
 };
 
@@ -127,7 +127,7 @@ fn outcome(outcome: &RunOutcome) -> String {
             format!("how it ended isn't known: {}", error.message)
         }
         RunOutcome::Other(name) => {
-            format!("this version of watchy doesn't know how it ended: {name}")
+            format!("this version of watchgoose doesn't know how it ended: {name}")
         }
     }
 }

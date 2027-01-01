@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::helpers::{Watched, WorkingCopy, found, git, path, run, run_ok};
+use gander::FileKind;
 use rustix::process::geteuid;
 use std::{
     env, fs,
@@ -8,8 +9,7 @@ use std::{
     path::Path,
     process::Command,
 };
-use watchy::FileKind;
-use watchy_scm::{Repository, ScmError};
+use watchgoose_scm::{Repository, ScmError};
 
 fn committed() -> WorkingCopy {
     let copy = WorkingCopy::git();
@@ -834,7 +834,7 @@ fn a_file_that_is_tracked_inside_an_ignored_repository_is_listed() {
     assert!(found.contains(&"inner/tracked".to_owned()), "{found:?}");
 }
 
-const IN_A_HOOK: &str = "WATCHY_TEST_IN_A_HOOK";
+const IN_A_HOOK: &str = "WATCHGOOSE_TEST_IN_A_HOOK";
 
 #[expect(clippy::disallowed_methods, reason = "this isn't Git")]
 #[test]

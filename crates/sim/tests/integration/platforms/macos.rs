@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use std::{cell::Cell, iter, rc::Rc};
-use watchy_core::{
+use watchgoose_core::{
     directory_fds::DirectoryFds,
     errno::Errno,
     fsevents::{Cookie, Fsevents, StreamEvent, StreamSys, Wait},
     path::RelPath,
 };
-use watchy_sim::{
+use watchgoose_sim::{
     dirs::SimDirs,
     fsevents::SimStream,
     kqueue::SimKqueue,

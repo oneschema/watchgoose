@@ -79,7 +79,7 @@ fn a_crawl_finds_a_change_without_an_event() {
     let outside = temp_root();
     fs::create_dir(root.join("dir")).expect("directory created");
     fs::write(root.join("dir/linked"), "").expect("file written");
-    let config = json!({"watchy_always_crawl": true}).to_string();
+    let config = json!({"watchgoose_always_crawl": true}).to_string();
     fs::write(root.join(".watchmanconfig"), config).expect("file written");
     watch(&mut client, &root);
     fs::hard_link(root.join("dir/linked"), outside.join("link")).expect("link created");

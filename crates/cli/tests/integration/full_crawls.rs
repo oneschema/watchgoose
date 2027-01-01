@@ -4,6 +4,7 @@ use crate::harness::{
     mounts::{SEES_MOUNTS, run_with_mounts},
     *,
 };
+use gander::{Changes, EndReason, Error, Filter, Query, RelPath, SyncMode};
 use serde_json::{Value, json};
 use std::{
     env, fs,
@@ -12,10 +13,9 @@ use std::{
     time::Duration,
 };
 use tempfile::TempDir;
-use watchy::{Changes, EndReason, Error, Filter, Query, RelPath, SyncMode};
 
 // <llm-prose>
-/// A small directory on `proc`, which is a file system type watchy doesn't recognize.
+/// A small directory on `proc`, which is a file system type watchgoose doesn't recognize.
 // </llm-prose>
 const UNKNOWN_TYPE: &str = "/proc/sys/fs/inotify";
 
@@ -23,7 +23,7 @@ fn refused_root(root: &Path, file_system: &str) -> String {
     format!(
         "the file system of {} ({file_system}) doesn't report every change, so every query \
          would have to read the whole tree. To allow this, set full-crawls = \"allow\" in \
-         watchy's config.toml and restart the daemon",
+         watchgoose's config.toml and restart the daemon",
         root.display()
     )
 }
@@ -45,7 +45,7 @@ fn refused_nested(root: &Path) -> String {
         "the file system of {root}/net (devpts) doesn't report every change, so every query \
          would have to read all of that directory. To leave it out, add \"net\" to ignore_dirs \
          in {root}/.watchmanconfig. To allow this, set full-crawls = \"allow-nested\" in \
-         watchy's config.toml and restart the daemon",
+         watchgoose's config.toml and restart the daemon",
         root = root.display()
     )
 }
@@ -127,7 +127,7 @@ fn doctor_explains_a_refused_root() {
     watch(&mut daemon.connect(), Path::new(UNKNOWN_TYPE));
     let daemon = restart_with(daemon, "refuse");
     let refused = refused_root(Path::new(UNKNOWN_TYPE), "proc");
-    let doctor = watchy(daemon.dir.path()).args(["doctor", "--json"]).output();
+    let doctor = watchgoose(daemon.dir.path()).args(["doctor", "--json"]).output();
     let report = String::from_utf8(doctor.expect("doctor ran").stdout);
     let report = report.expect("the report is UTF-8");
     let reason = serde_json::to_string(&refused).expect("it can be written");
@@ -227,12 +227,12 @@ fn a_lease_ends_with_the_reason() {
         let daemon = daemon_with("refuse");
         let runtime = tokio::runtime::Runtime::new().expect("runtime created");
         runtime.block_on(async {
-            let watchy = connected(&daemon).await;
+            let gander = connected(&daemon).await;
             let expected = Error::WatchEnded {
                 root: root.to_owned(),
                 reason: EndReason::RefusedByDaemon { reason: refused_nested(root) },
             };
-            let watched = watchy.watch(root).await.expect("nothing is mounted");
+            let watched = gander.watch(root).await.expect("nothing is mounted");
             watched.sync(SyncMode::Normal, None).await.expect("nothing is mounted");
             mount_net(root);
             let error = watched.query(Query::default()).await.expect_err("refused");
@@ -242,7 +242,7 @@ fn a_lease_ends_with_the_reason() {
             // <llm-prose>
             // `watch` doesn't wait until the tree is read, so the first query fails.
             // </llm-prose>
-            let watched = watchy.watch(root).await.expect("the root is allowed");
+            let watched = gander.watch(root).await.expect("the root is allowed");
             let error = watched.query(Query::default()).await.expect_err("refused");
             assert_eq!(error, expected);
         });

@@ -7,6 +7,10 @@ use crate::{
     system::{access_time_of, is_missing},
     value::Value,
 };
+use gander::{
+    FileKind, LocalRoot, PathState, RelPath,
+    view::{Latest, Tick},
+};
 use sha1::{Digest, Sha1};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -16,10 +20,6 @@ use std::{
     sync::{Mutex, MutexGuard},
 };
 use tracing::warn;
-use watchy::{
-    FileKind, LocalRoot, PathState, RelPath,
-    view::{Latest, Tick},
-};
 
 // <llm-prose>
 /// A root's path for opening files on disk, as opposed to the client-facing `Root::path`.
@@ -148,7 +148,7 @@ impl HashCache {
 
 // <llm-prose>
 /// Keying on path and the last-changed tick lets us reuse a cached hash without opening
-/// the file. When the kernel reports a write, watchy records a change even if the
+/// the file. When the kernel reports a write, watchgoose records a change even if the
 /// metadata is unchanged.
 // </llm-prose>
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -225,7 +225,7 @@ pub fn symlink_target(root: DiskRoot<'_>, path: &RelPath, version: &Version) -> 
 // <llm-prose>
 /// Reads the current access time of the file found at `path`.
 ///
-/// Watchy's view doesn't record access times, because if it did, reading a file would
+/// Watchgoose's view doesn't record access times, because if it did, reading a file would
 /// count as changing it.
 // </llm-prose>
 pub fn access_time(

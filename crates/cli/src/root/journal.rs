@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use std::path::{Component, Path};
-use watchy::{
+use gander::{
     Errno,
     stats::{JournalLosses, JournalStep, JournalUse, WatcherStats},
 };
+use std::path::{Component, Path};
 
 #[derive(Debug, Default)]
 pub(super) struct JournalLog {
@@ -34,7 +34,7 @@ impl JournalLog {
                     (
                         dropped_records,
                         before.dropped_records,
-                        "it has dropped records that watchy hadn't read yet",
+                        "it has dropped records that watchgoose hadn't read yet",
                     ),
                     (behind, before.behind, "it has gone back to an earlier position"),
                 ]
@@ -93,7 +93,7 @@ pub(super) fn describe_unusable(root: &Path, step: JournalStep, error: Errno) ->
              administrator"
         )
     } else {
-        "Watchy keeps trying to use it".to_owned()
+        "Watchgoose keeps trying to use it".to_owned()
     };
     format!(
         "the change journal of {volume} {}: {error}. A change can be missed if its directory is \
@@ -108,7 +108,7 @@ pub(super) fn describe_unusable(root: &Path, step: JournalStep, error: Errno) ->
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use watchy::{
+    use gander::{
         ErrnoKind,
         stats::{FileSystem, WindowsStats},
     };
@@ -155,7 +155,7 @@ mod tests {
         let behind = JournalLosses { behind: 1, ..dropped };
         let reasons = [
             "it was deleted and created again",
-            "it has dropped records that watchy hadn't read yet",
+            "it has dropped records that watchgoose hadn't read yet",
             "it has gone back to an earlier position",
         ];
         for (losses, reason) in [made_again, dropped, behind].into_iter().zip(reasons) {

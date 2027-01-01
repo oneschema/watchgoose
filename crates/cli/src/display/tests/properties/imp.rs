@@ -8,7 +8,7 @@ use crate::display::{
 };
 use hegel::{TestCase, generators as gs};
 use unicode_width::UnicodeWidthStr;
-use watchy_types::paths::PathBytes;
+use watchgoose_types::paths::PathBytes;
 
 pub fn check_escapes<T>(tc: &TestCase, report: &T, write: WriteText<T>) {
     let symbols = [Symbols::ASCII, Symbols::UNICODE];
@@ -100,7 +100,7 @@ pub fn check_width<T>(tc: &TestCase, report: &T, path: &PathBytes, write: WriteT
     let is_wide = path.width() + 1 > width;
     for line in out.lines() {
         let has_wide_path = is_wide && line.contains(path.as_str().trim_end());
-        let is_command = ["watchy ", "sudo ", "echo "]
+        let is_command = ["watchgoose ", "sudo ", "echo "]
             .iter()
             .any(|program| line.trim_start().starts_with(program));
         assert!(

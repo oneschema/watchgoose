@@ -5,7 +5,7 @@ use super::{
     limit_reached, target_rule, up_to_date, vcs_rule,
 };
 use std::time::Duration;
-use watchy_types::{
+use watchgoose_types::{
     path_status::{
         DeletedPath, Directory, DirectoryContents, DiskEntry, Entry, IgnoredPath, InView,
         KnownPath, OnDisk, PathCoverage, PathState, PathStatus, PresentPath,

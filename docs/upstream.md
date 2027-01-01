@@ -2,8 +2,8 @@
 
 # Upstream issues
 
-This document lists bugs and missing features we found in Watchman and in the crates watchy uses.
-For operating-system defects, see [platform-defects.md](platform-defects.md).
+This document lists bugs and missing features we found in Watchman and in the crates watchgoose
+uses. For operating-system defects, see [platform-defects.md](platform-defects.md).
 
 ## `serde_bser` 0.4.0
 
@@ -24,7 +24,7 @@ Two more bugs affect header decoding and serialization:
   overflow.
 - `serialize` never returns if the writer returns `Ok(0)`.
 
-`serde_bser` is also missing several features, so watchy implements them itself in
+`serde_bser` is also missing several features, so watchgoose implements them itself in
 `crates/cli/src/bser.rs`:
 
 - BSER version 1, which shares version 2's body format and differs only in the header.
@@ -45,12 +45,12 @@ The problem is that `socket_peercred` copies the kernel's `struct ucred` into a 
 value. In our tests, the caller got an `Err` with the user ID as its error number, even though the
 system call had succeeded.
 
-`UCred::pid` should be an `Option<Pid>`. Watchy uses `nix` instead.
+`UCred::pid` should be an `Option<Pid>`. Watchgoose uses `nix` instead.
 
 ## `libc`
 
 On illumos, `libc` provides `port_associate` and `PORT_SOURCE_FILE`, but omits `struct file_obj`
-and the accompanying `FILE_*` constants. Watchy defines them in `crates/sys/src/illumos.rs`.
+and the accompanying `FILE_*` constants. Watchgoose defines them in `crates/sys/src/illumos.rs`.
 
 ## Watchman
 

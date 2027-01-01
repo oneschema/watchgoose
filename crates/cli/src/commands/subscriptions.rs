@@ -66,7 +66,7 @@ async fn subscribe(session: &mut Session, args: &[Value]) -> Result<Reply, Comma
         query,
         policies,
         defer_vcs: flag("defer_vcs", true)?,
-        directory_changes: flag("watchy_directory_changes", false)?,
+        directory_changes: flag("watchgoose_directory_changes", false)?,
         spec: args[3].clone(),
     };
     let messages = session.subscribe(&root, SubscriptionName::new(name), new).await?;

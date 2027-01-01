@@ -1,5 +1,5 @@
 [32;1m✓[0m [1m~/dev/omicron[0m [32;1mis watched, and the system reports changes to it[0m
-  A directory in ~/dev/omicron · 3 entries in watchy's view
+  A directory in ~/dev/omicron · 3 entries in watchgoose's view
   no change found for 3 minutes
 
   On the disk:
@@ -15,10 +15,10 @@
 
 
 [32;1m✓[0m [1m~/dev/omicron/empty[0m [32;1mis watched, and the system reports changes to it[0m
-  A directory in ~/dev/omicron · no entries in watchy's view
+  A directory in ~/dev/omicron · no entries in watchgoose's view
   no change found for 3 minutes
 
-  On the disk and in watchy's view:
+  On the disk and in watchgoose's view:
   [2mPermissions[0m    rwxr-xr-x (755)
   [2mOwner[0m          user (1000), group users (100)
   [2mHard links[0m     1
@@ -30,7 +30,7 @@
   [2mSubscriptions[0m  hear about a change after the system's report
 
 
-[34;1m•[0m [1m~/dev/omicron/new[0m [34;1mexists, but watchy hasn't seen it yet[0m
+[34;1m•[0m [1m~/dev/omicron/new[0m [34;1mexists, but watchgoose hasn't seen it yet[0m
   It's in ~/dev/omicron.
 
   Only on the disk. A query may still miss this change.
@@ -62,17 +62,17 @@
   [2mSubscriptions[0m  hear about the directory itself after the system's report
 
 
-[34;1m•[0m [1m~/dev/omicron/.git/objects[0m [34;1mhas changed since watchy looked[0m
+[34;1m•[0m [1m~/dev/omicron/.git/objects[0m [34;1mhas changed since watchgoose looked[0m
   A directory in ~/dev/omicron · no change found for 3 minutes
 
-  The disk differs from watchy's view. A query may still miss this change.
+  The disk differs from watchgoose's view. A query may still miss this change.
   [2mPermissions[0m    rwxr-xr-x (755)
   [2mOwner[0m          user (1000), group users (100)
   [2mHard links[0m     1
   [2mModified[0m       2026-12-28 15:00:00.123 (1 day 1 hour ago)
   [2mChanged[0m        2026-12-28 15:00:00.125 (1 day 1 hour ago)
-  [2mInode[0m          [2mwatchy[0m [34;1m8675309 on device 0:49[0m
-                 [2mdisk[0m   [34;1m1 on device 0:49[0m
+  [2mInode[0m          [2mwatchgoose[0m [34;1m8675309 on device 0:49[0m
+                 [2mdisk[0m       [34;1m1 on device 0:49[0m
 
   [2mContents[0m       ignored, because .git is a directory of a version control
                  system, and [36mignore_vcs[0m in [36m.watchmanconfig[0m isn't set.

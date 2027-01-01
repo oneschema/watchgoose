@@ -1,7 +1,7 @@
 [34;1m•[0m [1m/etc/hosts[0m [34;1misn't watched[0m
-  It isn't in a directory that watchy watches.
+  It isn't in a directory that watchgoose watches.
   [36;1m→[0m To watch a directory, run:
-      [36mwatchy watch PATH[0m
+      [36mwatchgoose watch PATH[0m
 
 
 [34;1m•[0m [1m~/dev/omicron/target/debug[0m [34;1mis ignored[0m
@@ -28,7 +28,7 @@
 [34;1m•[0m [1m~/dev/omicron/notes.txt[0m [34;1mdoesn't exist[0m
   It was in ~/dev/omicron until 1 minute 30 seconds ago.
 
-  When watchy last saw it:
+  When watchgoose last saw it:
   [2mSize[0m         5 bytes
   [2mPermissions[0m  rw-r--r-- (644)
   [2mOwner[0m        user (1000), group users (100)
@@ -39,4 +39,4 @@
 
 
 [34;1m•[0m [1m~/dev/omicron/notes.txt[0m [34;1mdoesn't exist[0m
-  It would be in ~/dev/omicron, but watchy has never seen it.
+  It would be in ~/dev/omicron, but watchgoose has never seen it.

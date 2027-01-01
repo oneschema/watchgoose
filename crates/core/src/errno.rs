@@ -49,7 +49,7 @@ impl Errno {
     /// Returns the raw error number.
     ///
     /// On Windows, this is usually a Win32 error number. An NT status without one has
-    /// `0x1000_0000` set, and watchy's own errors have `0x2000_0000` set.
+    /// `0x1000_0000` set, and gander's own errors have `0x2000_0000` set.
     // </llm-prose>
     pub const fn raw(self) -> i32 {
         self.raw
@@ -83,7 +83,7 @@ pub enum ErrnoKind {
     // </llm-prose>
     Gone,
     // <llm-prose>
-    /// Permission was denied. On Windows, this also applies to a directory watchy won't
+    /// Permission was denied. On Windows, this also applies to a directory gander won't
     /// list because of its reparse point.
     // </llm-prose>
     Denied,
@@ -98,7 +98,7 @@ pub enum ErrnoKind {
     Other,
 }
 
-// --- Errors of watchy's own ---
+// --- Errors of gander's own ---
 //
 // <llm-prose>
 // These errors don't come from the operating system, so they set bit 29 (`0x2000_0000`),
@@ -127,7 +127,7 @@ pub const REMOTE_DIRECTORY: i32 = 0x2000_0004;
 // </llm-prose>
 pub const JOURNAL_STUCK: i32 = 0x2000_0005;
 // <llm-prose>
-/// The volume's change journal contains a record watchy can't interpret.
+/// The volume's change journal contains a record gander can't interpret.
 // </llm-prose>
 pub const UNKNOWN_JOURNAL_RECORD: i32 = 0x2000_0006;
 // <llm-prose>
@@ -140,7 +140,7 @@ fn own_error_text(raw: i32) -> Option<&'static str> {
     match raw {
         TOO_MANY_LOST_REQUESTS => Some(
             "too many requests for file system events never ended, and Windows may \
-             still write to their memory, so watchy opens no more directories until \
+             still write to their memory, so watchgoose opens no more directories until \
              some of them end or the process restarts",
         ),
         UNKNOWN_PACKET => Some(
@@ -149,20 +149,20 @@ fn own_error_text(raw: i32) -> Option<&'static str> {
         ),
         WATCH_ENDED => Some("the watch of this directory has ended"),
         REMOTE_DIRECTORY => Some(
-            "the directory is on a remote file system, which watchy can't watch on \
+            "the directory is on a remote file system, which watchgoose can't watch on \
              Windows",
         ),
         JOURNAL_STUCK => Some(
-            "a read of the volume's change journal didn't move ahead, so watchy doesn't \
-             read it for a while",
+            "a read of the volume's change journal didn't move ahead, so watchgoose \
+             doesn't read it for a while",
         ),
         UNKNOWN_JOURNAL_RECORD => Some(
-            "the volume's change journal has a record in a form that watchy doesn't \
-             know, so watchy doesn't read it for a while",
+            "the volume's change journal has a record in a form that watchgoose doesn't \
+             know, so watchgoose doesn't read it for a while",
         ),
         MALFORMED_JOURNAL_ANSWER => Some(
             "a response of the volume's change journal had a length that can't be right, \
-             so watchy doesn't read the journal for a while",
+             so watchgoose doesn't read the journal for a while",
         ),
         _ => None,
     }

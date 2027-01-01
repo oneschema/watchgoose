@@ -50,7 +50,7 @@ strsim = "0.11.1"
 tempfile = "3"
 thiserror = "2"
 # <llm-prose>
-# `mailbox::Inbox` in watchy relies on https://github.com/tokio-rs/tokio/pull/8074 (1.52.3). Before
+# `mailbox::Inbox` in gander relies on https://github.com/tokio-rs/tokio/pull/8074 (1.52.3). Before
 # that, `try_recv` said that a closed channel had no more messages while one was still being sent.
 # </llm-prose>
 tokio = "1.55"
@@ -61,20 +61,20 @@ tracing-subscriber = { version = "0.3.24", default-features = false, features = 
 unicode-normalization = "0.1"
 unicode-width = "0.2.3"
 # <llm-prose>
-# crates.io needs these versions, and `cargo release` updates them. `watchy-sim` isn't published,
-# and has none, so Cargo leaves it out of the published crates' dev-dependencies.
+# crates.io needs these versions, and `cargo release` updates them. `watchgoose-sim` isn't
+# published, and has none, so Cargo leaves it out of the published crates' dev-dependencies.
 # </llm-prose>
-watchy = { version = "=0.1.0", path = "crates/watchy", default-features = false }
-watchy-core = { version = "=0.1.0", path = "crates/core" }
-watchy-scm = { version = "=0.1.0", path = "crates/scm" }
-watchy-sim = { path = "crates/sim" }
-watchy-sys = { version = "=0.1.0", path = "crates/sys" }
-watchy-types = { version = "=0.1.0", path = "crates/types" }
-watchy-types-versions = { version = "=0.1.0", path = "crates/types/versions" }
+gander = { version = "=0.1.0", path = "crates/gander", default-features = false }
+watchgoose-core = { version = "=0.1.0", path = "crates/core" }
+watchgoose-scm = { version = "=0.1.0", path = "crates/scm" }
+watchgoose-sim = { path = "crates/sim" }
+watchgoose-sys = { version = "=0.1.0", path = "crates/sys" }
+watchgoose-types = { version = "=0.1.0", path = "crates/types" }
+watchgoose-types-versions = { version = "=0.1.0", path = "crates/types/versions" }
 windows-sys = { version = "0.61.2", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_WindowsProgramming"] }
 
 [workspace.lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(watchy_nightly)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(watchgoose_nightly)'] }
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "warn"

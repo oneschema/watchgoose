@@ -8,5 +8,5 @@
   Limit on inotify watches: it took more than 2 seconds.
   Limit on inotify instances: it took more than 2 seconds.
   The command `watchman`: it took more than 2 seconds.
-  The command `watchy`: it took more than 2 seconds.
+  The command `watchgoose`: it took more than 2 seconds.
   Project settings (~/dev/omicron): it took more than 2 seconds.

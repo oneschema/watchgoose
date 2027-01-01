@@ -31,6 +31,7 @@ use crate::{
     utf8::AcceptedStrings,
     value::Value,
 };
+use gander::{ProjectConfig, wire::Wire};
 use std::{
     ffi::OsString,
     fs,
@@ -40,8 +41,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::{join, task::JoinSet, time::timeout};
-use watchy::{ProjectConfig, wire::Wire};
-use watchy_types::{
+use watchgoose_types::{
     daemon_status::DaemonStatus,
     hello::{HelloAnswer, Incompatible, OtherProgram, RequestOptions},
     paths::PathBytes,
@@ -187,7 +187,7 @@ fn ask_running_daemon(
     }
     let process = look_at_process(stream, &examination.daemon_args);
 
-    let answer = conversation.exchange(&request("watchy-hello", &[]), BSER)?;
+    let answer = conversation.exchange(&request("watchgoose-hello", &[]), BSER)?;
     if let Some(error) = answer.get("error").and_then(Value::as_str) {
         return Ok(match OtherProgram::from_hello_error(error) {
             Some(OtherProgram { answer }) => {

@@ -9,7 +9,7 @@ use crate::{
     },
     sysctl::InotifyLimit,
 };
-use watchy_types::{
+use watchgoose_types::{
     limits::LimitKind,
     root_status::{RootState, WatchedRoot},
     uncovered::{Refusal, UncoveredReason},

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use std::{env, io, time::UNIX_EPOCH};
-use watchy_types::{stat::Timestamp, version::ProtocolVersion};
+use watchgoose_types::{stat::Timestamp, version::ProtocolVersion};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

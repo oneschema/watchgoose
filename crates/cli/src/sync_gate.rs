@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use gander::{HiddenPaths, Ignore, IgnoreRules};
 use std::{
     mem,
     sync::{Arc, Condvar, Mutex, MutexGuard},
 };
-use watchy::{HiddenPaths, Ignore, IgnoreRules};
 
 // <llm-prose>
 /// Lets tests pause a sync by blocking inside a `HiddenPaths` callback, which the library

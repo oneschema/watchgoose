@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::helpers::{Watched, WorkingCopy};
-use watchy_scm::{Repository, Revision, ScmError};
+use watchgoose_scm::{Repository, Revision, ScmError};
 
 fn committed() -> WorkingCopy {
     let copy = WorkingCopy::git();

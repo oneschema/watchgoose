@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::samples::{denied, path};
-use watchy_types_versions::{
+use watchgoose_types_versions::{
     ProtocolVersion, SchemaFingerprint,
     v1::{
         config::{IgnoreRule, IgnoreSource, IgnoredPart},
@@ -48,7 +48,7 @@ fn answer<T>(answer: T) -> Answer<T> {
         protocol_version: Some(ProtocolVersion::INITIAL),
         answer: Some(answer),
         error: None,
-        watchy_error: None,
+        watchgoose_error: None,
     }
 }
 
@@ -75,12 +75,12 @@ fn stat(kind: FileKind) -> NativeStat {
 
 pub fn watch_requests() -> [(String, Request<WatchRequest>); 1] {
     let watch = WatchRequest { path: path("/home/user/src"), mounts: vec![path("mnt")] };
-    [request("watchy-watch", watch)]
+    [request("watchgoose-watch", watch)]
 }
 
 pub fn watch_of_odd_path() -> [(String, Request<WatchRequest>); 1] {
     let odd = PathBytes(b"/home/user/\xff".to_vec());
-    [request("watchy-watch", WatchRequest { path: odd, mounts: Vec::new() })]
+    [request("watchgoose-watch", WatchRequest { path: odd, mounts: Vec::new() })]
 }
 
 pub fn started_watches() -> [Answer<StartedWatch>; 1] {
@@ -141,7 +141,8 @@ pub fn queries() -> Vec<(String, Request<RootRequest<Search>>)> {
         on_fresh: OnFresh::OmitFiles,
         timeout: Some(Nanos(i64::MAX as u64)),
     };
-    let search = |query, doubts| root_request("watchy-query", Search { query, doubts });
+    let search =
+        |query, doubts| root_request("watchgoose-query", Search { query, doubts });
     vec![search(plain, Doubts::Include), search(full, Doubts::LeaveOut)]
 }
 
@@ -204,7 +205,7 @@ pub fn syncs() -> [(String, Request<RootRequest<Sync>>); 2] {
         Sync { mode: SyncMode::Crawl, timeout: None },
         Sync { mode: SyncMode::None, timeout: Some(Nanos(1)) },
     ]
-    .map(|sync| root_request("watchy-sync", sync))
+    .map(|sync| root_request("watchgoose-sync", sync))
 }
 
 pub fn synced() -> [Answer<Synced>; 6] {
@@ -221,7 +222,7 @@ pub fn synced() -> [Answer<Synced>; 6] {
 
 pub fn waits() -> [(String, Request<RootRequest<Wait>>); 1] {
     let wait = Wait { after: clock(7), settle: Nanos(20_000_000), timeout: None };
-    [root_request("watchy-wait", wait)]
+    [root_request("watchgoose-wait", wait)]
 }
 
 pub fn wait_outcomes() -> [Answer<WaitOutcome>; 2] {
@@ -230,7 +231,7 @@ pub fn wait_outcomes() -> [Answer<WaitOutcome>; 2] {
 
 pub fn look_again() -> [(String, Request<RootRequest<LookAgain>>); 1] {
     let paths = vec![path(""), path("src/a.rs")];
-    [root_request("watchy-look-again", LookAgain { paths })]
+    [root_request("watchgoose-look-again", LookAgain { paths })]
 }
 
 pub fn will_look_again() -> [Answer<WillLookAgain>; 1] {
@@ -244,7 +245,7 @@ fn refusal(version: Option<ProtocolVersion>, error: Option<RequestError>) -> Ans
         protocol_version: version,
         answer: None,
         error: Some("what went wrong".to_owned()),
-        watchy_error: error,
+        watchgoose_error: error,
     }
 }
 

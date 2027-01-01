@@ -5,7 +5,7 @@
   [36m.watchmanconfig[0m can't be used: ignore_vcs must be an array of strings.
   Its saved triggers don't run.
   [36;1m→[0m Correct the error in [36m.watchmanconfig[0m. Then run:
-      [36mwatchy watchman watch ~/dev/omicron[0m
+      [36mwatchgoose watchman watch ~/dev/omicron[0m
 
 
 [33;1m▲[0m [33;1m1 warning[0m · [2m11 checks[0m
@@ -14,7 +14,7 @@
   ~/dev/omicron is in the state file, but the daemon isn't watching it.
   Its saved triggers don't run.
   [36;1m→[0m To watch it again, run:
-      [36mwatchy watchman watch ~/dev/omicron[0m
+      [36mwatchgoose watchman watch ~/dev/omicron[0m
 
 
 [33;1m▲[0m [33;1m1 warning[0m · [2m11 checks[0m
@@ -24,7 +24,7 @@
   directory can't be opened: Permission denied (os error 13).
   Programs have to watch it again before they can use it.
   [36;1m→[0m Mount it, or correct its permissions. Then run:
-      [36mwatchy watchman watch ~/dev/omicron[0m
+      [36mwatchgoose watchman watch ~/dev/omicron[0m
 
 
 [33;1m▲[0m [33;1m1 warning[0m · [2m11 checks[0m
@@ -34,11 +34,11 @@
   it didn't work: the file system of /home/user/src/net (nfs4) doesn't report
   every change, so every query would have to read all of that directory. To
   leave it out, add "net" to ignore_dirs in /home/user/src/.watchmanconfig. To
-  allow this, set full-crawls = "allow-nested" in watchy's config.toml and
+  allow this, set full-crawls = "allow-nested" in watchgoose's config.toml and
   restart the daemon.
   Its saved triggers don't run.
   [36;1m→[0m Once the cause is gone, run:
-      [36mwatchy watchman watch ~/dev/omicron[0m
+      [36mwatchgoose watchman watch ~/dev/omicron[0m
 
 
 [34;1m•[0m [34;1m1 note[0m · [2m11 checks[0m
@@ -47,4 +47,4 @@
   ~/dev/omicron is in the state file, but the daemon isn't watching it. The
   daemon may use another state file.
   [36;1m→[0m If it should be watched, run:
-      [36mwatchy watchman watch ~/dev/omicron[0m
+      [36mwatchgoose watchman watch ~/dev/omicron[0m

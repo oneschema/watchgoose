@@ -5,7 +5,7 @@ use rustix::process::{Resource, getrlimit};
 use std::ffi::CStr;
 #[cfg(target_os = "macos")]
 use std::ptr;
-use watchy_core::directory_fds::OpenFileLimits;
+use watchgoose_core::directory_fds::OpenFileLimits;
 
 // <llm-prose>
 /// Returns the per-process and system-wide limits on open files.

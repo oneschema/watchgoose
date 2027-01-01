@@ -18,7 +18,7 @@
   Ignored        target
 
   • 312 paths have or had several hard links
-    Watchy looks at them itself before each response, so responses can take
+    Watchgoose looks at them itself before each response, so responses can take
     longer. Subscriptions and triggers hear about such changes after the next
     check. The pause between checks is 10 seconds.
       ~/dev/nextest/fixtures/a

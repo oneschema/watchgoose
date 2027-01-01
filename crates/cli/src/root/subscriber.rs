@@ -10,7 +10,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
-use watchy_types::{root_status, units::ProcessId};
+use watchgoose_types::{root_status, units::ProcessId};
 
 // <llm-prose>
 /// A client can replace a subscription under the same name while events from the old one

@@ -1,5 +1,5 @@
 {
-  "$comment": "Version 1 of watchy's protocol",
+  "$comment": "Version 1 of watchgoose's protocol",
   "$defs": {
     "Access": {
       "oneOf": [
@@ -56,7 +56,7 @@
             "null"
           ]
         },
-        "watchy_error": {
+        "watchgoose_error": {
           "anyOf": [
             {
               "$ref": "#/$defs/RequestError"
@@ -96,7 +96,7 @@
             "null"
           ]
         },
-        "watchy_error": {
+        "watchgoose_error": {
           "anyOf": [
             {
               "$ref": "#/$defs/RequestError"
@@ -136,7 +136,7 @@
             "null"
           ]
         },
-        "watchy_error": {
+        "watchgoose_error": {
           "anyOf": [
             {
               "$ref": "#/$defs/RequestError"
@@ -176,7 +176,7 @@
             "null"
           ]
         },
-        "watchy_error": {
+        "watchgoose_error": {
           "anyOf": [
             {
               "$ref": "#/$defs/RequestError"
@@ -216,7 +216,7 @@
             "null"
           ]
         },
-        "watchy_error": {
+        "watchgoose_error": {
           "anyOf": [
             {
               "$ref": "#/$defs/RequestError"
@@ -256,7 +256,7 @@
             "null"
           ]
         },
-        "watchy_error": {
+        "watchgoose_error": {
           "anyOf": [
             {
               "$ref": "#/$defs/RequestError"
@@ -598,7 +598,7 @@
               "type": "null"
             }
           ],
-          "description": "Null if watchy never recorded the metadata, for example when a file was created\nand deleted between two syncs."
+          "description": "Null if watchgoose never recorded the metadata, for example when a file was\ncreated and deleted between two syncs."
         }
       },
       "type": "object"
@@ -669,7 +669,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "This rule keeps watchy from looking inside the directory.",
+          "description": "This rule keeps watchgoose from looking inside the directory.",
           "properties": {
             "ignored": {
               "$ref": "#/$defs/IgnoreRule"
@@ -1273,7 +1273,7 @@
       "type": "string"
     },
     "KnownPath": {
-      "description": "What watchy's view records for a path as of the last sync.",
+      "description": "What watchgoose's view records for a path as of the last sync.",
       "properties": {
         "coverage": {
           "$ref": "#/$defs/PathCoverage"
@@ -1336,8 +1336,8 @@
         "kind": {
           "$ref": "#/$defs/LimitKind"
         },
-        "used_by_watchy": {
-          "description": "Other programs can share the same limit, such as inotify watches, so watchy can\nhit the limit while this is below `allowed`.",
+        "used_by_watchgoose": {
+          "description": "Other programs can share the same limit, such as inotify watches, so watchgoose\ncan hit the limit while this is below `allowed`.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1345,7 +1345,7 @@
       },
       "required": [
         "kind",
-        "used_by_watchy"
+        "used_by_watchgoose"
       ],
       "type": "object"
     },
@@ -1700,7 +1700,7 @@
           "$ref": "#/$defs/Entry"
         },
         "found_ago_ms": {
-          "description": "Minimum time elapsed since watchy found the path's latest change. Watchy stores\nonly whole seconds, so the real time can be up to a second more. Null for the\nroot, or if the system clock moved back since.",
+          "description": "Minimum time elapsed since watchgoose found the path's latest change. Watchgoose\nstores only whole seconds, so the real time can be up to a second more. Null for\nthe root, or if the system clock moved back since.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -1884,7 +1884,7 @@
     "ReadTree": {
       "properties": {
         "lacks_changes": {
-          "description": "This is true if watchy hasn't crawled since events were lost.",
+          "description": "This is true if watchgoose hasn't crawled since events were lost.",
           "type": "boolean"
         },
         "sync_running_for_ms": {
@@ -2026,7 +2026,7 @@
       ]
     },
     "Request": {
-      "description": "Envelope sent by `Watchy::connect` with commands such as `watchy-query`.",
+      "description": "Envelope sent by `Gander::connect_watchgoose` with commands such as\n`watchgoose-query`.",
       "properties": {
         "instance_id": {
           "$ref": "#/$defs/InstanceId"
@@ -2048,7 +2048,7 @@
       "type": "object"
     },
     "Request2": {
-      "description": "Envelope sent by `Watchy::connect` with commands such as `watchy-query`.",
+      "description": "Envelope sent by `Gander::connect_watchgoose` with commands such as\n`watchgoose-query`.",
       "properties": {
         "instance_id": {
           "$ref": "#/$defs/InstanceId"
@@ -2070,7 +2070,7 @@
       "type": "object"
     },
     "Request3": {
-      "description": "Envelope sent by `Watchy::connect` with commands such as `watchy-query`.",
+      "description": "Envelope sent by `Gander::connect_watchgoose` with commands such as\n`watchgoose-query`.",
       "properties": {
         "instance_id": {
           "$ref": "#/$defs/InstanceId"
@@ -2092,7 +2092,7 @@
       "type": "object"
     },
     "Request4": {
-      "description": "Envelope sent by `Watchy::connect` with commands such as `watchy-query`.",
+      "description": "Envelope sent by `Gander::connect_watchgoose` with commands such as\n`watchgoose-query`.",
       "properties": {
         "instance_id": {
           "$ref": "#/$defs/InstanceId"
@@ -2114,7 +2114,7 @@
       "type": "object"
     },
     "Request5": {
-      "description": "Envelope sent by `Watchy::connect` with commands such as `watchy-query`.",
+      "description": "Envelope sent by `Gander::connect_watchgoose` with commands such as\n`watchgoose-query`.",
       "properties": {
         "instance_id": {
           "$ref": "#/$defs/InstanceId"
@@ -2459,7 +2459,7 @@
         },
         {
           "const": "replaced",
-          "description": "Watchy ended this run to start another because more files had changed.",
+          "description": "Watchgoose ended this run to start another because more files had changed.",
           "type": "string"
         },
         {
@@ -2664,7 +2664,7 @@
     "Signal": {
       "properties": {
         "name": {
-          "description": "A name like \"SIGKILL\", or null if watchy has no name for this number.",
+          "description": "A name like \"SIGKILL\", or null if watchgoose has no name for this number.",
           "type": [
             "string",
             "null"
@@ -3396,7 +3396,7 @@
               "type": "null"
             }
           ],
-          "description": "Null until watchy reads the tree for the first time."
+          "description": "Null until watchgoose reads the tree for the first time."
         },
         "on_disk": {
           "$ref": "#/$defs/OnDisk"
@@ -3556,43 +3556,43 @@
     "root-status": {
       "$ref": "#/$defs/RootStatus"
     },
-    "watchy-hello": {
+    "watchgoose-hello": {
       "$ref": "#/$defs/HelloAnswer"
     },
-    "watchy-look-again": {
+    "watchgoose-look-again": {
       "$ref": "#/$defs/Answer6"
     },
-    "watchy-look-again request": {
+    "watchgoose-look-again request": {
       "$ref": "#/$defs/Request5"
     },
-    "watchy-query": {
+    "watchgoose-query": {
       "$ref": "#/$defs/Answer3"
     },
-    "watchy-query request": {
+    "watchgoose-query request": {
       "$ref": "#/$defs/Request2"
     },
-    "watchy-sync": {
+    "watchgoose-sync": {
       "$ref": "#/$defs/Answer4"
     },
-    "watchy-sync request": {
+    "watchgoose-sync request": {
       "$ref": "#/$defs/Request3"
     },
-    "watchy-wait": {
+    "watchgoose-wait": {
       "$ref": "#/$defs/Answer5"
     },
-    "watchy-wait request": {
+    "watchgoose-wait request": {
       "$ref": "#/$defs/Request4"
     },
-    "watchy-watch": {
+    "watchgoose-watch": {
       "$ref": "#/$defs/Answer"
     },
-    "watchy-watch request": {
+    "watchgoose-watch request": {
       "$ref": "#/$defs/Request"
     },
-    "watchy-watch, at the end": {
+    "watchgoose-watch, at the end": {
       "$ref": "#/$defs/Answer2"
     },
-    "watchy_error": {
+    "watchgoose_error": {
       "$ref": "#/$defs/RequestError"
     }
   }

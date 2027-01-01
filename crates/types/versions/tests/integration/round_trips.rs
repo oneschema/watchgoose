@@ -5,7 +5,7 @@ use hegel::{TestCase, generators as gs};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::time::Duration;
-use watchy_types_versions::v1::{
+use watchgoose_types_versions::v1::{
     error::{SystemError, SystemErrorKind},
     hello::HelloAnswer,
     path_status::{PathState, WatchedPath},

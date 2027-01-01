@@ -1,4 +1,4 @@
-$ watchy unwatch
+$ watchgoose unwatch
 [32;1m✓[0m [1m~/project[0m isn't watched any more
-$ watchy stop
-[32;1m✓[0m [1mwatchy[0m has stopped
+$ watchgoose stop
+[32;1m✓[0m [1mwatchgoose[0m has stopped

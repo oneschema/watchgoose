@@ -8,7 +8,7 @@ use std::{
     fs,
     path::Path,
 };
-use watchy_types_versions::{ProtocolVersion, v1::hello::RequestOptions};
+use watchgoose_types_versions::{ProtocolVersion, v1::hello::RequestOptions};
 
 #[derive(Default)]
 struct Golden {
@@ -73,8 +73,8 @@ impl Golden {
 #[test]
 fn the_first_messages_never_change() {
     let mut golden = Golden::default();
-    golden.add("watchy-hello request", &[("watchy-hello".to_owned(),)]);
-    golden.add("watchy-hello", &samples::hello_answers());
+    golden.add("watchgoose-hello request", &[("watchgoose-hello".to_owned(),)]);
+    golden.add("watchgoose-hello", &samples::hello_answers());
     golden.add("refusal", &native_samples::refusals_without_a_common_version());
     golden.check("first-contact", ProtocolVersion::NEWEST_RELEASED.is_some());
 }
@@ -109,20 +109,20 @@ fn add_v1(golden: &mut Golden) {
     golden.add("path-status request", &with_path("path-status"));
     golden.add("path-status", &samples::path_statuses());
 
-    golden.add("watchy-watch request", &native_samples::watch_requests());
-    golden.add("watchy-watch", &native_samples::started_watches());
-    golden.add("watchy-watch, at the end", &native_samples::watch_ends());
-    golden.add("watchy-query request", &native_samples::queries());
-    golden.add("watchy-query", &native_samples::query_results());
-    golden.add("watchy-sync request", &native_samples::syncs());
-    golden.add("watchy-sync", &native_samples::synced());
-    golden.add("watchy-wait request", &native_samples::waits());
-    golden.add("watchy-wait", &native_samples::wait_outcomes());
-    golden.add("watchy-look-again request", &native_samples::look_again());
-    golden.add("watchy-look-again", &native_samples::will_look_again());
+    golden.add("watchgoose-watch request", &native_samples::watch_requests());
+    golden.add("watchgoose-watch", &native_samples::started_watches());
+    golden.add("watchgoose-watch, at the end", &native_samples::watch_ends());
+    golden.add("watchgoose-query request", &native_samples::queries());
+    golden.add("watchgoose-query", &native_samples::query_results());
+    golden.add("watchgoose-sync request", &native_samples::syncs());
+    golden.add("watchgoose-sync", &native_samples::synced());
+    golden.add("watchgoose-wait request", &native_samples::waits());
+    golden.add("watchgoose-wait", &native_samples::wait_outcomes());
+    golden.add("watchgoose-look-again request", &native_samples::look_again());
+    golden.add("watchgoose-look-again", &native_samples::will_look_again());
     golden.add("refusal", &native_samples::refusals());
 
-    golden.add_bser("watchy-watch request", &native_samples::watch_of_odd_path());
+    golden.add_bser("watchgoose-watch request", &native_samples::watch_of_odd_path());
     golden.add_bser("root-status", &samples::statuses_of_odd_paths());
 }
 
@@ -144,7 +144,7 @@ fn a_status_has_none_of_the_fields_that_every_answer_can_have() {
             "protocol_version",
             "version",
             "warning",
-            "watchy_error",
+            "watchgoose_error",
         ] {
             assert_eq!(status.get(name), None, "{status}");
         }

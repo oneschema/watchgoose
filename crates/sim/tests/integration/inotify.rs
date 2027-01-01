@@ -9,7 +9,7 @@ use crate::{
 };
 use hegel::{TestCase, generators as gs};
 use std::{collections::BTreeSet, iter, slice, time::Duration};
-use watchy_core::{
+use watchgoose_core::{
     engine::{CrawlReason, Engine, Limits, LostEvents, SyncMode},
     inotify::Inotify,
     path::RelPath,
@@ -18,7 +18,7 @@ use watchy_core::{
     store::{Store, UnixTime, Visibility, Which},
     uncovered::Uncovered,
 };
-use watchy_sim::{
+use watchgoose_sim::{
     check::Checker,
     dirs::SimDirs,
     fs::{
@@ -193,7 +193,7 @@ fn a_new_directory_that_disappears_keeps_no_watch() {
         let has_failed = world.borrow().log().contains(failure);
         failed_after_watch += usize::from(was_moved && has_failed);
     }
-    assert!(failed_after_watch > 0, "listing `d` fails after watchy has added a watch");
+    assert!(failed_after_watch > 0, "listing `d` fails after gander has added a watch");
 }
 
 #[test]
@@ -227,7 +227,7 @@ fn an_event_from_before_a_watch_was_removed_counts() {
 
 // <llm-prose>
 // For some timings, `out/x` replaces `A` between the stats of `A` and `a`. The sync then
-// appears to have both hard links, even though `A` is stale, and watchy still has to stat
+// appears to have both hard links, even though `A` is stale, and gander still has to stat
 // `b`.
 // </llm-prose>
 #[test]
@@ -577,7 +577,7 @@ fn another_mount_at_a_root_that_gets_a_watch_is_noticed() {
 }
 
 // <llm-prose>
-// With no unmount event, only the mount ID reveals the replacement. Watchy saves the new
+// With no unmount event, only the mount ID reveals the replacement. Gander saves the new
 // ID, so if the sync fails afterward, it must still remember that the root was replaced.
 // </llm-prose>
 #[test]
@@ -813,7 +813,7 @@ fn every_long_step_reads_events() {
 // missed, yet an earlier clock still must not work:
 //
 // - Before the first sync.
-// - When watchy drops hints itself.
+// - When gander drops hints itself.
 // </llm-prose>
 #[test]
 fn a_clock_from_before_any_gap_is_useless() {
@@ -855,7 +855,7 @@ pub fn drop_hints(
 fn a_write_with_the_same_timestamps_after_a_setback_is_noticed() {
     let a_while = LONG_ENOUGH_TO_SETTLE;
     // <llm-prose>
-    // A fast system clock can gain time before watchy looks again, making the setback
+    // A fast system clock can gain time before gander looks again, making the setback
     // appear smaller: 4 seconds a day at 50 ppm, and 43 seconds at 500 ppm.
     // </llm-prose>
     let pauses = [(a_while, 0), (A_DAY, 50), (A_DAY, 500)];
@@ -897,7 +897,7 @@ fn a_write_with_the_same_timestamps_after_a_setback_is_noticed() {
 #[test]
 fn a_change_after_a_setback_isnt_from_before_it() {
     // <llm-prose>
-    // Watchy ignores a setback of 900 milliseconds, yet the result must still be right.
+    // Gander ignores a setback of 900 milliseconds, yet the result must still be right.
     // </llm-prose>
     for setback in [900, 1_400, 5_000, 100_000].map(Duration::from_millis) {
         for changes_first in [false, true] {
@@ -927,7 +927,7 @@ fn a_change_after_a_setback_isnt_from_before_it() {
 #[test]
 fn a_change_after_a_fast_clock_was_set_back_isnt_from_before_it() {
     // <llm-prose>
-    // The system clock gains 43 seconds in a day, so watchy can't detect the 44-second
+    // The system clock gains 43 seconds in a day, so gander can't detect the 44-second
     // setback.
     // </llm-prose>
     for setback in [1, 44, 100].map(Duration::from_secs) {
@@ -1232,7 +1232,7 @@ fn a_check_retries_a_refused_watch_without_a_hint() {
 
 // <llm-prose>
 // `b` keeps the inotify watch from when it was `a`, so its events name `a/new`. Because
-// watchy marks `b` uncovered, it doesn't have to report `b/new`.
+// gander marks `b` uncovered, it doesn't have to report `b/new`.
 // </llm-prose>
 #[test]
 fn a_refused_directory_can_have_events_with_its_old_name() {
@@ -1271,10 +1271,10 @@ fn a_refused_directory_can_have_events_with_its_old_name() {
 //
 // 1. `b` gets the only inotify watch.
 // 2. `a` and `b` swap, moving the watched directory to `a`.
-// 3. They swap back. Until watchy looks at `a` again, it attributes that inotify watch's
+// 3. They swap back. Until gander looks at `a` again, it attributes that inotify watch's
 //    events to `a`.
 //
-// Because watchy marks `b` uncovered, it doesn't have to report `b/new`.
+// Because gander marks `b` uncovered, it doesn't have to report `b/new`.
 // </llm-prose>
 #[test]
 fn a_directory_that_is_refused_later_can_have_events_with_another_name() {
@@ -1282,7 +1282,7 @@ fn a_directory_that_is_refused_later_can_have_events_with_another_name() {
     apply_and_settle(&world, &["root/a", "root/b"].map(|dir| Op::Mkdir(dir.into())));
     let mut checker = Checker::new(&world, inotify);
     // <llm-prose>
-    // Reading events after every path makes watchy forget that `b` held the inotify watch
+    // Reading events after every path makes gander forget that `b` held the inotify watch
     // before `b/new` comes and goes.
     // </llm-prose>
     let limits = Limits { paths_between_events: 1, ..Limits::default() };
@@ -1305,7 +1305,7 @@ fn a_directory_that_is_refused_later_can_have_events_with_another_name() {
 }
 
 // <llm-prose>
-// Watchy knows the directory only as `d` when `e/new` comes and goes, so it reports
+// Gander knows the directory only as `d` when `e/new` comes and goes, so it reports
 // `d/new` (a known limit).
 // </llm-prose>
 #[test]
@@ -1314,7 +1314,7 @@ fn a_directory_that_is_back_can_have_events_with_its_other_name() {
     apply_and_settle(&world, &[Op::Mkdir("root/e".into())]);
     let mut checker = Checker::new(&world, inotify);
     // <llm-prose>
-    // With this limit, watchy forgets `e` held the inotify watch before `e/new` comes and
+    // With this limit, gander forgets `e` held the inotify watch before `e/new` comes and
     // goes.
     // </llm-prose>
     let limits = Limits { paths_between_events: 1, ..Limits::default() };

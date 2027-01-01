@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 
 # <llm-prose>
-# Runs Watchman's own tests against watchy, including the Node.js ones, because
+# Runs Watchman's own tests against watchgoose, including the Node.js ones, because
 # `test_nodejs.py` wraps each one in a Python test. `scripts/watchman-compat.sh` sets up the work
 # directory, and then calls this script.
 #
@@ -136,7 +136,7 @@ def environment(work_dir, temp_dir):
     # <llm-prose>
     # Tests must not talk to the user's own daemon, or pick up the user's settings. So we drop
     # variables such as `WATCHMAN_SOCK`, which points clients at a daemon, and `XDG_STATE_HOME`,
-    # which moves watchy's socket. The empty home directory hides the user's `config.toml`.
+    # which moves watchgoose's socket. The empty home directory hides the user's `config.toml`.
     # </llm-prose>
     env = {
         key: value

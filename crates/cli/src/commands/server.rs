@@ -14,7 +14,7 @@ use crate::{
     value::{Value, add_warning},
 };
 use tracing::info;
-use watchy_types::units::ProcessId;
+use watchgoose_types::units::ProcessId;
 
 pub(super) const COMMANDS: &[Command] = &[
     Command::anyone("version", PathArgument::None, run!(version)),
@@ -34,14 +34,14 @@ const OTHER_CAPABILITIES: &[&str] = &[
     "scm-jj",
     "scm-since",
     "suffix-set",
-    "watchy_directory_changes",
+    "watchgoose_directory_changes",
     "wildmatch",
     "wildmatch-multislash",
 ];
-pub const CONFIG_FIELD: &str = "watchy_config";
+pub const CONFIG_FIELD: &str = "watchgoose_config";
 
 async fn version(_: &mut Session, args: &[Value]) -> Result<Reply, CommandError> {
-    let build = Value::Text(format!("watchy {VERSION}"));
+    let build = Value::Text(format!("watchgoose {VERSION}"));
     let mut answer = response([("buildinfo", build)]);
     let Some(options) = args.get(1) else { return Ok(answer.into()) };
     let options = options.as_object().ok_or_else(|| {

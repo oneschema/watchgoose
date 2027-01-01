@@ -9,9 +9,9 @@
 use std::fs;
 #[cfg(target_os = "macos")]
 use std::{ffi::c_void, ptr};
-use watchy_types::daemon_status::ProcessMemory;
+use watchgoose_types::daemon_status::ProcessMemory;
 #[cfg(target_os = "linux")]
-use watchy_types::units::ByteSize;
+use watchgoose_types::units::ByteSize;
 
 pub const LARGE_LEN: usize = 1024 * 1024;
 

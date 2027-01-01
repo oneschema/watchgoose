@@ -116,7 +116,7 @@ fn a_client_without_new_files_hears_that_git_fails_and_works_again() {
 }
 
 // <llm-prose>
-// Because the client missed a forgotten deletion, watchy can't build a delta from its
+// Because the client missed a forgotten deletion, watchgoose can't build a delta from its
 // clock, but it can still compare the tree with the new merge base.
 // </llm-prose>
 #[test]

@@ -5,9 +5,9 @@ use crate::{
     names::StateName,
     value::{Object, Value},
 };
+use gander::view::Tick;
 use std::collections::BTreeSet;
-use watchy::view::Tick;
-use watchy_types::root_status::{self, StatePhase};
+use watchgoose_types::root_status::{self, StatePhase};
 
 // <llm-prose>
 /// The states of one root, whether entering, asserted, or leaving.

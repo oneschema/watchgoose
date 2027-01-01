@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 
 [profile.default]
-default-filter = 'not (package(watchy-sim) & test(/^exhaustive::.*_exhaustive$/))'
+default-filter = 'not (package(watchgoose-sim) & test(/^exhaustive::.*_exhaustive$/))'
 slow-timeout = { period = "60s", terminate-after = 5 }
 
 # <llm-prose>
@@ -9,7 +9,7 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 # timeout, because the slowest ones take four to five minutes with 12 CPUs of a Ryzen 9 7950X.
 # </llm-prose>
 [[profile.default.overrides]]
-filter = 'package(watchy-sim) & test(/^exhaustive::.*_exhaustive$/)'
+filter = 'package(watchgoose-sim) & test(/^exhaustive::.*_exhaustive$/)'
 threads-required = "num-test-threads"
 slow-timeout = { period = "60s", terminate-after = 15 }
 
@@ -26,8 +26,8 @@ priority = -100
 threads-required = "num-test-threads"
 
 # <llm-prose>
-# Use `--profile long` when you raise WATCHY_TEST_SCALE or WATCHY_EXHAUSTIVE_DEPTH. Such runs can
-# take hours, and this profile never terminates a slow test.
+# Use `--profile long` when you raise WATCHGOOSE_TEST_SCALE or WATCHGOOSE_EXHAUSTIVE_DEPTH. Such
+# runs can take hours, and this profile never terminates a slow test.
 # </llm-prose>
 [profile.long]
 default-filter = 'all()'
@@ -57,5 +57,5 @@ store-success-output = true
 # On a machine with few CPUs, the slowest exhaustive test takes more than 15 minutes.
 # </llm-prose>
 [[profile.release.overrides]]
-filter = 'package(watchy-sim) & test(/^exhaustive::.*_exhaustive$/)'
+filter = 'package(watchgoose-sim) & test(/^exhaustive::.*_exhaustive$/)'
 slow-timeout = { period = "60s", terminate-after = 60 }

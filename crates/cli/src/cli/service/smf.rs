@@ -27,7 +27,7 @@ const PFEXEC: &str = "/usr/bin/pfexec";
 const SVCADM: &str = "/usr/sbin/svcadm";
 const SVCCFG: &str = "/usr/sbin/svccfg";
 const SVCPROP: &str = "/usr/bin/svcprop";
-const SERVICE: &str = "site/watchy/daemon";
+const SERVICE: &str = "site/watchgoose/daemon";
 // <llm-prose>
 /// `svccfg import` truncates longer values without an error.
 // </llm-prose>
@@ -103,7 +103,7 @@ impl Instance {
         // </llm-prose>
         let user = self.user;
         format!(
-            "To see its log, run `tail /var/svc/log/site-watchy-daemon:uid{user}.log`"
+            "To see its log, run `tail /var/svc/log/site-watchgoose-daemon:uid{user}.log`"
         )
     }
 
@@ -201,11 +201,11 @@ impl Instance {
             return Err(format!("`svcprop {fmri}` failed: {}", why.trim_end()));
         }
         let properties = Properties::parse(&String::from_utf8_lossy(&output.stdout));
-        if properties.get("watchy/installed").is_none() {
+        if properties.get("watchgoose/installed").is_none() {
             return Err(format!(
-                "{fmri} wasn't installed by watchy, so watchy doesn't use or change it. To \
-                 replace it, disable it with `pfexec svcadm disable -s {fmri}`, delete it with \
-                 `pfexec svccfg delete {fmri}`, and try again"
+                "{fmri} wasn't installed by watchgoose, so watchgoose doesn't use or \
+                 change it. To replace it, disable it with `pfexec svcadm disable -s \
+                 {fmri}`, delete it with `pfexec svccfg delete {fmri}`, and try again"
             ));
         }
         Ok(Some(properties))
@@ -309,7 +309,7 @@ impl Method {
         format!(
             r#"<?xml version="1.0"?>
 <!DOCTYPE service_bundle SYSTEM "/usr/share/lib/xml/dtd/service_bundle.dtd.1">
-<service_bundle type="manifest" name="watchy">
+<service_bundle type="manifest" name="watchgoose">
   <service name="{SERVICE}" type="service" version="1">
     <instance name="uid{user}" enabled="false">
       <dependency name="multi-user" grouping="require_all" restart_on="none" type="service">
@@ -327,7 +327,7 @@ impl Method {
         <propval name="duration" type="astring" value="child"/>
         <propval name="ignore_error" type="astring" value="core,signal"/>
       </property_group>
-      <property_group name="watchy" type="application">
+      <property_group name="watchgoose" type="application">
         <propval name="installed" type="astring" value="1"/>
       </property_group>
     </instance>
@@ -368,7 +368,7 @@ fn pfexec(args: &[&str]) -> Result<(), String> {
         error += ". Your account needs the rights profile `Service Management`. Ask an \
                   administrator for it";
         if args.contains(&"import") {
-            error += ", or run `watchy start` to use watchy without a service";
+            error += ", or run `watchgoose start` to use watchgoose without a service";
         }
     }
     Err(error)
@@ -469,12 +469,12 @@ mod tests {
             (OsString::from_vec(b"/a\xff".to_vec()), r"/a\xFF"),
             ("a".repeat(MAX_VALUE_LEN - 4).into(), "more than 4095 bytes"),
         ] {
-            let mut settings = settings("/watchy");
+            let mut settings = settings("/watchgoose");
             settings.environment = vec![("PATH", value)];
             let error = Method::new(settings).expect_err("SMF can't store this");
             assert!(error.contains(expected), "{expected}: {error}");
         }
-        let mut settings = settings("/watchy");
+        let mut settings = settings("/watchgoose");
         settings.environment = vec![("PATH", "a".repeat(MAX_VALUE_LEN - 5).into())];
         Method::new(settings).expect("it just fits");
     }

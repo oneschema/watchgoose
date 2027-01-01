@@ -22,7 +22,7 @@ use std::{
     sync::Arc,
     task::{Wake, Waker},
 };
-use watchy_core::{
+use watchgoose_core::{
     errno::Errno,
     kqueue::{KqueueSys, Note, NoteKind, RegistrationId},
 };

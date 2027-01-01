@@ -17,7 +17,7 @@ use std::{
     ops::{Range, RangeInclusive},
 };
 use thiserror::Error;
-use watchy_sys::CaseSensitivity;
+use watchgoose_sys::CaseSensitivity;
 
 // <llm-prose>
 /// PCRE2 fails a match after this many steps, counting again from each position in a name

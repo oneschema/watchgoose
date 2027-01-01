@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Runs watchy against the simulated file system and checks promises P1 to P5 from
+//! Runs gander against the simulated file system and checks promises P1 to P5 from
 //! `docs/design.md`.
 //!
-//! The `check_...` functions here verify watchy and aren't the background checks of
+//! The `check_...` functions here verify gander and aren't the background checks of
 //! `SyncMode::Check`.
 // </llm-prose>
 

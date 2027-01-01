@@ -15,7 +15,7 @@ use std::{
     rc::Rc,
     time::{Duration, Instant},
 };
-use watchy_core::{
+use watchgoose_core::{
     errno::{Errno, ErrnoKind},
     file_watch::{
         DirectoryRule, EventRules, EventsLost, FileEvent, FileEventKind, FilePath,

@@ -10,9 +10,9 @@ use crate::{
     utf8::AcceptedStrings,
     value::Value,
 };
+use gander::{mounts::root_directory, wire::Wire};
 use serde::Serialize;
-use watchy::{mounts::root_directory, wire::Wire};
-use watchy_types::{
+use watchgoose_types::{
     error::{OtherBuild, RequestError, UnsupportedVersion},
     hello::{HelloAnswer, InstanceId, RequestOptions},
     version::{ProtocolVersion, SchemaFingerprint},
@@ -20,7 +20,9 @@ use watchy_types::{
 
 pub async fn hello(session: &mut Session, args: &[Value]) -> Result<Reply, CommandError> {
     if args.len() > 1 {
-        return Err(CommandError::validation("too many arguments for 'watchy-hello'"));
+        return Err(CommandError::validation(
+            "too many arguments for 'watchgoose-hello'",
+        ));
     }
     let start = session.host.start.clone();
     let root = root_directory()
@@ -51,7 +53,7 @@ pub fn refuse_if_replaced(request: &Value, session: &Session) -> Option<Reply> {
         return None;
     }
     let args = request.as_array()?;
-    args.first()?.as_str().filter(|name| name.starts_with("watchy-"))?;
+    args.first()?.as_str().filter(|name| name.starts_with("watchgoose-"))?;
     let InstanceId(ours) = &session.host.start.instance_id;
     let asked = args.get(1)?.as_object()?.get("instance_id")?.as_str()?;
     if asked == ours {
@@ -130,8 +132,8 @@ fn request_options(
 
 fn unsupported(requested: ProtocolVersion) -> Result<Reply, CommandError> {
     let error = format!(
-        "this daemon is watchy {VERSION}, which doesn't speak version {requested} of the protocol. \
-         Send `watchy-hello` to find out which versions it speaks"
+        "this daemon is watchgoose {VERSION}, which doesn't speak version {requested} of \
+         the protocol. Send `watchgoose-hello` to find out which versions it speaks"
     );
     let unsupported =
         UnsupportedVersion { requested, supported: ProtocolVersion::ALL.to_vec() };
@@ -140,8 +142,9 @@ fn unsupported(requested: ProtocolVersion) -> Result<Reply, CommandError> {
 
 fn other_build(details: OtherBuild) -> Result<Reply, CommandError> {
     let error = format!(
-        "this daemon is another development build of watchy {VERSION} than the client, and their \
-         messages differ. Restart the daemon, so that it's from the same build"
+        "this daemon is another development build of watchgoose {VERSION} than the \
+         client, and their messages differ. Restart the daemon, so that it's from the \
+         same build"
     );
     failed(error, &RequestError::OtherBuild(details))
 }
@@ -157,7 +160,7 @@ pub fn typed<T: Serialize>(message: &T) -> Result<Reply, CommandError> {
 
 pub fn failed(error: String, details: &RequestError) -> Result<Reply, CommandError> {
     let details = bser::to_value(details).map_err(cannot_encode)?;
-    Ok(response([("error", Value::Text(error)), ("watchy_error", details)]).into())
+    Ok(response([("error", Value::Text(error)), ("watchgoose_error", details)]).into())
 }
 
 pub fn cannot_encode(error: DecodeError) -> CommandError {

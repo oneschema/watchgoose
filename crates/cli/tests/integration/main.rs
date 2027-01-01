@@ -31,14 +31,14 @@ mod full_crawls;
 mod harness;
 #[cfg(target_os = "linux")]
 #[expect(dead_code)]
-#[path = "../../../watchy/tests/integration/helpers.rs"]
+#[path = "../../../gander/tests/integration/helpers.rs"]
 mod helpers;
 mod install;
 #[cfg(unix)]
 mod lifecycle;
 #[cfg(target_os = "linux")]
 #[expect(dead_code)]
-#[path = "../../../watchy/tests/integration/mirror.rs"]
+#[path = "../../../gander/tests/integration/mirror.rs"]
 mod mirror;
 #[cfg(unix)]
 mod processes;
@@ -65,7 +65,7 @@ mod threads;
 #[cfg(target_os = "linux")]
 mod triggers;
 #[cfg(target_os = "linux")]
-mod watchy;
+mod watchgoose;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]

@@ -21,19 +21,19 @@ use crate::{
     utf8::AcceptedStrings,
     value::Value,
 };
+use gander::{
+    DirectoryFds, RelPath, Uncovered, UnreadablePath,
+    stats::{CheckStatus, JournalUse, PastLoss, RootStats},
+    view::View,
+    wire::Wire,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,
     path::Path,
 };
 use tokio::task::block_in_place;
-use watchy::{
-    DirectoryFds, RelPath, Uncovered, UnreadablePath,
-    stats::{CheckStatus, JournalUse, PastLoss, RootStats},
-    view::View,
-    wire::Wire,
-};
-use watchy_types::{
+use watchgoose_types::{
     limits::{Limit, LimitKind},
     paths::PathBytes,
     root_status::{
@@ -85,13 +85,13 @@ pub fn shared_limit(
         let views = listed.iter().filter_map(|listed| listed.root()?.view().ok());
         Some(Limit {
             kind: LimitKind::InotifyWatches,
-            used_by_watchy: views.map(|view| view.watcher().watches as u64).sum(),
+            used_by_watchgoose: views.map(|view| view.watcher().watches as u64).sum(),
             allowed: InotifyLimit::Watches.allowed(Path::new("/")).ok(),
         })
     } else if cfg!(target_os = "macos") {
         Some(Limit {
             kind: LimitKind::OpenDirectories,
-            used_by_watchy: directory_fds.used() as u64,
+            used_by_watchgoose: directory_fds.used() as u64,
             allowed: Some(directory_fds.limit() as u64),
         })
     } else {
@@ -139,7 +139,7 @@ async fn describe_watched(
     let view = root.view().ok()?;
     let own_limit = stats.watcher.capacity.map(|capacity| Limit {
         kind: LimitKind::PortEvents,
-        used_by_watchy: stats.watcher.watches as u64,
+        used_by_watchgoose: stats.watcher.watches as u64,
         allowed: Some(capacity as u64),
     });
     let losses =

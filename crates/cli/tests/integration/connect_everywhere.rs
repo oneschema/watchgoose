@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Tests what `Watchy::connect` needs from each operating system: sockets or pipes, and
-//! noticing when a client leaves. `connect.rs` tests everything else, only on Linux.
+//! Tests what `Gander::connect_watchgoose` needs from each operating system: sockets or
+//! pipes, and noticing when a client leaves. `connect.rs` tests everything else, only on
+//! Linux.
 // </llm-prose>
 
 use crate::harness::*;
+use gander::{Changes, Error, Query, SyncMode, TargetState};
+#[cfg(unix)]
+use gander::{ConnectError, Gander};
 #[cfg(unix)]
 use rustix::{
     io::ioctl_fionbio,
@@ -28,17 +32,14 @@ use std::{
 #[cfg(unix)]
 use tempfile::TempDir;
 use tokio::{spawn, task::JoinSet, time::timeout};
-use watchy::{Changes, Error, Query, SyncMode, TargetState};
-#[cfg(unix)]
-use watchy::{ConnectError, Watchy};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_program_hears_about_changes_until_the_watch_is_deleted() {
     let daemon = Daemon::start();
     let mut client = daemon.connect();
     let root = watched_root(&mut client);
-    let watchy = connected(&daemon).await;
-    let editor = watchy.watch(&root).await.expect("root watched");
+    let gander = connected(&daemon).await;
+    let editor = gander.watch(&root).await.expect("root watched");
     assert_eq!(editor.path(), root.canonicalize().expect("it exists"));
     let mut results = editor.subscribe(Query::default(), Duration::ZERO);
     results.next().await.expect("query answered");
@@ -62,7 +63,7 @@ async fn a_program_hears_about_changes_until_the_watch_is_deleted() {
     assert_eq!(editor.clock().await, Err(ended.clone()));
     let waited = timeout(limit, waiting).await.expect("the wait ends");
     assert_eq!(waited.expect("no panic"), Err(ended));
-    wait_for_no_roots(&watchy).await;
+    wait_for_no_roots(&gander).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -70,8 +71,8 @@ async fn the_daemon_notices_a_dropped_wait() {
     let daemon = Daemon::start();
     let mut client = daemon.connect();
     let root = temp_root();
-    let watchy = connected(&daemon).await;
-    let editor = watchy.watch(&root).await.expect("root watched");
+    let gander = connected(&daemon).await;
+    let editor = gander.watch(&root).await.expect("root watched");
     let clock = editor.clock().await.expect("query answered");
     let limit = RECEIVE_TIMEOUT;
     wait_until(limit, "only the lease is left", || connections(&mut client) == 2);
@@ -79,7 +80,7 @@ async fn the_daemon_notices_a_dropped_wait() {
     wait_until(limit, "the wait has begun", || connections(&mut client) == 3);
     waiting.abort();
     wait_until(limit, "the wait has ended", || connections(&mut client) == 2);
-    drop(watchy);
+    drop(gander);
     wait_until(limit, "the lease has ended", || connections(&mut client) == 1);
 }
 
@@ -126,20 +127,20 @@ async fn files_and_entries_are_watched_without_the_daemon() {
     let mut client = daemon.connect();
     let root = temp_root();
     let path = root.join("settings");
-    let watchy = connected(&daemon).await;
+    let gander = connected(&daemon).await;
     let unused = connected(&daemon).await;
-    let settings = watchy.watch_file(&path).await.expect("file watched");
-    let entries = watchy.watch_entries(&root).await.expect("directory watched");
+    let settings = gander.watch_file(&path).await.expect("file watched");
+    let entries = gander.watch_entries(&root).await.expect("directory watched");
     let mut changes = settings.subscribe(Duration::ZERO);
     let first = changes.next().await.expect("query answered");
     assert_eq!(first.state, TargetState::Missing);
     let clock = entries.clock().await.expect("query answered");
-    assert_eq!(watchy.roots().await, Ok(Vec::new()));
+    assert_eq!(gander.roots().await, Ok(Vec::new()));
     let limit = RECEIVE_TIMEOUT;
     wait_until(limit, "the program has no lease", || connections(&mut client) == 1);
 
     let _dir = daemon.kill();
-    let error = watchy.watch(&root).await.expect_err("the daemon is gone");
+    let error = gander.watch(&root).await.expect_err("the daemon is gone");
     let Error::DaemonGone { .. } = &error else { panic!("{error:?}") };
     fs::write(&path, "x").expect("file written");
     let hears_of_it = async {
@@ -195,7 +196,7 @@ async fn a_daemon_whose_queue_is_full_is_tried_again() {
         assert!(queued.len() < 1_000, "the queue is full at some point");
     }
 
-    let mut connecting = pin!(Watchy::connect_to(&path));
+    let mut connecting = pin!(Gander::connect_to(&path));
     let first_try = poll_fn(|cx| Poll::Ready(connecting.as_mut().poll(cx))).await;
     assert!(first_try.is_pending(), "it tries again: {first_try:?}");
     for _ in &queued {

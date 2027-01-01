@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tempfile::TempDir;
-use watchy_core::file_watch::{
+use watchgoose_core::file_watch::{
     Answer, FileChange, FileClock, FileKey, FilePath, FileWatchId, FileWatches, Notice,
     Observation, StartedLook, TargetState, Turn,
 };

@@ -3,7 +3,7 @@
 // <llm-prose>
 //! Directory registrations on a macOS kqueue.
 //!
-//! FSEvents can deliver late events and never reports some deleted files, so watchy also
+//! FSEvents can deliver late events and never reports some deleted files, so gander also
 //! registers directories with a kqueue. When a name in a registered directory is created,
 //! deleted, or renamed, the kernel posts a note before that system call returns.
 //!
@@ -35,7 +35,7 @@ pub enum Note {
     },
     // <llm-prose>
     /// Something on this machine was mounted, unmounted, or had its mount options
-    /// changed. Watchy requests this because a mount point gets no note of its own.
+    /// changed. Gander requests this because a mount point gets no note of its own.
     // </llm-prose>
     MountsChanged,
     // <llm-prose>
@@ -53,8 +53,8 @@ pub enum NoteKind {
     // </llm-prose>
     Changed,
     // <llm-prose>
-    /// The directory was renamed, deleted, or replaced. `watchy-sys` also maps notes with
-    /// unknown flags here to be safe.
+    /// The directory was renamed, deleted, or replaced. `watchgoose-sys` also maps notes
+    /// with unknown flags here to be safe.
     // </llm-prose>
     Moved,
     // <llm-prose>
@@ -64,7 +64,7 @@ pub enum NoteKind {
 }
 
 // <llm-prose>
-/// The kqueue interface used by watchy, where `Dir` represents an open directory.
+/// The kqueue interface used by gander, where `Dir` represents an open directory.
 // </llm-prose>
 pub trait KqueueSys<Dir> {
     // <llm-prose>
@@ -119,8 +119,8 @@ pub(crate) struct Registrations<K, D> {
     next_id: RegistrationId,
     fds: DirectoryFds,
     // <llm-prose>
-    /// Hints for directories that watchy _gave up_ by ending their registrations. Ending
-    /// a registration discards unread notes, so watchy still has to look at those
+    /// Hints for directories that gander _gave up_ by ending their registrations. Ending
+    /// a registration discards unread notes, so gander still has to look at those
     /// directories.
     // </llm-prose>
     given_up: Vec<Hint>,
@@ -293,7 +293,7 @@ impl<K: KqueueSys<D>, D> Registrations<K, D> {
                 evidence: Evidence::Names,
             }),
             // <llm-prose>
-            // In the meantime, watchy may have read a different directory at `path`, or a
+            // In the meantime, gander may have read a different directory at `path`, or a
             // new file system that looks like the old one may now be there.
             // </llm-prose>
             NoteKind::Moved | NoteKind::Revoked => {

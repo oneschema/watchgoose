@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Exhaustive tests of watchy against the simulated kernel for Linux, illumos, macOS, and
+//! Exhaustive tests of gander against the simulated kernel for Linux, illumos, macOS, and
 //! Windows.
 //!
 //! Each run sets up a small tree, syncs while files change (the _raced sync_), and syncs
 //! once more. Many runs start with an earlier sync and one change (the _trigger_). The
-//! tests try every sequence of up to `WATCHY_EXHAUSTIVE_DEPTH` changes (2 by default)
+//! tests try every sequence of up to `WATCHGOOSE_EXHAUSTIVE_DEPTH` changes (2 by default)
 //! from a fixed list.
 // </llm-prose>
 
@@ -17,7 +17,7 @@ use std::{
     thread,
     time::Duration,
 };
-use watchy_core::{
+use watchgoose_core::{
     directory_fds::DirectoryFds,
     engine::{Limits, SyncMode},
     fsevents::Fsevents,
@@ -25,7 +25,7 @@ use watchy_core::{
     platform::FileSystem,
     stat::Permissions,
 };
-use watchy_sim::{
+use watchgoose_sim::{
     check::{Checker, SavedRun},
     dirs::{ListedMetadata, ListingRule, SimDirs},
     fs::{CaseRule, Descriptor, FileIds, Op, PortFailure},
@@ -333,7 +333,7 @@ impl Run<'_> {
             checker.round(Vec::new(), self.first_and_last_mode())?;
             let mut world = checker.world().borrow_mut();
             // <llm-prose>
-            // Advancing 40 seconds passes `ports::SETTLE`, after which watchy relies on
+            // Advancing 40 seconds passes `ports::SETTLE`, after which gander relies on
             // events for a path on illumos.
             // </llm-prose>
             world.apply(&Op::AdvanceClock(Duration::from_secs(40)));
@@ -436,7 +436,7 @@ enum Outcome {
     // </llm-prose>
     Redundant,
     // <llm-prose>
-    // A change failed because watchy still held a file handle to the deleted root.
+    // A change failed because gander still held a file handle to the deleted root.
     // Another timing can succeed, so we keep trying them.
     // </llm-prose>
     Refused { changes_left: usize },
@@ -888,8 +888,8 @@ fn explore_windows(volume: Volume) {
 }
 
 fn depth() -> usize {
-    match std::env::var("WATCHY_EXHAUSTIVE_DEPTH") {
-        Ok(depth) => depth.parse().expect("WATCHY_EXHAUSTIVE_DEPTH is a number"),
+    match std::env::var("WATCHGOOSE_EXHAUSTIVE_DEPTH") {
+        Ok(depth) => depth.parse().expect("WATCHGOOSE_EXHAUSTIVE_DEPTH is a number"),
         Err(_) => 2,
     }
 }

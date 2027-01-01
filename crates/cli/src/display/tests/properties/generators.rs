@@ -6,7 +6,7 @@ use hegel::{
     generators::{self as gs, Generator},
 };
 use std::time::Duration;
-use watchy_types::{
+use watchgoose_types::{
     error::{SystemError, SystemErrorKind},
     paths::PathBytes,
     root_status::{

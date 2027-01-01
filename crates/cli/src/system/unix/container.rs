@@ -168,8 +168,8 @@ struct Vantage {
 }
 
 impl Vantage {
-    const ROOT: &str = "watchy_root";
-    const CONTAINER: &str = "watchy_container";
+    const ROOT: &str = "watchgoose_root";
+    const CONTAINER: &str = "watchgoose_container";
 
     fn current() -> Self {
         let container = Container::current().map(|container| container.name);
@@ -198,7 +198,7 @@ impl fmt::Display for Vantage {
         write!(f, "{} ", self.root.0)?;
         match &self.container {
             Some(container) => write!(f, "in the container {container}"),
-            None => f.write_str("outside of any container that watchy recognizes"),
+            None => f.write_str("outside of any container that watchgoose recognizes"),
         }
     }
 }
@@ -222,8 +222,8 @@ pub fn check_vantage(answer: &Value, socket: &Path, warn: Warn) -> Result<(), St
         None => {
             warn(&format!(
                 "the program that listens on {} doesn't say which file system it sees, as a \
-                 daemon of watchy does. It may be another program, or see other files than this \
-                 command. Check which program it is",
+                 daemon of watchgoose does. It may be another program, or see other \
+                 files than this command. Check which program it is",
                 socket.display()
             ));
             Ok(())

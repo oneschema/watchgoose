@@ -8,11 +8,11 @@ use crate::{
     world::System,
 };
 use std::collections::BTreeMap;
-use watchy_core::{engine::SyncMode, path::RelPath, uncovered::Uncovered};
+use watchgoose_core::{engine::SyncMode, path::RelPath, uncovered::Uncovered};
 
 impl<P: SimPlatform> Checker<P> {
     // <llm-prose>
-    /// Because watchy rereads everything under a replaced directory, what matters for its
+    /// Because gander rereads everything under a replaced directory, what matters for its
     /// descendants is whether the topmost replaced directory is covered.
     // </llm-prose>
     pub(super) fn is_left_to_check(
@@ -63,7 +63,7 @@ impl<P: SimPlatform> Checker<P> {
             ) => !is_same_file,
             // <llm-prose>
             // With `UnreportedDeletes`, only deletions have no event, so only a deleted
-            // name can be out of date. Because the journal records every deletion, watchy
+            // name can be out of date. Because the journal records every deletion, gander
             // still finds the deletion while reading the journal.
             // </llm-prose>
             Some(Uncovered::UnreportedDeletes) => {
@@ -79,7 +79,7 @@ impl<P: SimPlatform> Checker<P> {
         let is_first_uncovered = match uncovered(first) {
             Some(Uncovered::UnreportedDeletes) => !reads_journal && is_same_file,
             // <llm-prose>
-            // Watchy also assigns `SeveralLinks` when a new file reuses the inode number
+            // Gander also assigns `SeveralLinks` when a new file reuses the inode number
             // of an old file with several links. Writes to the new file still generate
             // events unless it is mounted there.
             // </llm-prose>
@@ -188,7 +188,7 @@ impl<P: SimPlatform> Checker<P> {
                     self.store.get(path).is_some_and(|state| state.error().is_some())
                 }
                 // <llm-prose>
-                // Inode numbers can be reused, and watchy can't tell.
+                // Inode numbers can be reused, and gander can't tell.
                 // </llm-prose>
                 Uncovered::SeveralLinks => {
                     world.ever_linked.iter().any(|file| file.ino == entry.ino)

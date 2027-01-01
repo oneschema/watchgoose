@@ -23,10 +23,10 @@ use std::{
     time::Duration,
 };
 
-const UNIT_NAME: &str = "watchy.service";
+const UNIT_NAME: &str = "watchgoose.service";
 const NO_SESSION: &str = ". XDG_RUNTIME_DIR isn't set. Log in as this user directly, instead of \
                           with `su` or `sudo`, and try again";
-const LOG: &str = "To see its log, run `journalctl --user --unit=watchy.service`";
+const LOG: &str = "To see its log, run `journalctl --user --unit=watchgoose.service`";
 
 pub fn install(location: &Location) -> Result<ServicePart, String> {
     check_location(location)?;
@@ -142,8 +142,8 @@ impl Service {
     }
 
     // <llm-prose>
-    /// Returns `false` for a unit that isn't ours, because `watchy stop` can still ask
-    /// its daemon to stop.
+    /// Returns `false` for a unit that isn't ours, because `watchgoose stop` can still
+    /// ask its daemon to stop.
     // </llm-prose>
     fn stop_installed(self) -> Result<bool, String> {
         let Ok(Some(service)) = self.find_installed() else { return Ok(false) };
@@ -161,9 +161,10 @@ impl Service {
         match fs::read(&self.unit) {
             Ok(contents) if contents.starts_with(MARKER.as_bytes()) => Ok(Some(contents)),
             Ok(_) => Err(format!(
-                "{unit} wasn't installed by watchy, so watchy doesn't use or change it. To start \
-                 it, run `systemctl --user start {UNIT_NAME}`. To replace it, disable it with \
-                 `systemctl --user disable --now {UNIT_NAME}`, delete it, and try again"
+                "{unit} wasn't installed by watchgoose, so watchgoose doesn't use or \
+                 change it. To start it, run `systemctl --user start {UNIT_NAME}`. To \
+                 replace it, disable it with `systemctl --user disable --now \
+                 {UNIT_NAME}`, delete it, and try again"
             )),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(format!("can't read the unit {unit}: {error}")),
@@ -179,8 +180,8 @@ impl Service {
         if !self.is_loaded_unless_foreign()? {
             return Err(format!(
                 "systemd doesn't load the unit {}. Its user manager needs the same \
-                 XDG_CONFIG_HOME as this shell. To use watchy without a service, run `watchy \
-                 uninstall`, and then `watchy start`",
+                 XDG_CONFIG_HOME as this shell. To use watchgoose without a service, run \
+                 `watchgoose uninstall`, and then `watchgoose start`",
                 self.unit.display()
             ));
         }
@@ -213,10 +214,10 @@ impl Service {
         let ours = canonicalize(&self.unit).ok();
         if !loaded.is_empty() && canonicalize(Path::new(&loaded)).ok() != ours {
             return Err(format!(
-                "systemd uses {loaded} for {UNIT_NAME}, not {}. If you installed it with watchy, \
-                 run this again from the shell that you installed it from. Otherwise, disable it \
-                 with `systemctl --user disable --now {UNIT_NAME}`, and remove it with whatever \
-                 installed it",
+                "systemd uses {loaded} for {UNIT_NAME}, not {}. If you installed it with \
+                 watchgoose, run this again from the shell that you installed it from. \
+                 Otherwise, disable it with `systemctl --user disable --now \
+                 {UNIT_NAME}`, and remove it with whatever installed it",
                 self.unit.display()
             ));
         }
@@ -259,7 +260,7 @@ mod tests {
         thread,
     };
     use tempfile::TempDir;
-    use watchy_types::units::ProcessId;
+    use watchgoose_types::units::ProcessId;
 
     const SYSTEMCTL: &str = r#"#!/bin/sh
 cd "${0%/*}" || exit 9
@@ -273,7 +274,7 @@ case "$2" in
             elif [ -e activating ]; then echo activating
             else echo inactive; fi
         elif [ -e fragment ]; then cat fragment
-        elif [ -e config/watchy.service ]; then echo "$PWD/config/watchy.service"; fi ;;
+        elif [ -e config/watchgoose.service ]; then echo "$PWD/config/watchgoose.service"; fi ;;
     start | enable) [ -e crash ] || touch active ;;
     disable | stop) rm -f active activating ;;
 esac
@@ -348,10 +349,10 @@ esac
     }
 
     const RELOAD: &str = "daemon-reload";
-    const ENABLE: &str = "enable --now watchy.service";
-    const START: &str = "start watchy.service";
-    const STOP: &str = "stop watchy.service";
-    const DISABLE: &str = "disable --now watchy.service";
+    const ENABLE: &str = "enable --now watchgoose.service";
+    const START: &str = "start watchgoose.service";
+    const STOP: &str = "stop watchgoose.service";
+    const DISABLE: &str = "disable --now watchgoose.service";
 
     fn rendered(rest: &str) -> String {
         format!("{MARKER}. {rest}\n")
@@ -372,7 +373,7 @@ esac
         assert_eq!(systemd.calls(), [RELOAD, ENABLE]);
 
         let error = systemd.install(&rendered("2")).expect_err("it's installed already");
-        assert!(error.contains("run `watchy uninstall`"), "{error}");
+        assert!(error.contains("run `watchgoose uninstall`"), "{error}");
         assert_eq!(systemd.unit().as_ref(), Some(&unit));
 
         assert_eq!(systemd.service.uninstall(), Ok(true));
@@ -393,14 +394,17 @@ esac
             systemd.start_installed(),
         ] {
             let error = used.expect_err("the unit isn't ours");
-            assert!(error.contains("wasn't installed by watchy"), "{error}");
+            assert!(error.contains("wasn't installed by watchgoose"), "{error}");
         }
         assert_eq!(systemd.unit().as_deref(), Some("[Unit]\n"));
 
         fs::remove_file(&systemd.service.unit).expect("file removed");
         fs::write(systemd.path("fragment"), "/etc/passwd").expect("file written");
         let error = systemd.install(&rendered("")).expect_err("there is another unit");
-        assert!(error.contains("systemd uses /etc/passwd for watchy.service"), "{error}");
+        assert!(
+            error.contains("systemd uses /etc/passwd for watchgoose.service"),
+            "{error}"
+        );
         assert_eq!(systemd.unit(), None);
         assert_eq!(systemd.calls(), [""; 0]);
     }
@@ -484,7 +488,7 @@ esac
         assert_eq!(systemd.start_installed(), Ok(false), "that unit is gone");
         fs::write(&other, "[Unit]\n").expect("file written");
         let error = systemd.start_installed().expect_err("the unit isn't ours");
-        assert!(error.contains("wasn't installed by watchy"), "{error}");
+        assert!(error.contains("wasn't installed by watchgoose"), "{error}");
         assert_eq!(systemd.calls(), [""; 0]);
         fs::write(&other, rendered("")).expect("file written");
         assert_eq!(systemd.start_installed(), Ok(true));
@@ -500,7 +504,7 @@ esac
         fs::write(systemd.path("fragment"), unit).expect("file written");
         let error = systemd.service.uninstall().expect_err("systemd has the service");
         assert!(
-            error.contains("`systemctl --user disable --now watchy.service`"),
+            error.contains("`systemctl --user disable --now watchgoose.service`"),
             "{error}"
         );
         assert!(error.contains("`systemctl --user daemon-reload`"), "{error}");
@@ -514,7 +518,7 @@ esac
         assert_eq!(systemd.install(&rendered("")), Ok(true));
         systemd.set("fail-daemon-reload");
         let error = systemd.service.uninstall().expect_err("systemd can't reload");
-        assert!(error.contains("watchy.service was deleted"), "{error}");
+        assert!(error.contains("watchgoose.service was deleted"), "{error}");
         assert!(error.ends_with("run `systemctl --user daemon-reload`"), "{error}");
         assert_eq!(systemd.unit(), None);
     }
@@ -524,8 +528,7 @@ esac
         let systemd = Systemd::new();
         systemd.set("fail-enable");
         let error = systemd.install(&rendered("")).expect_err("it can't start");
-        let failed =
-            "`systemctl --user enable --now watchy.service` failed: enable went wrong";
+        let failed = "`systemctl --user enable --now watchgoose.service` failed: enable went wrong";
         assert!(error.starts_with(failed), "{error}");
         assert!(error.ends_with("\n\nThe service isn't installed"), "{error}");
         assert_eq!(systemd.unit(), None);
@@ -535,7 +538,7 @@ esac
         let error = systemd.install(&rendered("")).expect_err("it can't start");
         assert!(error.contains("enable went wrong"), "{error}");
         assert!(error.contains("disable went wrong"), "{error}");
-        assert!(error.ends_with("run `watchy uninstall`"), "{error}");
+        assert!(error.ends_with("run `watchgoose uninstall`"), "{error}");
         systemd.unset("fail-disable");
         assert_eq!(systemd.service.uninstall(), Ok(true));
         assert_eq!(systemd.unit(), None);
@@ -547,7 +550,10 @@ esac
         systemd.set("crash");
         let error = systemd.install(&rendered("")).expect_err("the daemon has ended");
         assert!(error.contains("its daemon has ended"), "{error}");
-        assert!(error.contains("`journalctl --user --unit=watchy.service`"), "{error}");
+        assert!(
+            error.contains("`journalctl --user --unit=watchgoose.service`"),
+            "{error}"
+        );
         assert_eq!(systemd.unit(), None);
     }
 
@@ -579,7 +585,7 @@ esac
     #[test]
     fn without_systemd_other_ways_are_suggested() {
         let service = Service {
-            unit: "/no/such/directory/watchy.service".into(),
+            unit: "/no/such/directory/watchgoose.service".into(),
             systemctl: "/no/such/program".into(),
         };
         let nowhere = Path::new("/no/such/directory/file");
@@ -594,6 +600,6 @@ esac
         systemd.service.systemctl = "/no/such/program".into();
         let error = systemd.start_installed().expect_err("the service can't be started");
         assert!(error.contains("can't find `systemctl`"), "{error}");
-        assert!(!error.contains("watchy start"), "{error}");
+        assert!(!error.contains("watchgoose start"), "{error}");
     }
 }

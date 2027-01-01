@@ -5,6 +5,7 @@ use etcetera::{
     BaseStrategy,
     base_strategy::{Windows, Xdg},
 };
+use gander::{FileId, Timestamp};
 use std::{
     fs::{File, OpenOptions},
     io,
@@ -12,8 +13,7 @@ use std::{
     path::{Component, Path, PathBuf, Prefix},
 };
 use thiserror::Error;
-use watchy::{FileId, Timestamp};
-use watchy_sys::{
+use watchgoose_sys::{
     absolute, stat_file,
     windows::security::{Descriptor, Sid, create_dir, is_administrator, known_folder},
 };
@@ -95,12 +95,12 @@ fn default_state_dir() -> io::Result<PathBuf> {
     if is_administrator()? {
         administrator_dir()
     } else {
-        Ok(Windows::new().map_err(io::Error::other)?.cache_dir().join("watchy"))
+        Ok(Windows::new().map_err(io::Error::other)?.cache_dir().join("watchgoose"))
     }
 }
 
 fn administrator_dir() -> io::Result<PathBuf> {
-    let name = format!("watchy-{}", Sid::user()?.as_str());
+    let name = format!("watchgoose-{}", Sid::user()?.as_str());
     Ok(known_folder(&FOLDERID_ProgramData)?.join(name))
 }
 
@@ -176,8 +176,9 @@ pub enum StateDirError {
     )]
     WrongOwner { dir: PathBuf, theirs: Sid, ours: Sid },
     #[error(
-        "the permissions of {} aren't the ones that watchy sets, so others may be able to change \
-         the files in it. Look at what is in there, remove the directory, and try again",
+        "the permissions of {} aren't the ones that watchgoose sets, so others may be \
+         able to change the files in it. Look at what is in there, remove the directory, \
+         and try again",
         dir.display()
     )]
     WrongPermissions { dir: PathBuf },
@@ -298,7 +299,7 @@ mod tests {
         fs,
         time::{Duration, UNIX_EPOCH},
     };
-    use watchy_types::units::ProcessId;
+    use watchgoose_types::units::ProcessId;
 
     #[test]
     fn others_can_read_the_process_id_in_a_lock_file() {

@@ -25,7 +25,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use watchy_core::{
+use watchgoose_core::{
     dirs::{DirSys, Entry, EventSupport, Found, Mount, MountId},
     errno::Errno,
     inotify::{InotifyEvent, InotifySys, MountRead, Wd},
@@ -403,7 +403,7 @@ fn unescape_octal(mut text: &[u8]) -> Vec<u8> {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
-    use watchy_core::stat::FileKind;
+    use watchgoose_core::stat::FileKind;
 
     #[test]
     fn lookups_never_follow_a_symlink() {
@@ -480,7 +480,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_system_that_watchy_does_not_know_is_not_trusted() {
+    fn a_file_system_that_gander_does_not_know_is_not_trusted() {
         let mut dirs = LinuxDirs::new(PathBuf::from("/proc"));
         let root = dirs.open_root().expect("the root is there");
         assert_eq!(dirs.event_support(&root), Ok(EventSupport::Partial));

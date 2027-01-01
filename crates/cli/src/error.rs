@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use gander::Errno;
 use std::fmt::Display;
 use thiserror::Error;
-use watchy::Errno;
-use watchy_scm::ScmError;
+use watchgoose_scm::ScmError;
 
 // <llm-prose>
 /// A command failure whose `Display` text becomes the `error` field of the answer.

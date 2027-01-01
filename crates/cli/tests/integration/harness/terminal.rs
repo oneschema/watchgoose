@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::watchy;
+use super::watchgoose;
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use std::{
     fs::File,
@@ -10,7 +10,7 @@ use std::{
 };
 
 pub fn terminal_tool(dir: &Path) -> Command {
-    let mut command = watchy(dir);
+    let mut command = watchgoose(dir);
     command.env("LC_ALL", "C.UTF-8").env("TERM", "xterm").env_remove("NO_COLOR");
     command
 }

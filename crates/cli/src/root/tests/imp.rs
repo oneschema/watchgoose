@@ -28,6 +28,9 @@ use crate::{
     utf8::AcceptedStrings,
     value::Value,
 };
+use gander::{
+    Errno, ErrnoKind, Error as LibraryError, RelPath, SyncMode, Wait, view::Tick,
+};
 use rustix::io::Errno as RawErrno;
 use std::{
     fs::{self, FileTimes},
@@ -41,9 +44,6 @@ use std::{
 };
 use tokio::{select, task::yield_now, time::timeout};
 use tokio_util::sync::CancellationToken;
-use watchy::{
-    Errno, ErrnoKind, Error as LibraryError, RelPath, SyncMode, Wait, view::Tick,
-};
 
 #[test]
 fn a_timeout_covers_waiting_for_the_library() {
@@ -172,8 +172,8 @@ impl LinkedFile {
 }
 
 // <llm-prose>
-// Two hard links make `file` uncovered so watchy runs background checks, and an active
-// `wait` ensures another check is always scheduled.
+// Two hard links make `file` uncovered so watchgoose runs background checks, and an
+// active `wait` ensures another check is always scheduled.
 // </llm-prose>
 #[test]
 fn the_status_says_when_the_next_check_is_due() {
@@ -191,7 +191,7 @@ fn the_status_says_when_the_next_check_is_due() {
         }
         root.status().await
     });
-    let checks = status.as_object().and_then(|status| status.get("watchy_checks"));
+    let checks = status.as_object().and_then(|status| status.get("watchgoose_checks"));
     let checks = checks.and_then(Value::as_object).expect("the root is watched");
     for name in ["last_took_ms", "ms_since_last", "ms_until_next"] {
         assert!(checks[name].as_unsigned().is_some(), "{name}: {checks:?}");
@@ -294,9 +294,9 @@ fn a_query_ends_when_its_client_leaves() {
     let test = TestRoot::new();
     let root = &test.root;
     // <llm-prose>
-    // Watchy distrusts timestamps under two seconds old, so a new root can be reported as
-    // changed again during that window. That would wake the query below and hide a bug
-    // where a sleeping query ignores its client leaving.
+    // Watchgoose distrusts timestamps under two seconds old, so a new root can be
+    // reported as changed again during that window. That would wake the query below and
+    // hide a bug where a sleeping query ignores its client leaving.
     // </llm-prose>
     let quiet =
         Settle { period: Duration::from_secs(3), timeout: Duration::from_secs(60) };
@@ -581,8 +581,8 @@ fn a_daemon_that_exits_unwatches_its_roots() {
 #[test]
 fn a_setting_makes_every_query_crawl() {
     for (config, chosen) in [
-        (r#"{"watchy_always_crawl": false}"#, SyncMode::Normal),
-        (r#"{"watchy_always_crawl": true}"#, SyncMode::Crawl),
+        (r#"{"watchgoose_always_crawl": false}"#, SyncMode::Normal),
+        (r#"{"watchgoose_always_crawl": true}"#, SyncMode::Crawl),
     ] {
         let test = TestRoot::with_config(config);
         let root = &test.root;

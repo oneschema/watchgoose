@@ -15,7 +15,7 @@ use std::{
     collections::{BTreeSet, VecDeque},
     time::Duration,
 };
-use watchy_core::{
+use watchgoose_core::{
     dirs::{DirSys, Entry, EventSupport, Found, Mount},
     errno::Errno,
     path::{Name, RelPath},
@@ -38,7 +38,7 @@ pub enum ListingRule {
 pub enum ListedMetadata {
     None,
     // <llm-prose>
-    /// Includes metadata only for regular files. This models watchy's macOS listing,
+    /// Includes metadata only for regular files. This models gander's macOS listing,
     /// where metadata for other kinds might not match a stat.
     // </llm-prose>
     Files,
@@ -112,7 +112,7 @@ impl DirSys for SimDirs {
         world.looks.stats += 1;
         let mount = (!world.hides_mounts).then_some(dir.mount);
         // <llm-prose>
-        // On macOS, watchy opens directories with `O_EVTONLY`, and a deleted directory
+        // On macOS, gander opens directories with `O_EVTONLY`, and a deleted directory
         // can't be statted through such a file descriptor. This also fails for a root
         // from `open_root`, even though the real one doesn't use `O_EVTONLY`.
         // </llm-prose>
@@ -249,7 +249,7 @@ impl DirReader {
 
     // <llm-prose>
     // We track returned entries instead of an index because deleting an entry in `SimFs`
-    // shifts later entries, and watchy treats a skipped name as deleted.
+    // shifts later entries, and gander treats a skipped name as deleted.
     // </llm-prose>
     fn next_entry(&mut self, fs: &SimFs) -> Option<(Name, Ino)> {
         if let Some(frozen) = &mut self.frozen {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! A simulated kernel and file system for testing `watchy-core`.
+//! A simulated kernel and file system for testing `watchgoose-core`.
 // </llm-prose>
 
 pub mod check;

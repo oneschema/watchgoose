@@ -3,7 +3,7 @@
 # Queries, expressions, and fields
 
 You can query a watched directory tree for all matching files, or only those that changed since an
-earlier response. In watchy, a watched directory tree is called a _root_.
+earlier response. In watchgoose, a watched directory tree is called a _root_.
 
 ## Example
 
@@ -29,27 +29,27 @@ If a file changed, the daemon responds with:
 }
 ```
 
-Before responding, watchy updates its in-memory view of the root (called a _sync_).
+Before responding, watchgoose updates its in-memory view of the root (called a _sync_).
 
 Some notes on `files`:
 
 - If you request only one field, `files` is a list of values instead of objects. For example,
   `"fields": ["name"]` returns `"files": ["src/lib.rs"]`.
-- Watchy never lists the watched root itself in `files`.
+- Watchgoose never lists the watched root itself in `files`.
 
 ## Clocks and complete lists { #clocks }
 
 Each response includes a _clock_, which marks a position in one watch's history. After successfully
-processing a response, save the new clock value to move your logical position forward. Watchy can
-list a file again even if it hasn't changed. If you inspect the disk yourself, see
-[Architecture and guarantees](../guarantees.md#disk-clients).
+processing a response, save the new clock value to move your logical position forward. Watchgoose
+can list a file again even if it hasn't changed. If you inspect the disk yourself, see [Architecture
+and guarantees](../guarantees.md#disk-clients).
 
 To handle the response, use the following fields:
 
 - **`"is_fresh_instance": false`.** Update your file list. Add or update paths with
   `"exists": true`, and remove paths with `"exists": false`.
 - **`"is_fresh_instance": true`.** Replace your file list with `files`. Queries relative to a
-  [merge base](#scm) work differently. Watchy can return a complete list even when you pass
+  [merge base](#scm) work differently. Watchgoose can return a complete list even when you pass
   `since`, for example after a daemon restart or dropped events.
 - **`"is_fresh_instance": true` with `"empty_on_fresh_instance": true`.** Read the directory tree
   yourself, because `files` is left empty.
@@ -57,8 +57,8 @@ To handle the response, use the following fields:
   [unreadable directory](../troubleshooting.md#unreadable) or non-UTF-8 file names.
 - **`error`.** Keep your old clock, because the query failed.
 
-To let watchy remember your logical position, use a _named cursor_ with `n:`, such as `n:name`, as
-`since`. There can be up to 1,024 named cursors per root. Note that you cannot rewind a named
+To let watchgoose remember your logical position, use a _named cursor_ with `n:`, such as `n:name`,
+as `since`. There can be up to 1,024 named cursors per root. Note that you cannot rewind a named
 cursor, so if your processing can fail, use a logical clock instead.
 
 In `query`, you can also pass a Unix timestamp as `since`, which includes all changes from that
@@ -66,15 +66,15 @@ second.
 
 ## Generators and options { #generators }
 
-Before evaluating `expression`, watchy selects a starting set of files using one or more
+Before evaluating `expression`, watchgoose selects a starting set of files using one or more
 _generators_.
 
 Combining `since` with another generator returns the union of their results. For example, `since`
 with `glob` returns all changed files **and** all files matching the glob. To filter changed files,
 use `expression` instead.
 
-In [subscriptions](commands.md#subscriptions), watchy ignores `path`, `glob`, and `suffix`. In
-[triggers](commands.md#triggers), watchy refuses them.
+In [subscriptions](commands.md#subscriptions), watchgoose ignores `path`, `glob`, and `suffix`. In
+[triggers](commands.md#triggers), watchgoose refuses them.
 
 | Generator | Value | Notes |
 | --- | --- | --- |
@@ -91,12 +91,12 @@ Query options:
 | `fields` | Fields to return for each file (default: `name`, `exists`, `new`, `size`, `mode`). |
 | `relative_root` | Subdirectory that returned paths and patterns are relative to. |
 | `case_sensitive` | Whether name matching is case sensitive (defaults to the root volume's case sensitivity). |
-| `sync_timeout` | How long to wait for the sync, in ms (default: 60,000). If the timeout expires, the query fails, though reading file contents can still take longer. To skip the sync and use watchy's current view, pass `0`. The response may then be out of date. |
+| `sync_timeout` | How long to wait for the sync, in ms (default: 60,000). If the timeout expires, the query fails, though reading file contents can still take longer. To skip the sync and use watchgoose's current view, pass `0`. The response may then be out of date. |
 | `settle_period`, `settle_timeout` | Wait until nothing changes for `settle_period` ms, up to `settle_timeout` ms. Pass both together. |
 | `empty_on_fresh_instance` | Return an empty `files` list when `is_fresh_instance` is `true`. |
 | `omit_changed_files` | Leave out changed files and return only the clock and `is_fresh_instance`. |
 | `request_id` | String recorded in the daemon's log. |
-| `dedup_results` | Accepted, though watchy already lists each path once. |
+| `dedup_results` | Accepted, though watchgoose already lists each path once. |
 | `bench`, `lock_timeout`, `fail_if_no_saved_state`, `always_include_directories`, `scope_fresh_instance_threshold` | Accepted for Watchman compatibility, with no effect. |
 
 ## Expression terms { #terms }
@@ -157,10 +157,10 @@ Say you track regular files with `["type", "f"]` and `foo` becomes a directory:
 + foo/bar.rs
 ```
 
-Watchy reports `foo` with `"exists": false` so you know to remove it from your list. Watchy can
-also report `"exists": false` for a path that wasn't in your list.
+Watchgoose reports `foo` with `"exists": false` so you know to remove it from your list. Watchgoose
+can also report `"exists": false` for a path that wasn't in your list.
 
-Watchy omits paths that stopped matching in these cases:
+Watchgoose omits paths that stopped matching in these cases:
 
 - You didn't request the `exists` field.
 - Your expression includes the `exists` term.
@@ -180,7 +180,7 @@ merge base:
 }]
 ```
 
-Watchy responds with:
+Watchgoose responds with:
 
 ```json
 {
@@ -223,12 +223,12 @@ Some notes:
 - The daemon runs `git` and `jj` from its `PATH`. If resolving the merge base fails, a `query`
   returns an error, while an existing subscription keeps the previous merge base and includes a
   `warning`.
-- In a subscription, watchy checks for a new merge base only when something in the root changes, so
-  a `git push` alone isn't noticed until a later change. In a `query`, watchy always checks.
+- In a subscription, watchgoose checks for a new merge base only when something in the root changes,
+  so a `git push` alone isn't noticed until a later change. In a `query`, watchgoose always checks.
 - If Git converts line endings, every converted file is listed, even if you haven't changed it. To
   avoid this, turn off the conversion with `git config core.autocrlf false`, and check out the files
   again. Files that are converted because of `.gitattributes`, and files in Git LFS, are still
   listed.
-- Watchy lists new and deleted directories as well as files. To list only files, add
+- Watchgoose lists new and deleted directories as well as files. To list only files, add
   `["type", "f"]` to your expression.
 - Mercurial and Sapling aren't supported.

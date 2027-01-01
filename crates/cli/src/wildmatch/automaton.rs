@@ -12,7 +12,7 @@ use regex_automata::{
     util::primitives::StateID,
 };
 use std::{cell::Cell, rc::Rc};
-use watchy_sys::CaseSensitivity;
+use watchgoose_sys::CaseSensitivity;
 
 // <llm-prose>
 /// When a pattern's DFA cache reaches this limit, `regex_automata` clears it and keeps

@@ -8,7 +8,7 @@ use crate::{
 };
 use hegel::{TestCase, generators as gs};
 use std::{slice, time::Duration};
-use watchy_core::{
+use watchgoose_core::{
     directory_fds::DirectoryFds,
     engine::{EngineMistake, Limits, SyncMode},
     errno::Errno,
@@ -17,7 +17,7 @@ use watchy_core::{
     stat::{FileKind, Ino, Permissions},
     store::Visibility,
 };
-use watchy_sim::{
+use watchgoose_sim::{
     check::{Checker, coverage::looks_at},
     client::Plan,
     dirs::{ListedMetadata, ListingRule},
@@ -54,7 +54,7 @@ fn windows_keeps_its_promises(tc: TestCase) {
 }
 
 // <llm-prose>
-// `Mkdir("root")` fails here because watchy still holds the deleted root open. So `root/b`
+// `Mkdir("root")` fails here because gander still holds the deleted root open. So `root/b`
 // is a directory when it is renamed, and without that failure it would be a file.
 // </llm-prose>
 #[test]
@@ -341,7 +341,7 @@ fn settle<P: SimPlatform>(checker: &mut Checker<P>) -> Result<(), String> {
     // 1. After a day, no directory timestamp is in the future, though system clock drift
     //    over a day can look like a setback and make every association settle again.
     // 2. The second check can find that the kernel never created an association, so
-    //    watchy creates one that also has to settle.
+    //    gander creates one that also has to settle.
     // 3. By the third check, nothing is left to settle.
     // </llm-prose>
     for time in [A_DAY, LONG_ENOUGH_TO_SETTLE, LONG_ENOUGH_TO_SETTLE] {
@@ -374,12 +374,12 @@ pub struct Scenario {
     pub queue_limit: usize,
     pub watch_limit: usize,
     // <llm-prose>
-    /// Watchy never relies on events without `/proc`, because it can't verify which file
+    /// Gander never relies on events without `/proc`, because it can't verify which file
     /// `port_associate` is watching.
     // </llm-prose>
     pub has_proc: bool,
     // <llm-prose>
-    /// Watchy crawls on every query without illumos's failed memory allocation counter,
+    /// Gander crawls on every query without illumos's failed memory allocation counter,
     /// because some lost events go undetected.
     // </llm-prose>
     pub has_counter: bool,
@@ -391,7 +391,7 @@ pub struct Scenario {
     // </llm-prose>
     pub failing_watches: usize,
     // <llm-prose>
-    /// Zero leaves watchy without a kqueue on macOS.
+    /// Zero leaves gander without a kqueue on macOS.
     // </llm-prose>
     pub directory_fds: usize,
     // <llm-prose>
@@ -445,7 +445,7 @@ impl Scenario {
         // <llm-prose>
         // `Changes::is_unreported_rename` can miss a case-only directory rename, because
         // its file system can have a file where the simulated one has a directory. For
-        // example, only the simulated one knows that watchy's handle keeps a deleted
+        // example, only the simulated one knows that gander's handle keeps a deleted
         // root's path taken.
         // </llm-prose>
         world.windows.refuses_case_renames_of_dirs = true;
@@ -503,7 +503,7 @@ pub struct Round {
     /// When true, the round advances the system clock by 40 seconds and runs a check
     /// first.
     ///
-    /// Otherwise, recent changes make watchy report most files regardless, so metadata
+    /// Otherwise, recent changes make gander report most files regardless, so metadata
     /// comparison is rarely tested. On illumos, this also lets associations settle.
     // </llm-prose>
     starts_quiet: bool,
@@ -562,7 +562,7 @@ pub const MACOS: Abilities =
 const MACOS_IGNORING_CASE: Abilities = Abilities { case: CaseRule::Insensitive, ..MACOS };
 
 // <llm-prose>
-// Windows has no call to swap two names, and watchy treats mounted volumes there as
+// Windows has no call to swap two names, and gander treats mounted volumes there as
 // leaves.
 // </llm-prose>
 const WINDOWS: Abilities = Abilities {
@@ -577,7 +577,7 @@ const WINDOWS: Abilities = Abilities {
 // --- Drawing a scenario ---
 
 // <llm-prose>
-/// Watchy accepts Windows roots only on local volumes.
+/// Gander accepts Windows roots only on local volumes.
 // </llm-prose>
 #[hegel::composite]
 pub fn windows_scenarios(tc: &TestCase) -> Scenario {
@@ -833,7 +833,7 @@ impl<'a> Changes<'a> {
             48 if self.abilities.can_roll_back => Op::RollBack,
             42 | 43 => Op::SetMtimeAhead(self.existing(), self.clock_step()),
             // <llm-prose>
-            // Scenarios jump the system clock in only one direction because watchy can't
+            // Scenarios jump the system clock in only one direction because gander can't
             // detect jumping back and then ahead between syncs (a known limit). Fast
             // system clocks get larger setbacks because a small one could let them catch
             // up.
@@ -925,7 +925,7 @@ impl<'a> Changes<'a> {
 
     // <llm-prose>
     // Random ops rarely move a directory away and back in the right order while a client
-    // looks at it. Advancing the system clock first keeps watchy from reporting the file
+    // looks at it. Advancing the system clock first keeps gander from reporting the file
     // anyway.
     // </llm-prose>
     fn away_for_a_moment(&mut self) -> Option<([Op; 2], Vec<Scheduled>)> {
@@ -1035,7 +1035,7 @@ impl<'a> Changes<'a> {
     }
 
     // <llm-prose>
-    // The burst creates roughly as many files as watchy's hint limit, so watchy sometimes
+    // The burst creates roughly as many files as gander's hint limit, so gander sometimes
     // drops all hints mid-sync.
     // </llm-prose>
     fn burst(&mut self, kept_hints: usize) -> Vec<Scheduled> {
@@ -1077,7 +1077,7 @@ impl<'a> Changes<'a> {
         };
         if burst_over.is_some() && self.number(1) == 1 {
             // <llm-prose>
-            // Watchy looks at paths in order, so earlier work at `root/0` means it can
+            // Gander looks at paths in order, so earlier work at `root/0` means it can
             // read the burst's events before reaching the owed change.
             // </llm-prose>
             let first = SimPath::from("root/0");

@@ -18,17 +18,17 @@ use crate::{
     registry::NewerState,
 };
 use std::path::{Path, PathBuf};
-use watchy_types::{
+use watchgoose_types::{
     config::ConfigFile, hello::Incompatible, paths::PathBytes, stat::Timestamp,
     units::ProcessId,
 };
 
-const NO_ANSWERS: &str = "Programs that use watchy get no responses, or have to look at all files \
-                          themselves.";
+const NO_ANSWERS: &str = "Programs that use watchgoose get no responses, or have to look \
+                          at all files themselves.";
 const OLD_DAEMON: &str = "What has changed in the newer version doesn't apply until the daemon runs \
                           it too.";
-const NO_GIT_HOOK: &str = "Don't use Git's `fsmonitor-watchman` sample hook with watchy, because \
-                           `git status` can miss changes.";
+const NO_GIT_HOOK: &str = "Don't use Git's `fsmonitor-watchman` sample hook with \
+                           watchgoose, because `git status` can miss changes.";
 
 // <llm-prose>
 /// `None` means the settings have no config file path at all (`UserConfig::path` is
@@ -67,8 +67,8 @@ pub enum Problem {
     LimitNearlyReached(LimitUse),
     NoWatchman,
     RealWatchman(PathBuf),
-    OtherWatchyAsWatchman(PathBuf),
-    OtherWatchy { first: PathBuf, this: PathBuf, is_daemon_running: bool },
+    OtherWatchgooseAsWatchman(PathBuf),
+    OtherWatchgoose { first: PathBuf, this: PathBuf, is_daemon_running: bool },
     UnknownProgram { name: &'static str, path: PathBuf },
     Directory { path: PathBytes, problem: DirectoryProblem },
 }
@@ -92,8 +92,8 @@ impl Problem {
             | Self::SettingsChanged { .. }
             | Self::OtherSettingsFile { .. }
             | Self::LimitNearlyReached(_)
-            | Self::OtherWatchyAsWatchman(_)
-            | Self::OtherWatchy { .. } => Severity::Warning,
+            | Self::OtherWatchgooseAsWatchman(_)
+            | Self::OtherWatchgoose { .. } => Severity::Warning,
             Self::NotListening(_)
             | Self::Silent { .. }
             | Self::CantConnect(_)
@@ -140,8 +140,8 @@ impl Problem {
             }
             Self::OtherProgram { socket, answer } => (
                 format!(
-                    "A program that listens on {} responded, but it doesn't know watchy's \
-                     protocol. It said: {answer}.",
+                    "A program that listens on {} responded, but it doesn't know \
+                     watchgoose's protocol. It said: {answer}.",
                     reader.file(socket)
                 ),
                 NO_ANSWERS,
@@ -154,7 +154,7 @@ impl Problem {
             ),
             Self::OtherVersion { daemon, program, restart: _ } => (
                 format!(
-                    "The daemon is watchy {daemon}, and this program is watchy {program}."
+                    "The daemon is watchgoose {daemon}, and this program is watchgoose {program}."
                 ),
                 "What has changed in the newer version isn't in both of them yet.",
             ),
@@ -170,7 +170,7 @@ impl Problem {
                 if let Some(builds) = builds {
                     what = format!("{what} {}", builds.describe(reader.clock));
                 }
-                (what, "Commands such as `watchy list` don't work with this daemon.")
+                (what, "Commands such as `watchgoose list` don't work with this daemon.")
             }
             Self::OtherDaemon(OtherDaemon { process, program, socket }) => {
                 let at = match socket {
@@ -181,7 +181,7 @@ impl Problem {
                 };
                 (
                     format!(
-                        "Process {process} is a watchy daemon too. {at}, and its program is {}.",
+                        "Process {process} is a watchgoose daemon too. {at}, and its program is {}.",
                         reader.path(program)
                     ),
                     "It has its own watches, and doesn't affect the other daemon.",
@@ -193,12 +193,12 @@ impl Problem {
             ),
             Self::OthersCanWrite(path) => (
                 format!("Other users can write to {}.", reader.file(path)),
-                "Watchy refuses to use it, because somebody else could add triggers, which are \
-                 commands that run as you.",
+                "Watchgoose refuses to use it, because somebody else could add triggers, \
+                 which are commands that run as you.",
             ),
             Self::OfAnotherUser(path) => (
                 format!("{} belongs to another user.", reader.file(path)),
-                "Watchy refuses to use it, so no daemon can start.",
+                "Watchgoose refuses to use it, so no daemon can start.",
             ),
             Self::CantSave(warning) => (
                 format!("{warning}."),
@@ -210,7 +210,7 @@ impl Problem {
             ),
             Self::WatchesOfNewerVersion(newer) => (
                 format!(
-                    "The saved watches are from a newer version of watchy, in {}.",
+                    "The saved watches are from a newer version of watchgoose, in {}.",
                     newer.found
                 ),
                 "This version doesn't start a daemon, so that they aren't lost.",
@@ -225,7 +225,7 @@ impl Problem {
             ),
             Self::LostRestriction(lost) => (
                 format!("{lost}."),
-                "Watchy can watch more directories than you once allowed.",
+                "Watchgoose can watch more directories than you once allowed.",
             ),
             Self::SettingsChanged { file, restart: _ } => (
                 format!("{} has changed since the daemon started.", reader.config(file)),
@@ -253,37 +253,37 @@ impl Problem {
                     limit.describe(),
                     human::count(limit.refused, "directory", "directories")
                 ),
-                "Watchy looks at the rest itself before each response, so queries are slower, and \
-                 subscriptions hear about changes there late.",
+                "Watchgoose looks at the rest itself before each response, so queries \
+                 are slower, and subscriptions hear about changes there late.",
             ),
             Self::LimitNearlyReached(limit) => (limit.describe(), limit.meaning()),
             Self::NoWatchman => (
                 "There is no `watchman` in your `PATH`, so programs that are made for Watchman \
-                 don't find watchy."
+                 don't find watchgoose."
                     .to_owned(),
                 "They look at all files themselves, or don't work.",
             ),
             Self::RealWatchman(path) => (
                 format!(
                     "The first `watchman` in your `PATH`, {}, is Watchman, so programs that are \
-                     made for it don't use watchy.",
+                     made for it don't use watchgoose.",
                     reader.file(path)
                 ),
                 "Both can run at the same time.",
             ),
-            Self::OtherWatchyAsWatchman(path) => (
+            Self::OtherWatchgooseAsWatchman(path) => (
                 format!(
-                    "The first `watchman` in your `PATH`, {}, is another build of watchy than \
-                     this program.",
+                    "The first `watchman` in your `PATH`, {}, is another build of \
+                     watchgoose than this program.",
                     reader.file(path)
                 ),
                 "Programs such as `jj` use that build, which may not fit the daemon that this \
                  program starts.",
             ),
-            Self::OtherWatchy { first, this, is_daemon_running } => (
+            Self::OtherWatchgoose { first, this, is_daemon_running } => (
                 format!(
-                    "The `watchy` in your `PATH`, {}, and this program, {}, are different \
-                     builds.",
+                    "The `watchgoose` in your `PATH`, {}, and this program, {}, are \
+                     different builds.",
                     reader.file(first),
                     reader.file(this)
                 ),
@@ -345,9 +345,8 @@ impl Problem {
             | Self::OtherSettingsFile { restart, .. } => restart.fix(shell),
             Self::OtherDaemon(OtherDaemon { process, program: _, socket }) => {
                 let stop = match socket {
-                    Some(socket) => {
-                        Shell { socket: Some(socket), ..shell }.watchy(&[Arg::Is("stop")])
-                    }
+                    Some(socket) => Shell { socket: Some(socket), ..shell }
+                        .watchgoose(&[Arg::Is("stop")]),
                     None => CommandLine::kill(*process),
                 };
                 Fix::suggestion(
@@ -364,8 +363,8 @@ impl Problem {
                 reader.file(path)
             )),
             Self::OfAnotherUser(_) => Fix::advice(
-                "This can happen after running watchy with `sudo`. If the directory is yours, an \
-                 administrator can give it back to you with `chown`.",
+                "This can happen after running watchgoose with `sudo`. If the directory \
+                 is yours, an administrator can give it back to you with `chown`.",
             ),
             Self::CantSave(_) => Fix::advice(
                 "If the disk is full or the file can't be written, correct that first. If another \
@@ -390,23 +389,24 @@ impl Problem {
                 Fix::advice("Add the setting to your `config.toml`.")
             }
             Self::LimitWasRaised { .. } => Fix::advice(
-                "Wait for watchy's next background check, which will try watching those \
-                 directories again.",
+                "Wait for watchgoose's next background check, which will try watching \
+                 those directories again.",
             ),
             Self::LimitReached(limit) | Self::LimitNearlyReached(limit) => limit.fix(),
             Self::RealWatchman(path) => Fix::advice(format!(
-                "To let programs such as `jj` use watchy, run `watchy install --watchman-dir DIR` \
-                 with a directory that comes before {} in your `PATH`. {NO_GIT_HOOK}",
+                "To let programs such as `jj` use watchgoose, run `watchgoose install \
+                 --watchman-dir DIR` with a directory that comes before {} in your \
+                 `PATH`. {NO_GIT_HOOK}",
                 reader.file(path.parent().unwrap_or(path))
             )),
             Self::NoWatchman => Fix::advice(format!(
-                "To let programs such as `jj` use watchy, run `watchy install`. \
+                "To let programs such as `jj` use watchgoose, run `watchgoose install`. \
                  {NO_GIT_HOOK}"
             )),
-            Self::OtherWatchyAsWatchman(_) => Fix::advice(format!(
-                "If you don't want this, delete it and run `watchy install`. {NO_GIT_HOOK}"
+            Self::OtherWatchgooseAsWatchman(_) => Fix::advice(format!(
+                "If you don't want this, delete it and run `watchgoose install`. {NO_GIT_HOOK}"
             )),
-            Self::OtherWatchy { .. } => {
+            Self::OtherWatchgoose { .. } => {
                 Fix::advice("If you don't want this, keep only one of them.")
             }
             Self::UnknownProgram { name, path: _ } => {
@@ -436,13 +436,13 @@ pub struct Description {
 fn describe_incompatible(error: &Incompatible) -> String {
     match error {
         Incompatible::NoCommonVersion { program, daemon } => format!(
-            "The daemon is watchy {}, and this program is watchy {}. They have no version of the \
-             protocol in common.",
+            "The daemon is watchgoose {}, and this program is watchgoose {}. They have \
+             no version of the protocol in common.",
             daemon.version, program.version
         ),
         Incompatible::OtherBuild { daemon_version, .. } => format!(
-            "The daemon is another development build of watchy {daemon_version} than this \
-             program."
+            "The daemon is another development build of watchgoose {daemon_version} than \
+             this program."
         ),
         Incompatible::UnreadableAnswer { .. } => {
             "This program doesn't understand the responses of the daemon.".to_owned()
@@ -461,7 +461,7 @@ pub struct Builds {
 impl Builds {
     fn describe(&self, clock: &Clock) -> String {
         format!(
-            "The daemon is watchy {}, and this program is watchy {}.",
+            "The daemon is watchgoose {}, and this program is watchgoose {}.",
             build(&self.daemon_version, self.daemon_modified, clock),
             build(self.program_version, self.program_modified, clock),
         )

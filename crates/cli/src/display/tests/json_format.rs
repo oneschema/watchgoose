@@ -27,7 +27,7 @@ use std::{
     fs,
     path::Path,
 };
-use watchy_types::{
+use watchgoose_types::{
     daemon_status::DaemonStatus, path_status::PathStatus, paths::PathBytes,
     root_status::RootStatus, stat::Timestamp, units::ProcessId, version::ProtocolVersion,
 };
@@ -56,20 +56,20 @@ fn format_1() -> Value {
     let mut add = |name: &str, schema: fn(&mut SchemaGenerator) -> Schema| {
         commands.insert(name.to_owned(), schema(&mut generator).into());
     };
-    add("watchy", of::<Overview>);
-    add("watchy daemon-status", of::<DaemonStatus>);
-    add("watchy doctor", of::<DoctorAnswer>);
-    add("watchy install", of::<InstallationAnswer>);
-    add("watchy list", of::<ListAnswer>);
-    add("watchy path-status", of::<PathStatus>);
-    add("watchy root-status", of::<RootStatus>);
-    add("watchy socket", of::<SocketAnswer>);
-    add("watchy start", of::<StartAnswer>);
-    add("watchy stop", of::<StopAnswer>);
-    add("watchy uninstall", of::<InstallationAnswer>);
-    add("watchy unwatch", of::<UnwatchAnswer>);
-    add("watchy version", of::<VersionAnswer>);
-    add("watchy watch", of::<WatchAnswer>);
+    add("watchgoose", of::<Overview>);
+    add("watchgoose daemon-status", of::<DaemonStatus>);
+    add("watchgoose doctor", of::<DoctorAnswer>);
+    add("watchgoose install", of::<InstallationAnswer>);
+    add("watchgoose list", of::<ListAnswer>);
+    add("watchgoose path-status", of::<PathStatus>);
+    add("watchgoose root-status", of::<RootStatus>);
+    add("watchgoose socket", of::<SocketAnswer>);
+    add("watchgoose start", of::<StartAnswer>);
+    add("watchgoose stop", of::<StopAnswer>);
+    add("watchgoose uninstall", of::<InstallationAnswer>);
+    add("watchgoose unwatch", of::<UnwatchAnswer>);
+    add("watchgoose version", of::<VersionAnswer>);
+    add("watchgoose watch", of::<WatchAnswer>);
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$comment": "What each command prints with --json",
@@ -104,7 +104,7 @@ fn the_json_format_only_gets_additions() {
 fn golden_answers_only_get_additions() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("golden/json-format-1.jsonl");
     let home = |path: &str| PathBytes(format!("/home/user/{path}").into_bytes());
-    let socket = || PathBytes(b"/run/user/1000/watchy/sock".to_vec());
+    let socket = || PathBytes(b"/run/user/1000/watchgoose/sock".to_vec());
     let subject = |directory, process_id| Some(SubjectAnswer { directory, process_id });
     let note = CheckAnswer {
         check: Topic::OtherDaemons,
@@ -115,7 +115,7 @@ fn golden_answers_only_get_additions() {
         fix: Some(FixAnswer {
             by: "user",
             advice: "what to do".to_owned(),
-            commands: vec![CommandAnswer { line: "watchy stop".to_owned() }],
+            commands: vec![CommandAnswer { line: "watchgoose stop".to_owned() }],
         }),
     };
     let fine = CheckAnswer {
@@ -134,36 +134,39 @@ fn golden_answers_only_get_additions() {
     let listed =
         ListedRoot { path: home("src"), files: Some(7), failed_triggers: Some(1) };
     let answers = [
-        json!(["watchy", Overview::Daemon(None)]),
-        json!(["watchy doctor", DoctorAnswer { checks: vec![note, fine], fixes: None }]),
+        json!(["watchgoose", Overview::Daemon(None)]),
         json!([
-            "watchy doctor --fix",
+            "watchgoose doctor",
+            DoctorAnswer { checks: vec![note, fine], fixes: None }
+        ]),
+        json!([
+            "watchgoose doctor --fix",
             DoctorAnswer { checks: Vec::new(), fixes: Some(vec![fixed]) },
         ]),
-        json!(["watchy list", ListAnswer { roots: vec![listed] }]),
-        json!(["watchy socket", SocketAnswer { socket: socket() }]),
-        json!(["watchy start", StartAnswer { socket: socket(), is_new: true }]),
-        json!(["watchy stop", StopAnswer { was_running: false }]),
+        json!(["watchgoose list", ListAnswer { roots: vec![listed] }]),
+        json!(["watchgoose socket", SocketAnswer { socket: socket() }]),
+        json!(["watchgoose start", StartAnswer { socket: socket(), is_new: true }]),
+        json!(["watchgoose stop", StopAnswer { was_running: false }]),
         json!([
-            "watchy unwatch",
+            "watchgoose unwatch",
             UnwatchAnswer { root: home("src"), deleted_triggers: None }
         ]),
         json!([
-            "watchy version",
+            "watchgoose version",
             VersionAnswer {
                 version: "0.1.0".to_owned(),
                 program_modified: Some(Timestamp { secs: 1_798_592_400, nanos: 5 }),
             },
         ]),
         json!([
-            "watchy watch",
+            "watchgoose watch",
             WatchAnswer { path: home("src/a"), root: home("src"), is_new: false },
         ]),
         json!([
-            "watchy install",
+            "watchgoose install",
             InstallationAnswer {
                 service: ServicePart {
-                    file: Some(home(".config/systemd/user/watchy.service")),
+                    file: Some(home(".config/systemd/user/watchgoose.service")),
                     ..ServicePart::new(PartStatus::Installed)
                 },
                 watchman: WatchmanPart {

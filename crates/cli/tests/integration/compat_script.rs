@@ -60,8 +60,8 @@ impl Checkouts {
         script
             .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/watchman-compat.sh"))
             .arg(checkout)
-            .env("WATCHY_COMPAT_DIR", self.work())
-            .env("WATCHY_BINARY", env!("CARGO_BIN_EXE_watchy"))
+            .env("WATCHGOOSE_COMPAT_DIR", self.work())
+            .env("WATCHGOOSE_BINARY", env!("CARGO_BIN_EXE_watchgoose"))
             .env("WORK", self.work());
         script
     }

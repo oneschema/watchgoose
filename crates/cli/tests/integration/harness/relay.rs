@@ -59,7 +59,7 @@ fn run<F: Fn(&[u8], Vec<u8>, &UnixStream)>(
         // <llm-prose>
         // The daemon sends another message when the watch ends.
         // </llm-prose>
-        if contains(&request, "watchy-watch") {
+        if contains(&request, "watchgoose-watch") {
             let _ = io::copy(&mut answers, &mut client);
         }
     }

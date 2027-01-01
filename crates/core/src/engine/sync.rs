@@ -87,7 +87,7 @@ pub enum CrawlReason {
     EventsLost(LossReason),
     // <llm-prose>
     /// The root was replaced with another directory, or its owner, group, permissions, or
-    /// ACL may have changed, which can change which files watchy can read below it.
+    /// ACL may have changed, which can change which files gander can read below it.
     // </llm-prose>
     RootChanged,
 }

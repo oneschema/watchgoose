@@ -6,11 +6,11 @@ use super::{
 };
 use crate::{display::command_line::Shell, registry::SavedPaths};
 use std::cmp::Ordering;
-use watchy_types::hello::Incompatible;
+use watchgoose_types::hello::Incompatible;
 
-const UNKNOWN_ORDER: &str = "Watchy can't tell whether the daemon or this program is newer. If it's \
-                             the daemon, use its program in place of this one. If it's this \
-                             program,";
+const UNKNOWN_ORDER: &str = "Watchgoose can't tell whether the daemon or this program is \
+                             newer. If it's the daemon, use its program in place of this \
+                             one. If it's this program,";
 
 // <llm-prose>
 /// How the user can restart the daemon, or what they must do first.
@@ -72,8 +72,8 @@ impl Restart {
             ),
             Self::CantSave => Fix::advice(
                 "A restart would lose the latest changes to your watches and triggers, because \
-                 the daemon can't save them. Solve that problem first, and then run `watchy \
-                 doctor` again.",
+                 the daemon can't save them. Solve that problem first, and then run \
+                 `watchgoose doctor` again.",
             ),
             Self::WatchesOfNewerVersion => Fix::advice(
                 "Don't restart the daemon with this program, which can't read the saved \
@@ -81,7 +81,7 @@ impl Restart {
             ),
             Self::InvalidSettings => Fix::advice(
                 "No daemon can start with your settings. Correct them first, and then run \
-                 `watchy doctor` again.",
+                 `watchgoose doctor` again.",
             ),
             Self::OlderProgram => {
                 Fix::advice("Update this program, or use the one that the daemon runs.")

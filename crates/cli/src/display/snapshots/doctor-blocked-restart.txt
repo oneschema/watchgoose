@@ -6,7 +6,7 @@
   → Correct the file.
 
 • Version of the daemon
-  The daemon is watchy 0.1.0, and this program is watchy 0.1.0 (development
-  build, program file modified 2026-12-29 16:20:00).
+  The daemon is watchgoose 0.1.0, and this program is watchgoose 0.1.0
+  (development build, program file modified 2026-12-29 16:20:00).
   → No daemon can start with your settings. Correct them first, and then run
-    `watchy doctor` again.
+    `watchgoose doctor` again.

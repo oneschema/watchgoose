@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::names::CursorName;
+use gander::view::Tick;
 use std::collections::BTreeMap;
-use watchy::view::Tick;
 
 const MAX_CURSORS: usize = 1024;
 

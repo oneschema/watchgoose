@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use gander::Errno;
 use rustix::io::Errno as RawErrno;
 use std::io;
-use watchy::Errno;
 
 pub fn is_permanent(error: Errno) -> bool {
     [RawErrno::LOOP, RawErrno::STALE].map(RawErrno::raw_os_error).contains(&error.raw())

@@ -2,7 +2,7 @@
 
 use super::{NativeWindows, RequestMemory};
 use crate::root::{EventReach, OpenError, ResolvedRoot};
-use watchy_core::{directory_fds::DirectoryFds, windows::Windows};
+use watchgoose_core::{directory_fds::DirectoryFds, windows::Windows};
 
 pub type NativePlatform = Windows<NativeWindows>;
 

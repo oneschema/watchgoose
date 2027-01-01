@@ -7,7 +7,7 @@ use crate::{
     platform::SimPlatform,
     world::{System, World},
 };
-use watchy_core::{engine::Difference, path::RelPath, stat::Ino};
+use watchgoose_core::{engine::Difference, path::RelPath, stat::Ino};
 
 impl<P: SimPlatform> Checker<P> {
     pub(super) fn check_watches(&self) -> Result<(), String> {
@@ -26,7 +26,7 @@ impl<P: SimPlatform> Checker<P> {
                 && !self.engine.will_find(&path, Difference::Names)
                 && !world.inotify.is_watched_as(known, &path)
             {
-                return Err(format!("{path:?} isn't watched, and watchy can't know"));
+                return Err(format!("{path:?} isn't watched, and gander can't know"));
             }
         }
         Ok(())

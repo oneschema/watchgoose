@@ -10,7 +10,7 @@
   149,798 files in 21,034 directories · watched for 3 hours
 
   ▲ The system lost events
-    Watchy has to read the whole tree again.
+    Watchgoose has to read the whole tree again.
 
   Events   inotify · nothing lost
   Queries  1,204 · usually 1 ms · slowest 38 ms
@@ -20,9 +20,9 @@
   149,798 files in 21,034 directories when it was last read
   watched for 3 hours
 
-  Watchy can't read it: Permission denied (os error 13).
+  Watchgoose can't read it: Permission denied (os error 13).
   → Queries fail until this is fixed. If the watch has ended by then, run
-    `watchy watch` again.
+    `watchgoose watch` again.
 
   Events   inotify · nothing lost
   Queries  1,204 · usually 1 ms · slowest 38 ms
@@ -32,9 +32,9 @@
   149,798 files in 21,034 directories when it was last read
   watched for 3 hours
 
-  Watchy can't read it: No such file or directory (os error 2).
+  Watchgoose can't read it: No such file or directory (os error 2).
   → Queries fail until this is fixed. If the watch has ended by then, run
-    `watchy watch` again.
+    `watchgoose watch` again.
 
   Events   inotify · nothing lost
   Queries  1,204 · usually 1 ms · slowest 38 ms
@@ -43,7 +43,7 @@
 ✗ ~/dev/old isn't watched any more
   The reason: the directory was deleted.
   → To watch it again, run:
-      watchy watch ~/dev/old
+      watchgoose watch ~/dev/old
 
 
 ○ ~/dev/usb is still being restored
@@ -51,6 +51,6 @@
 
 
 • /etc isn't watched
-  It isn't in a directory that watchy watches.
+  It isn't in a directory that watchgoose watches.
   → To watch a directory, run:
-      watchy watch PATH
+      watchgoose watch PATH

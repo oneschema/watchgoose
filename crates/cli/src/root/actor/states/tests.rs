@@ -17,6 +17,7 @@ use crate::{
     states::{Departure, StateChange, Transition},
     value::Value,
 };
+use gander::view::Tick;
 use hegel::{TestCase, generators as gs};
 use std::{
     collections::{BTreeSet, VecDeque},
@@ -30,7 +31,6 @@ use tokio::{
     sync::oneshot::{self, Receiver, error::TryRecvError},
     time::timeout,
 };
-use watchy::view::Tick;
 
 fn state_changes(events: &mut EventReceiver) -> Vec<Arc<StateChange>> {
     let mut changes = Vec::new();

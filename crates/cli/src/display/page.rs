@@ -11,7 +11,7 @@ use super::{
 use owo_colors::{OwoColorize, Style};
 use std::fmt;
 use unicode_width::UnicodeWidthStr;
-use watchy_types::paths::PathBytes;
+use watchgoose_types::paths::PathBytes;
 
 const WIDEST: Columns = Columns(100);
 
@@ -150,8 +150,8 @@ impl<'a> Page<'a> {
         self.commands(indent + 4, commands)
     }
 
-    pub fn watchy(&self, args: &[Arg<'_>]) -> CommandLine {
-        self.options.shell.watchy(args)
+    pub fn watchgoose(&self, args: &[Arg<'_>]) -> CommandLine {
+        self.options.shell.watchgoose(args)
     }
 
     pub fn marked(&self, indent: usize, level: Level) -> Lead {

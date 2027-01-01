@@ -14,7 +14,7 @@
 [32;1m✓[0m Limit on inotify watches: about 27,300 of 524,288 in use
 [32;1m✓[0m Limit on inotify instances: about 12 of 128 in use
 [32;1m✓[0m The command [36mwatchman[0m: ~/.local/bin/watchman is this program
-[32;1m✓[0m The command [36mwatchy[0m: ~/.local/bin/watchy
+[32;1m✓[0m The command [36mwatchgoose[0m: ~/.local/bin/watchgoose
 [32;1m✓[0m Watched directory (~/dev/omicron): no problems found
 [32;1m✓[0m Project settings (~/dev/omicron): valid
 
@@ -30,6 +30,6 @@
 [32;1m✓[0m Limit on inotify watches: about 27,300 of 524,288 in use
 [32;1m✓[0m Limit on inotify instances: about 12 of 128 in use
 [32;1m✓[0m The command [36mwatchman[0m: ~/.local/bin/watchman is this program
-[32;1m✓[0m The command [36mwatchy[0m: ~/.local/bin/watchy
+[32;1m✓[0m The command [36mwatchgoose[0m: ~/.local/bin/watchgoose
 [32;1m✓[0m Watched directory (~/dev/omicron): no problems found
 [32;1m✓[0m Project settings (~/dev/omicron): valid

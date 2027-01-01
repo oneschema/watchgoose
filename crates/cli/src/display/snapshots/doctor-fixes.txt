@@ -1,16 +1,16 @@
 
 ✓ Limit on inotify watches: changed. New watches can use the higher limit
-  immediately. At its next background check, watchy will try again to watch the
-  directories it couldn't watch.
+  immediately. At its next background check, watchgoose will try again to watch
+  the directories it couldn't watch.
 ✗ Limit on inotify watches: the change was made, but didn't help
 ✗ Limit on inotify watches: the fix failed: the limit is set to 2,000,000 by now
 • Limit on inotify watches: not changed
 ▲ Limit on inotify watches: an administrator has to run:
-      echo fs.inotify.max_user_watches=1048576 | sudo tee /etc/sysctl.d/99-watchy-max_user_watches.conf
-      sudo sysctl -p /etc/sysctl.d/99-watchy-max_user_watches.conf
+      echo fs.inotify.max_user_watches=1048576 | sudo tee /etc/sysctl.d/99-watchgoose-max_user_watches.conf
+      sudo sysctl -p /etc/sysctl.d/99-watchgoose-max_user_watches.conf
 
 ✓ These checks found no problems · 12 checks
 
 
 
-• There is nothing that watchy can fix by itself.
+• There is nothing that watchgoose can fix by itself.

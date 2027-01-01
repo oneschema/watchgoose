@@ -3,7 +3,7 @@
 use schemars::{JsonSchema, SchemaGenerator};
 use serde_json::{Map, Value, json};
 use std::{fs, path::Path};
-use watchy_types_versions::{
+use watchgoose_types_versions::{
     ProtocolVersion,
     v1::{
         self,
@@ -31,30 +31,31 @@ fn schema_of(version: ProtocolVersion) -> String {
         Messages { generator: SchemaGenerator::default(), schemas: Map::new() };
     match version {
         ProtocolVersion::INITIAL => {
-            messages.add::<v1::hello::HelloAnswer>("watchy-hello");
+            messages.add::<v1::hello::HelloAnswer>("watchgoose-hello");
             messages.add::<v1::hello::RequestOptions>("request options");
-            messages.add::<v1::error::RequestError>("watchy_error");
+            messages.add::<v1::error::RequestError>("watchgoose_error");
             messages.add::<v1::daemon_status::DaemonStatus>("daemon-status");
             messages.add::<v1::root_status::RootStatus>("root-status");
             messages.add::<v1::path_status::PathStatus>("path-status");
-            messages.add::<Request<WatchRequest>>("watchy-watch request");
-            messages.add::<Answer<StartedWatch>>("watchy-watch");
-            messages.add::<Answer<WatchEnd>>("watchy-watch, at the end");
-            messages.add::<Request<RootRequest<Search>>>("watchy-query request");
-            messages.add::<Answer<QueryResult>>("watchy-query");
-            messages.add::<Request<RootRequest<Sync>>>("watchy-sync request");
-            messages.add::<Answer<Synced>>("watchy-sync");
-            messages.add::<Request<RootRequest<Wait>>>("watchy-wait request");
-            messages.add::<Answer<WaitOutcome>>("watchy-wait");
-            messages.add::<Request<RootRequest<LookAgain>>>("watchy-look-again request");
-            messages.add::<Answer<WillLookAgain>>("watchy-look-again");
+            messages.add::<Request<WatchRequest>>("watchgoose-watch request");
+            messages.add::<Answer<StartedWatch>>("watchgoose-watch");
+            messages.add::<Answer<WatchEnd>>("watchgoose-watch, at the end");
+            messages.add::<Request<RootRequest<Search>>>("watchgoose-query request");
+            messages.add::<Answer<QueryResult>>("watchgoose-query");
+            messages.add::<Request<RootRequest<Sync>>>("watchgoose-sync request");
+            messages.add::<Answer<Synced>>("watchgoose-sync");
+            messages.add::<Request<RootRequest<Wait>>>("watchgoose-wait request");
+            messages.add::<Answer<WaitOutcome>>("watchgoose-wait");
+            messages
+                .add::<Request<RootRequest<LookAgain>>>("watchgoose-look-again request");
+            messages.add::<Answer<WillLookAgain>>("watchgoose-look-again");
         }
         ProtocolVersion(version) => panic!("version {version} has a schema"),
     }
     let Messages { mut generator, schemas } = messages;
     let schema = json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$comment": format!("Version {version} of watchy's protocol"),
+        "$comment": format!("Version {version} of watchgoose's protocol"),
         "properties": schemas,
         "$defs": generator.take_definitions(true),
     });

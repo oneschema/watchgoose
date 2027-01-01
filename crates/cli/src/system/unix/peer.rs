@@ -16,7 +16,7 @@ use std::io;
 #[cfg(target_os = "linux")]
 use std::os::fd::AsFd;
 #[cfg(target_os = "linux")]
-use watchy_types::units::ProcessId;
+use watchgoose_types::units::ProcessId;
 
 #[cfg(target_os = "linux")]
 pub fn peer_of<S: AsFd>(stream: &S) -> io::Result<Peer> {

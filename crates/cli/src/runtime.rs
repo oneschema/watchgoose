@@ -51,7 +51,7 @@ pub fn start(workers: Workers) -> io::Result<Handle> {
         }
     };
     let mut builder = Builder::new_multi_thread();
-    builder.worker_threads(worker_threads).thread_name("watchy-tokio").enable_all();
+    builder.worker_threads(worker_threads).thread_name("watchgoose-tokio").enable_all();
     builder.thread_keep_alive(KEEP_ALIVE);
     let runtime = builder.build()?;
     let handle = runtime.handle().clone();

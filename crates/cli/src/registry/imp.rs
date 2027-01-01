@@ -21,6 +21,12 @@ use crate::{
 };
 #[cfg(test)]
 use crate::{inspect::Inspect, sync_gate::SyncGate};
+#[cfg(not(test))]
+use gander::Ignore;
+use gander::{
+    Error as LibraryError, IgnoreRules, LocalGander, Options, RelPath, WatchOptions,
+    mailbox::{ask, mailbox},
+};
 use std::{
     collections::BTreeSet,
     io,
@@ -38,13 +44,7 @@ use tokio::{
     time::timeout,
 };
 use tracing::{Instrument, info_span, warn};
-#[cfg(not(test))]
-use watchy::Ignore;
-use watchy::{
-    Error as LibraryError, IgnoreRules, LocalWatchy, Options, RelPath, WatchOptions,
-    mailbox::{ask, mailbox},
-};
-use watchy_sys::{CaseSensitivity, DirFileSystem, os_errno};
+use watchgoose_sys::{CaseSensitivity, DirFileSystem, os_errno};
 
 // <llm-prose>
 /// The `messages` channel is unbounded, but it can't grow without bound because senders
@@ -224,7 +224,7 @@ impl Registry {
         // watch, but we report a config error only if the watch succeeds. For example, if
         // `path` is a file, the client should hear that it isn't a directory.
         //
-        // Each root gets its own `LocalWatchy`, because a shared one could return the
+        // Each root gets its own `LocalGander`, because a shared one could return the
         // directory's old watch before that watch finishes ending.
         // </llm-prose>
         let user_config = self.environment.config.clone();
@@ -244,7 +244,7 @@ impl Registry {
         let ignore = sync_gate.clone().add_to(rules);
         let full_crawls = self.environment.config.full_crawls;
         let directory_fds = self.environment.directory_fds.clone();
-        let library = LocalWatchy::with_options(Options { directory_fds });
+        let library = LocalGander::with_options(Options { directory_fds });
         let watched =
             library.watch_with(path, WatchOptions { ignore, full_crawls }).await;
         let watched = watched.map_err(|error| {
@@ -661,7 +661,7 @@ impl From<DaemonExiting> for WatchError {
 // </llm-prose>
 #[cfg(feature = "testing")]
 fn wait_while_stuck(root: &Path) {
-    let fifo = File::open(root.join(".watchy-test-stuck"));
+    let fifo = File::open(root.join(".watchgoose-test-stuck"));
     let _ = fifo.and_then(|mut fifo| fifo.read_exact(&mut [0]));
 }
 

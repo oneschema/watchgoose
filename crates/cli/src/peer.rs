@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use std::fmt;
-use watchy_types::units::ProcessId;
+use watchgoose_types::units::ProcessId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Peer {

@@ -13,7 +13,7 @@ use owo_colors::Style;
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::fmt;
-use watchy_types::{
+use watchgoose_types::{
     paths::PathBytes,
     root_status::{RootState, RootStatus, TreeState},
     stat::Timestamp,
@@ -126,7 +126,7 @@ pub fn write_start(
 ) -> fmt::Result {
     let mut page = Page::new(out, options);
     let styles = page.styles();
-    let text = Text::new().words(styles.heading, "watchy");
+    let text = Text::new().words(styles.heading, "watchgoose");
     let text = if *is_new {
         text.words(styles.fine, "is running now")
     } else {
@@ -154,7 +154,7 @@ pub fn write_stop(
     } else {
         (Level::Note, "wasn't running")
     };
-    let headline = Text::new().words(page.styles().heading, "watchy").plain(text);
+    let headline = Text::new().words(page.styles().heading, "watchgoose").plain(text);
     page.line(page.marked(0, level), &headline)
 }
 
@@ -165,7 +165,7 @@ pub struct SocketAnswer {
 }
 
 // <llm-prose>
-/// Never shortens the path to `~`, so `$(watchy socket)` works in a shell.
+/// Never shortens the path to `~`, so `$(watchgoose socket)` works in a shell.
 // </llm-prose>
 pub fn write_socket(
     out: &mut dyn fmt::Write,
@@ -317,5 +317,5 @@ pub fn write_version(
     VersionAnswer { version, program_modified }: &VersionAnswer,
     options: &Options<'_>,
 ) -> fmt::Result {
-    writeln!(out, "watchy {}", build(version, *program_modified, &options.clock))
+    writeln!(out, "watchgoose {}", build(version, *program_modified, &options.clock))
 }

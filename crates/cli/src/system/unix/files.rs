@@ -2,6 +2,7 @@
 
 use crate::{lock::LockError, paths::Paths, system::Opened};
 use etcetera::{BaseStrategy, base_strategy::Xdg};
+use gander::{DeviceId, FileId, Ino, Timestamp};
 use nix::unistd::{Uid, User};
 #[cfg(target_os = "linux")]
 use rustix::fs::{CWD, Mode, ResolveFlags, openat2};
@@ -18,7 +19,6 @@ use std::{
     path::{Path, PathBuf},
 };
 use thiserror::Error;
-use watchy::{DeviceId, FileId, Ino, Timestamp};
 
 pub fn state_home() -> Option<PathBuf> {
     unless_relative(Xdg::new().ok()?.state_dir()?)

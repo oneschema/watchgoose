@@ -4,4 +4,4 @@
 
 No directory is watched.
 → To watch one, run:
-    watchy watch PATH
+    watchgoose watch PATH

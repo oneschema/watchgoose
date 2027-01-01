@@ -29,11 +29,11 @@ use std::{
     time::{Duration, Instant},
 };
 use tempfile::NamedTempFile;
-use watchy_sys::windows::security::{Sid, is_administrator};
+use watchgoose_sys::windows::security::{Sid, is_administrator};
 
-const MARKER: &str = "Installed by `watchy install`";
+const MARKER: &str = "Installed by `watchgoose install`";
 const ELEVATED: &str = "a daemon for elevated shells can't be a service. Use a shell that doesn't \
-                        run as administrator, or run `watchy start` here";
+                        run as administrator, or run `watchgoose start` here";
 const RESTART_DELAY: Duration = Duration::from_secs(5);
 const STOP_ATTEMPTS: u32 = 50;
 
@@ -71,13 +71,13 @@ pub fn start_installed(location: &Location) -> Result<bool, String> {
     };
     if !is_program(Path::new(&description.program)) {
         return Err(format!(
-            "the service runs {}, which doesn't exist any more. Run `watchy uninstall`, \
-             and then `watchy install`",
+            "the service runs {}, which doesn't exist any more. Run `watchgoose \
+             uninstall`, and then `watchgoose install`",
             description.program
         ));
     }
     if !service.has_task()? {
-        let error = "the service's scheduled task is gone. Run `watchy install`";
+        let error = "the service's scheduled task is gone. Run `watchgoose install`";
         return Err(error.to_owned());
     }
     service.start(&location.paths(&DaemonOptions::default())?)?;
@@ -110,7 +110,7 @@ pub fn supervise(location: &Location) -> Result<(), String> {
         Err(error) => return Err(error.to_string()),
     };
     // <llm-prose>
-    // An interrupted `watchy stop` can leave its request behind.
+    // An interrupted `watchgoose stop` can leave its request behind.
     // </llm-prose>
     let _ = fs::remove_file(&service.stop_request);
     let log = open_log(&paths.log)?.ok_or("the service has no log file")?;
@@ -192,7 +192,7 @@ impl Description {
         format!(
             r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>watchy, a file system watcher. {MARKER}</Description></RegistrationInfo>
+  <RegistrationInfo><Description>watchgoose, a file system watcher. {MARKER}</Description></RegistrationInfo>
   <Triggers><LogonTrigger><UserId>{user}</UserId></LogonTrigger></Triggers>
   <Principals>
     <Principal id="Author">
@@ -239,7 +239,7 @@ impl Service {
             file: dir.join("service.json"),
             lock: dir.join("service.lock"),
             stop_request: dir.join("service.stop"),
-            task: format!("watchy-{}", user.as_str()),
+            task: format!("watchgoose-{}", user.as_str()),
             user,
         })
     }
@@ -284,8 +284,8 @@ impl Service {
         match serde_json::from_slice::<Description>(&contents) {
             Ok(description) if description.marker == MARKER => Ok(Some(description)),
             Ok(_) | Err(_) => Err(format!(
-                "{file} wasn't written by watchy, so watchy doesn't use or change it. Move it \
-                 away, and try again"
+                "{file} wasn't written by watchgoose, so watchgoose doesn't use or \
+                 change it. Move it away, and try again"
             )),
         }
     }
@@ -306,8 +306,8 @@ impl Service {
             return Ok(true);
         }
         Err(format!(
-            "the scheduled task {} wasn't created by watchy, so watchy doesn't use or change it. \
-             Delete it in Task Scheduler, and try again",
+            "the scheduled task {} wasn't created by watchgoose, so watchgoose doesn't \
+             use or change it. Delete it in Task Scheduler, and try again",
             self.task
         ))
     }
@@ -351,7 +351,7 @@ impl Service {
         self.stop(location).map_err(|error| {
             format!(
                 "the service won't start again, but it couldn't be stopped: {error}. To stop its \
-                 daemon, run `watchy stop`"
+                 daemon, run `watchgoose stop`"
             )
         })?;
         let _ = fs::remove_file(&self.lock);
@@ -400,7 +400,7 @@ impl Service {
 mod tests {
     use super::*;
 
-    const PROGRAM: &str = r"C:\my tools\R&D 100%\watchy.exe";
+    const PROGRAM: &str = r"C:\my tools\R&D 100%\watchgoose.exe";
 
     fn settings() -> Settings {
         Settings {
@@ -431,7 +431,7 @@ mod tests {
         let task = description.task("S-1-5-21-1");
         for expected in [
             r"<Command>%SystemRoot%\System32\conhost.exe</Command>",
-            r#"<Arguments>--headless "C:\my tools\R&amp;D 100%\watchy.exe" supervise</Arguments>"#,
+            r#"<Arguments>--headless "C:\my tools\R&amp;D 100%\watchgoose.exe" supervise</Arguments>"#,
             "<UserId>S-1-5-21-1</UserId>",
             MARKER,
         ] {
@@ -446,7 +446,7 @@ mod tests {
             file: dir.path().join("service.json"),
             lock: dir.path().join("service.lock"),
             stop_request: dir.path().join("service.stop"),
-            task: "watchy-test-that-does-not-exist".to_owned(),
+            task: "watchgoose-test-that-does-not-exist".to_owned(),
             user: Sid::user().expect("we are a user"),
         };
         assert_eq!(service.description(), Ok(None));
@@ -454,7 +454,7 @@ mod tests {
         for contents in ["", "{}", r#"{"marker":"mine"}"#] {
             fs::write(&service.file, contents).expect("file written");
             let error = service.description().expect_err("the file isn't ours");
-            assert!(error.contains("wasn't written by watchy"), "{error}");
+            assert!(error.contains("wasn't written by watchgoose"), "{error}");
         }
         let description = Description::new(settings()).expect("it can run");
         let contents = serde_json::to_string(&description).expect("it can be written");

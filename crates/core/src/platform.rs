@@ -111,7 +111,7 @@ pub enum LossReason {
     // </llm-prose>
     TimedOut,
     // <llm-prose>
-    /// Watchy can't read the signs of event loss, so it can't tell whether the kernel
+    /// Gander can't read the signs of event loss, so it can't tell whether the kernel
     /// lost events (only on illumos).
     // </llm-prose>
     LossUnknown(Errno),
@@ -135,7 +135,7 @@ pub enum LossReason {
 
 impl LossReason {
     // <llm-prose>
-    /// Returns whether this only means watchy can't tell if events were lost.
+    /// Returns whether this only means gander can't tell if events were lost.
     // </llm-prose>
     pub fn is_uncertain(self) -> bool {
         match self {
@@ -297,7 +297,7 @@ pub trait Platform {
     // <llm-prose>
     /// How often [`has_arrived`](Self::has_arrived) must be called during activity.
     ///
-    /// This is `None` when the operating system notifies watchy of arriving events, which
+    /// This is `None` when the operating system notifies gander of arriving events, which
     /// is everywhere except Windows. Callers may poll less often once a root is quiet,
     /// provided the system's event buffer can't overflow in that interval.
     // </llm-prose>
@@ -501,7 +501,7 @@ impl ChangedFiles {
 }
 
 // <llm-prose>
-/// Statistics about how watchy watches a root.
+/// Statistics about how gander watches a root.
 // </llm-prose>
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WatcherStats {
@@ -549,12 +549,12 @@ pub enum FileSystem {
     Ntfs,
     Refs,
     // <llm-prose>
-    /// Any other file system. Watchy assumes deletions may have no events and listings
+    /// Any other file system. Gander assumes deletions may have no events and listings
     /// carry no file IDs.
     // </llm-prose>
     Other,
     // <llm-prose>
-    /// Querying the volume's file system failed with this error. Watchy treats it like
+    /// Querying the volume's file system failed with this error. Gander treats it like
     /// [`Other`](Self::Other).
     // </llm-prose>
     Unknown(Errno),
@@ -575,7 +575,7 @@ impl FileSystem {
     }
 
     // <llm-prose>
-    /// Returns whether watchy requests each file's 128-bit ID in directory listings.
+    /// Returns whether gander requests each file's 128-bit ID in directory listings.
     ///
     /// This is enabled only where listing IDs were measured to match stat IDs.
     // </llm-prose>
@@ -598,12 +598,12 @@ pub struct JournalLosses {
     // </llm-prose>
     pub made_again: u64,
     // <llm-prose>
-    /// The journal dropped records before watchy read them. A larger journal or more
+    /// The journal dropped records before gander read them. A larger journal or more
     /// frequent queries avoid this.
     // </llm-prose>
     pub dropped_records: u64,
     // <llm-prose>
-    /// The journal's next USN was before watchy's position.
+    /// The journal's next USN was before gander's position.
     // </llm-prose>
     pub behind: u64,
     // <llm-prose>
@@ -656,7 +656,7 @@ pub enum JournalUse {
 ///
 /// Everything at `path` counts as changed because the kernel reuses device numbers. We
 /// reread it even with a matching inode number, because another process can move a
-/// directory away and back while watchy reads below it.
+/// directory away and back while gander reads below it.
 // </llm-prose>
 pub(crate) fn push_name_hints(hints: &mut Vec<Hint>, path: &RelPath) {
     if let Some(parent) = path.parent() {

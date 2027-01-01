@@ -115,8 +115,8 @@ fn deferred_changes_survive_a_state_that_drops_changes() {
 
         test.write_and_announce("dropped");
         // <llm-prose>
-        // Watchy remembers only the last two changes of a path, so two writes here erase
-        // the record that `deferred` changed before `checkout`.
+        // Watchgoose remembers only the last two changes of a path, so two writes here
+        // erase the record that `deferred` changed before `checkout`.
         // </llm-prose>
         test.write("deferred");
         test.write_and_announce("deferred");

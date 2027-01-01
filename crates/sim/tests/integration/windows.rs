@@ -13,7 +13,7 @@ use crate::{
     },
 };
 use std::{collections::BTreeSet, time::Duration};
-use watchy_core::{
+use watchgoose_core::{
     directory_fds::DirectoryFds,
     engine::{Engine, Limits, SyncMode},
     path::RelPath,
@@ -22,7 +22,7 @@ use watchy_core::{
     store::{Store, Visibility},
     windows::Windows,
 };
-use watchy_sim::{
+use watchgoose_sim::{
     check::Checker,
     dirs::ListedMetadata,
     fs::{CaseRule, Descriptor, EACCES, EIO, ENOENT, FileIds, InodeReuse, Op},
@@ -68,7 +68,7 @@ where
 
 // <llm-prose>
 // Under Windows's older delete behavior, a deleted root's path stays occupied while
-// watchy holds handles on it, so nobody can recreate the root until watchy closes them.
+// gander holds handles on it, so nobody can recreate the root until gander closes them.
 // </llm-prose>
 #[test]
 fn a_deleted_roots_path_is_free_after_two_syncs() {
@@ -92,7 +92,7 @@ where
     apply_and_settle(&world, &[Op::Remove(root.clone())]);
     apply_and_settle(&world, &[Op::Mkdir(root.clone())]);
     let is_taken = world.borrow().fs.resolve(&root).is_err();
-    assert!(is_taken, "watchy's handles keep the path taken");
+    assert!(is_taken, "gander's handles keep the path taken");
     for _ in 0..2 {
         checker.expect_unchecked_round(Vec::new(), SyncMode::Events);
     }
@@ -177,7 +177,7 @@ where
     world.borrow_mut().apply(&Op::Create("root/f".into()));
     let mut checker = Checker::new(&world, platform);
     // <llm-prose>
-    // The file's timestamps must stop being recent so watchy trusts them.
+    // The file's timestamps must stop being recent so gander trusts them.
     // </llm-prose>
     apply_and_settle(&world, &[]);
     checker.expect_round(Vec::new(), SyncMode::Events);
@@ -212,7 +212,7 @@ fn on_windows_a_root_that_moves_away_and_back_names_no_path() {
 
 // <llm-prose>
 // The root has no `Modified` event of its own, so after it moves away and back, a
-// replacement directly inside it must not be overtaken, or nothing would lead watchy to
+// replacement directly inside it must not be overtaken, or nothing would lead gander to
 // it.
 // </llm-prose>
 #[test]
@@ -242,7 +242,7 @@ fn on_windows_without_a_journal_a_replacement_in_a_root_that_moved_has_an_event(
 }
 
 // <llm-prose>
-// The event about the new file `b` has the short name `b~1`, and `b` is deleted before watchy
+// The event about the new file `b` has the short name `b~1`, and `b` is deleted before gander
 // stats that name. The change journal was deleted and created again, so its record about `b` is
 // lost too, and nothing says which file the event was about. The caller already knows `b`, and
 // the next result reports the deletion.
@@ -284,9 +284,9 @@ fn on_windows_a_short_name_can_lead_nowhere_after_the_journal_was_made_again() {
 }
 
 // <llm-prose>
-// `a` is created right before watchy starts to read the journal, so only the event is about it.
+// `a` is created right before gander starts to read the journal, so only the event is about it.
 // The event has the short name `a~1`, and arrives after the first result has listed `a`. If `a`
-// is deleted before watchy stats `a~1`, nothing says which file the event was about.
+// is deleted before gander stats `a~1`, nothing says which file the event was about.
 // </llm-prose>
 #[test]
 fn on_windows_a_short_name_can_lead_nowhere_before_the_journal_starts() {
@@ -569,7 +569,7 @@ where
 
 // <llm-prose>
 // The journal drops old records when full, and another program can recreate it, either of
-// which loses records watchy hasn't read.
+// which loses records gander hasn't read.
 // </llm-prose>
 #[test]
 fn on_windows_a_gap_in_the_journal_makes_the_next_sync_look_at_everything() {
@@ -700,7 +700,7 @@ pub fn peek_after_new_dir(plant_mistake: fn(&mut Engine<Windows<SimWindows>>)) -
 
 // <llm-prose>
 // A change can finish after its directory is renamed, and its event then carries the old
-// path or NTFS generates none. Watchy uses the journal record's file IDs to find it.
+// path or NTFS generates none. Gander uses the journal record's file IDs to find it.
 // Missing the change without a journal is a known limit.
 // </llm-prose>
 #[test]
@@ -782,7 +782,7 @@ pub struct OvertakenChange {
 }
 
 // <llm-prose>
-// Watchy needs this besides the record's parent when a change's event is wrong.
+// Gander needs this besides the record's parent when a change's event is wrong.
 // </llm-prose>
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Needs {
@@ -945,7 +945,7 @@ where
 
 // <llm-prose>
 // The write's event has the directory's old path, which is outside the root, and the
-// journal loses the write's record. Watchy looks at every file, but `d/f` has the same
+// journal loses the write's record. Gander looks at every file, but `d/f` has the same
 // size and timestamps as before, so nothing shows the write. That is a known limit.
 // </llm-prose>
 #[test]
@@ -975,7 +975,7 @@ fn on_windows_a_gap_in_the_journal_can_hide_a_write_that_keeps_the_times() {
     let outcome = checker.check_clients();
     checker.expect(outcome);
     // <llm-prose>
-    // The next write has an event with the right path, so watchy has to report it.
+    // The next write has an event with the right path, so gander has to report it.
     // </llm-prose>
     let before = checker.store.now();
     apply_and_settle(&world, &[write()]);
@@ -987,11 +987,11 @@ fn on_windows_a_gap_in_the_journal_can_hide_a_write_that_keeps_the_times() {
 // Missing an overtaken write while the journal can't be read is a known limit. This test
 // follows the failure and recovery:
 //
-// 1. The journal starts refusing reads, and watchy looks at every file once.
-// 2. Watchy misses an overtaken write.
-// 3. Every 30 seconds, watchy retries the journal. Even though `journal_state` succeeds,
+// 1. The journal starts refusing reads, and gander looks at every file once.
+// 2. Gander misses an overtaken write.
+// 3. Every 30 seconds, gander retries the journal. Even though `journal_state` succeeds,
 //    a journal that still refuses reads isn't usable yet.
-// 4. Once reads succeed again, watchy looks at every file once.
+// 4. Once reads succeed again, gander looks at every file once.
 // </llm-prose>
 #[test]
 fn on_windows_a_journal_that_stops_working_misses_an_overtaken_write_until_it_is_back() {
@@ -1101,7 +1101,7 @@ pub fn stop_journal<P: Platform>(platform: fn(SharedWorld) -> P) -> JournalFailu
 }
 
 // <llm-prose>
-// After a journal gap, watchy looks at every file, but clients must hear about only the
+// After a journal gap, gander looks at every file, but clients must hear about only the
 // files that changed, or jj would reread its whole repository.
 // </llm-prose>
 #[test]
@@ -1132,7 +1132,7 @@ fn on_windows_a_look_at_every_file_reports_only_the_files_that_changed() {
     let looks_before = world.borrow().log().matches("stat \"f0001\"").count();
     engine.sync(SyncMode::Events, &mut store).expect("the root is there");
     let looks = world.borrow().log().matches("stat \"f0001\"").count() - looks_before;
-    assert_eq!(looks, 1, "the gap makes watchy look at a file that didn't change");
+    assert_eq!(looks, 1, "the gap makes gander look at a file that didn't change");
     let expected = BTreeSet::from(["d/f0003", "d/f0500", "d/f0999"].map(rel));
     assert_eq!(changed_since(&store, before), expected, "after a gap");
 
@@ -1252,7 +1252,7 @@ impl Replacement {
 
 // <llm-prose>
 // Another process can swap a file away and back between the listing and the stat, so the
-// stat sees the view's old file. That mustn't make watchy stop comparing listed IDs.
+// stat sees the view's old file. That mustn't make gander stop comparing listed IDs.
 // </llm-prose>
 #[test]
 fn on_windows_a_file_that_is_swapped_back_during_a_sync_keeps_listed_ids_in_use() {

@@ -90,7 +90,7 @@ fn a_restarted_daemon_works_while_a_root_is_stuck() {
     assert!(status.success(), "{status}");
     let dir = daemon.stop();
 
-    fs::remove_file(stuck.join(".watchy-test-stuck")).expect("FIFO removed");
+    fs::remove_file(stuck.join(".watchgoose-test-stuck")).expect("FIFO removed");
     let daemon = Daemon::start_in(dir);
     let mut client = daemon.connect();
     let answer = client.send(&json!(["clock", *stuck]));

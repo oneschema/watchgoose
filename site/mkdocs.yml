@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 
-site_name: watchy
+site_name: watchgoose
 site_url: https://watchgoose.dev/
 site_description: Watches a directory tree and tells you what changed
 
@@ -68,7 +68,7 @@ extra:
 
 extra_css:
     - theme/css/fonts.css
-    - theme/css/watchy.css
+    - theme/css/watchgoose.css
 
 validation:
     links:
@@ -81,8 +81,8 @@ validation:
 nav:
     - Home: index.md
     - Get started:
-          - Install watchy and watch a directory: start.md
-          - Use watchy with jj: jj.md
+          - Install watchgoose and watch a directory: start.md
+          - Use watchgoose with jj: jj.md
           - Watch files from Rust: rust.md
     - Watchman:
           - "Can I replace Watchman?": watchman/index.md
@@ -93,12 +93,12 @@ nav:
           - Common problems: troubleshooting.md
           - Platforms and containers: platforms.md
     - Reference:
-          - The watchy command line: cli.md
+          - The watchgoose command line: cli.md
           - Settings: settings.md
-          - "watchy's daemon protocol": protocol.md
+          - "watchgoose's daemon protocol": protocol.md
     - Design:
           - Architecture and guarantees: guarantees.md
-          - Working on watchy: contributing.md
+          - Working on watchgoose: contributing.md
 
 markdown_extensions:
     # Python Markdown

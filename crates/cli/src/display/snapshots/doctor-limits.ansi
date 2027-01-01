@@ -3,34 +3,34 @@
 [31;1m✗[0m [1mLimit on inotify watches[0m
   8,192 of 8,192 inotify watches are in use, by all of your programs together.
   So 1,204 directories couldn't be watched.
-  Watchy looks at the rest itself before each response, so queries are slower,
-  and subscriptions hear about changes there late.
+  Watchgoose looks at the rest itself before each response, so queries are
+  slower, and subscriptions hear about changes there late.
   [36;1m→[0m An administrator can raise [36mfs.inotify.max_user_watches[0m to 1,048,576, now and
     after each reboot:
-      [36mecho fs.inotify.max_user_watches=1048576 | sudo tee /etc/sysctl.d/99-watchy-max_user_watches.conf[0m
-      [36msudo sysctl -p /etc/sysctl.d/99-watchy-max_user_watches.conf[0m
+      [36mecho fs.inotify.max_user_watches=1048576 | sudo tee /etc/sysctl.d/99-watchgoose-max_user_watches.conf[0m
+      [36msudo sysctl -p /etc/sysctl.d/99-watchgoose-max_user_watches.conf[0m
 
 [33;1m▲[0m [1mUnreadable parts[0m
-  Watchy can't read 1 path in ~/dev/illumos-gate.
+  Watchgoose can't read 1 path in ~/dev/illumos-gate.
   Responses lack what is in there.
   [36;1m→[0m Change the permissions, or list directories in [36mignore_dirs[0m of the
     [36m.watchmanconfig[0m there. Only list those whose files no client needs, because
     changes in them are never reported. To see examples, run:
-      [36mwatchy root-status ~/dev/illumos-gate[0m
+      [36mwatchgoose root-status ~/dev/illumos-gate[0m
 
-[36;1m→[0m To fix 1 of these 2, run [36mwatchy doctor --fix[0m.
+[36;1m→[0m To fix 1 of these 2, run [36mwatchgoose doctor --fix[0m.
 
 
 [33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m
 
 [33;1m▲[0m [1mLimit on inotify instances[0m
   12 of 14 inotify instances are in use, by all of your programs together.
-  Each watched directory needs one. Once they're used up, watchy can't watch
+  Each watched directory needs one. Once they're used up, watchgoose can't watch
   another one.
   [36;1m→[0m This is a limit of the host, so an administrator has to raise it there, and
     not in this container:
-      [36mecho fs.inotify.max_user_instances=1024 | sudo tee /etc/sysctl.d/99-watchy-max_user_instances.conf[0m
-      [36msudo sysctl -p /etc/sysctl.d/99-watchy-max_user_instances.conf[0m
+      [36mecho fs.inotify.max_user_instances=1024 | sudo tee /etc/sysctl.d/99-watchgoose-max_user_instances.conf[0m
+      [36msudo sysctl -p /etc/sysctl.d/99-watchgoose-max_user_instances.conf[0m
 
 
 [31;1m✗[0m [31;1m1 problem and 1 warning[0m · [2m12 checks[0m
@@ -38,33 +38,34 @@
 [31;1m✗[0m [1mLimit on inotify watches[0m
   8,192 of 8,192 inotify watches are in use, by all of your programs together.
   So 1,204 directories couldn't be watched.
-  Watchy looks at the rest itself before each response, so queries are slower,
-  and subscriptions hear about changes there late.
-  [36;1m→[0m /etc/sysctl.d/99-watchy-max_user_watches.conf has a higher limit already,
-    but the system doesn't use it. To apply it, an administrator can run:
-      [36msudo sysctl -p /etc/sysctl.d/99-watchy-max_user_watches.conf[0m
+  Watchgoose looks at the rest itself before each response, so queries are
+  slower, and subscriptions hear about changes there late.
+  [36;1m→[0m /etc/sysctl.d/99-watchgoose-max_user_watches.conf has a higher limit
+    already, but the system doesn't use it. To apply it, an administrator can
+    run:
+      [36msudo sysctl -p /etc/sysctl.d/99-watchgoose-max_user_watches.conf[0m
 
 [33;1m▲[0m [1mUnreadable parts[0m
-  Watchy can't read 1 path in ~/dev/illumos-gate.
+  Watchgoose can't read 1 path in ~/dev/illumos-gate.
   Responses lack what is in there.
   [36;1m→[0m Change the permissions, or list directories in [36mignore_dirs[0m of the
     [36m.watchmanconfig[0m there. Only list those whose files no client needs, because
     changes in them are never reported. To see examples, run:
-      [36mwatchy root-status ~/dev/illumos-gate[0m
+      [36mwatchgoose root-status ~/dev/illumos-gate[0m
 
 
 [33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m
 
 [33;1m▲[0m [1mUnreadable parts[0m
-  Watchy can't read 1 path in ~/dev/illumos-gate.
+  Watchgoose can't read 1 path in ~/dev/illumos-gate.
   Responses lack what is in there.
   [36;1m→[0m Change the permissions, or list directories in [36mignore_dirs[0m of the
     [36m.watchmanconfig[0m there. Only list those whose files no client needs, because
     changes in them are never reported. To see examples, run:
-      [36mwatchy root-status ~/dev/illumos-gate[0m
+      [36mwatchgoose root-status ~/dev/illumos-gate[0m
 
 [34;1m•[0m [1mLimit on inotify watches[0m
   1,204 directories couldn't be watched, but the limit is 1,048,576 now, which
   is enough.
-  [36;1m→[0m Wait for watchy's next background check, which will try watching those
+  [36;1m→[0m Wait for watchgoose's next background check, which will try watching those
     directories again.

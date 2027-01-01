@@ -5,6 +5,9 @@ use crate::harness::{
     terminal::{terminal_tool, words},
     *,
 };
+use gander::{
+    CrawlReason, Gander, IgnoreSource, LossReason, Query, RelPath, Uncovered, Visibility,
+};
 use serde_json::{Value, json};
 use std::{
     cell::RefCell,
@@ -12,10 +15,7 @@ use std::{
     fs,
     io::Write,
 };
-use watchy::{
-    CrawlReason, IgnoreSource, LossReason, Query, RelPath, Uncovered, Visibility, Watchy,
-};
-use watchy_types::version::ProtocolVersion;
+use watchgoose_types::version::ProtocolVersion;
 
 const TYPES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../types/versions");
 
@@ -67,14 +67,14 @@ impl VersionFiles {
     }
 
     // <llm-prose>
-    /// We skip `watchy-hello` because its answer is the same in every version.
+    /// We skip `watchgoose-hello` because its answer is the same in every version.
     // </llm-prose>
     fn finish(self) {
         let names = self.schema["properties"].as_object().expect("it is an object");
         let answers = names.keys().filter(|name| {
             !name.ends_with("request")
                 && !name.ends_with("request options")
-                && !["watchy-hello", "watchy_error"].contains(&name.as_str())
+                && !["watchgoose-hello", "watchgoose_error"].contains(&name.as_str())
         });
         assert_eq!(self.checked.into_inner(), answers.cloned().collect());
     }
@@ -138,7 +138,7 @@ impl VersionFiles {
 #[test]
 fn each_answer_has_the_form_of_the_version_that_was_asked_for() {
     let (daemon, mut client, root) = start_watching_files(&["a"]);
-    let instance = client.send(&json!(["watchy-hello"]))["instance_id"].clone();
+    let instance = client.send(&json!(["watchgoose-hello"]))["instance_id"].clone();
     for version in ProtocolVersion::ALL {
         let files = VersionFiles::read(version);
         let options = json!({"protocol_version": version});
@@ -161,23 +161,24 @@ fn each_answer_has_the_form_of_the_version_that_was_asked_for() {
             answer["answer"].clone()
         };
         let mut lease = daemon.connect();
-        let started =
-            ask(&mut lease, "watchy-watch", &|request| request["path"] = json!(&*root));
+        let started = ask(&mut lease, "watchgoose-watch", &|request| {
+            request["path"] = json!(&*root)
+        });
         let ask_root = |command: &str, change: &dyn Fn(&mut Value)| {
             ask(&mut daemon.connect(), command, &|request| {
                 request["target"] = started["target"].clone();
                 change(&mut request["question"]);
             })
         };
-        let result = ask_root("watchy-query", &|_| {});
-        ask_root("watchy-sync", &|_| {});
-        ask_root("watchy-look-again", &|_| {});
-        ask_root("watchy-wait", &|wait| {
+        let result = ask_root("watchgoose-query", &|_| {});
+        ask_root("watchgoose-sync", &|_| {});
+        ask_root("watchgoose-look-again", &|_| {});
+        ask_root("watchgoose-wait", &|wait| {
             wait["after"] = result["clock"].clone();
             wait["timeout"] = json!(0);
         });
         client.send(&json!(["watch-del", &*root]));
-        files.check("watchy-watch, at the end", lease.receive_bser());
+        files.check("watchgoose-watch, at the end", lease.receive_bser());
         client.send(&json!(["watch", &*root]));
 
         files.finish();
@@ -222,24 +223,24 @@ async fn the_library_passes_on_names_that_it_doesnt_know() {
             CrawlReason::EventsLost(LossReason::Other(name())),
         ),
     ] {
-        let relay = changed_relay(&daemon, "watchy-query", move |message| {
+        let relay = changed_relay(&daemon, "watchgoose-query", move |message| {
             let result = &mut message["answer"];
             result["crawl"] = crawl.clone();
             result["uncovered"] = json!([{"reason": NAME, "count": 2}]);
         });
-        let watchy = Watchy::connect_to(&relay.socket).await.expect("connected");
-        let watched = watchy.watch(&root).await.expect("root watched");
+        let gander = Gander::connect_to(&relay.socket).await.expect("connected");
+        let watched = gander.watch(&root).await.expect("root watched");
         let result = watched.query(Query::default()).await.expect("query answered");
         assert_eq!(result.crawl, Some(expected));
         assert_eq!(result.uncovered, BTreeMap::from([(Uncovered::Other(name()), 2)]));
     }
 
-    let relay = changed_relay(&daemon, "watchy-watch", |message| {
+    let relay = changed_relay(&daemon, "watchgoose-watch", |message| {
         let rule = json!({"directory": "out", "part": "directory", "source": NAME});
         message["answer"]["ignore_rules"] = json!([rule]);
     });
-    let watchy = Watchy::connect_to(&relay.socket).await.expect("connected");
-    let watched = watchy.watch(&root).await.expect("the rule can be used");
+    let gander = Gander::connect_to(&relay.socket).await.expect("connected");
+    let watched = gander.watch(&root).await.expect("the rule can be used");
     let rules = watched.ignore_rules().expect("the daemon has sent them");
     assert_eq!(rules.0[0].source, IgnoreSource::Other(name()));
     let file = RelPath::new(b"out/a").expect("path is valid");
@@ -274,8 +275,8 @@ fn the_status_shows_names_that_it_doesnt_know() {
     for expected in [
         "Events source_7",
         "The daemon calls it problem_7.",
-        "1 path is uncovered for a reason that this version of watchy doesn't know: reason_7",
-        "failed: this version of watchy doesn't know how it ended: outcome_7",
+        "1 path is uncovered for a reason that this version of watchgoose doesn't know: reason_7",
+        "failed: this version of watchgoose doesn't know how it ended: outcome_7",
     ] {
         assert!(text.contains(expected), "{text}");
     }

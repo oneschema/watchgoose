@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! `Watchy::connect` must behave like `Watchy::new`, so this file runs the library's
-//! tests against a daemon.
+//! `Gander::connect_watchgoose` must behave like `Gander::new`, so this file runs the
+//! library's tests against a daemon.
 //!
 //! The only differences are:
 //!
@@ -12,21 +12,21 @@
 //!   watch (see `connect::the_daemons_settings_apply`).
 // </llm-prose>
 
-#[path = "../../../watchy/tests/integration/deltas.rs"]
+#[path = "../../../gander/tests/integration/deltas.rs"]
 mod deltas;
-#[path = "../../../watchy/tests/integration/entries.rs"]
+#[path = "../../../gander/tests/integration/entries.rs"]
 mod entries;
-#[path = "../../../watchy/tests/integration/files.rs"]
+#[path = "../../../gander/tests/integration/files.rs"]
 mod files;
-#[path = "../../../watchy/tests/integration/ignore.rs"]
+#[path = "../../../gander/tests/integration/ignore.rs"]
 mod ignore;
-#[path = "../../../watchy/tests/integration/index.rs"]
+#[path = "../../../gander/tests/integration/index.rs"]
 mod index;
-#[path = "../../../watchy/tests/integration/queries.rs"]
+#[path = "../../../gander/tests/integration/queries.rs"]
 mod queries;
-#[path = "../../../watchy/tests/integration/subscriptions.rs"]
+#[path = "../../../gander/tests/integration/subscriptions.rs"]
 mod subscriptions;
-#[path = "../../../watchy/tests/integration/unix_queries.rs"]
+#[path = "../../../gander/tests/integration/unix_queries.rs"]
 mod unix_queries;
-#[path = "../../../watchy/tests/integration/waits.rs"]
+#[path = "../../../gander/tests/integration/waits.rs"]
 mod waits;

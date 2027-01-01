@@ -2,21 +2,21 @@
   81,002 files in 6,204 directories · watched for 1 day 2 hours
 
   ▲ The system lost events 3 times, most recently 2 minutes ago
-    Too many events were waiting, and the system dropped some. Watchy reads the
-    whole tree again when this happens, so the next query can be slow.
+    Too many events were waiting, and the system dropped some. Watchgoose reads
+    the whole tree again when this happens, so the next query can be slow.
     → To give the system more room for events, raise the sysctl
       `fs.inotify.max_queued_events`. In a container, this is only possible on
       the host. The new value applies to watches that begin after that.
 
   ▲ 1,505 paths may change without a report from the system
-    Watchy looks at them before each response. Responses can take longer, and
-    lack what watchy can't read. Subscriptions and triggers hear about such
-    changes after the next check. The pause between checks is 10 seconds.
+    Watchgoose looks at them before each response. Responses can take longer,
+    and lack what watchgoose can't read. Subscriptions and triggers hear about
+    such changes after the next check. The pause between checks is 10 seconds.
     ▲ 1,204  can't be watched, because the system's limit is reached
                ~/dev/illumos-gate/usr/src/uts
                and 1,203 more
              → The limit is 8,192. To see what you can do about it, run:
-                 watchy doctor
+                 watchgoose doctor
     ▲     1  can't be read: Permission denied (os error 13)
                ~/dev/illumos-gate/private
              → Change the permissions, or list directories in `ignore_dirs` of
@@ -35,8 +35,8 @@
   States         hg.update
   Ignored        target
 
-  • 12 paths may have been changing when watchy began to watch them
-    Watchy only looks at them in a check, so responses can miss a change until
-    then. The pause between checks is 10 seconds.
+  • 12 paths may have been changing when watchgoose began to watch them
+    Watchgoose only looks at them in a check, so responses can miss a change
+    until then. The pause between checks is 10 seconds.
       ~/dev/illumos-gate/new
       and 11 more

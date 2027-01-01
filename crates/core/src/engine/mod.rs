@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Keeps watchy's view of a watched directory (the _root_) up to date in a `Store`.
+//! Keeps gander's view of a watched directory (the _root_) up to date in a `Store`.
 //!
 //! Events can arrive out of date, so the engine treats them only as _hints_ that a path
 //! may have changed, then stats or lists the path.

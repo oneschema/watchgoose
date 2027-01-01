@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use watchy_types::root_status::{EventSource, LossReason};
+use watchgoose_types::root_status::{EventSource, LossReason};
 
 const RAISE_QUEUE: &str = "To give the system more room for events, raise the sysctl \
                            `fs.inotify.max_queued_events`. In a container, this is only possible \
@@ -18,7 +18,7 @@ pub fn explanation(reason: &LossReason) -> String {
         LossReason::TimedOut => "Events arrived too late.".to_owned(),
         LossReason::LossUnknown(error) => {
             format!(
-                "Watchy can't find out whether events are missing: {}.",
+                "Watchgoose can't find out whether events are missing: {}.",
                 error.message
             )
         }
@@ -26,7 +26,7 @@ pub fn explanation(reason: &LossReason) -> String {
             format!("Events couldn't be read: {}.", error.message)
         }
         LossReason::Other(name) => {
-            format!("The reason isn't known to this version of watchy: {name}.")
+            format!("The reason isn't known to this version of watchgoose: {name}.")
         }
     }
 }

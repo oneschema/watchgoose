@@ -12,7 +12,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     iter, mem,
 };
-use watchy_core::{
+use watchgoose_core::{
     path::RelPath,
     stat::Ino,
     store::{Doubts, Record},
@@ -24,7 +24,7 @@ pub struct Clients {
     pub excused: usize,
     doubted_changes: usize,
     // <llm-prose>
-    /// Paths of mounts and unmounts that watchy didn't see while a client was walking. The
+    /// Paths of mounts and unmounts that gander didn't see while a client was walking. The
     /// client can still have a directory of the volume open, and read it later.
     // </llm-prose>
     unseen_mounts: BTreeSet<RelPath>,
@@ -147,7 +147,7 @@ impl<P: SimPlatform> Checker<P> {
         // <llm-prose>
         // The client may have looked while neither of the two volumes was there and seen
         // anything, such as the file they are mounted on. That is an excuse only if
-        // watchy has reported the path.
+        // gander has reported the path.
         // </llm-prose>
         if is_unheard_copy && saved.reported.contains(path) {
             return true;
@@ -235,7 +235,7 @@ impl<P: SimPlatform> Checker<P> {
                     && in_view.is_some_and(|in_view| in_view.id == on_disk.id)
             });
             // <llm-prose>
-            // Watchy doesn't report the other metadata of an unopened directory.
+            // Gander doesn't report the other metadata of an unopened directory.
             // </llm-prose>
             let is_same_unopened = self.is_unopened(path)
                 && in_view.zip(on_disk).is_some_and(|(in_view, on_disk)| {
@@ -264,7 +264,7 @@ impl<P: SimPlatform> Checker<P> {
                 for path in disk.keys().chain(seen.keys()) {
                     let found = || duties.find(&world.fs, *disk.get(path)?);
                     // <llm-prose>
-                    // When the view differs from disk, watchy must report the path, so
+                    // When the view differs from disk, gander must report the path, so
                     // the client gets no excuse.
                     // </llm-prose>
                     if was_other(path)

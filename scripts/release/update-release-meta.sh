@@ -30,13 +30,13 @@ release_args=()
 redirect_args=()
 while read -r target format alias; do
     [[ -n "$target" ]] || continue
-    release_args+=(--archive "$target:$format=watchy-$VERSION-$target.$format")
+    release_args+=(--archive "$target:$format=watchgoose-$VERSION-$target.$format")
     redirect_args+=(--alias "$alias=$target:$format")
 done <<< "$archives"
 
 # mukti doesn't add a project by itself.
 if [[ ! -e releases.json ]]; then
-    echo '{"projects": {"watchy": {"latest": null, "ranges": {}}}}' > releases.json
+    echo '{"projects": {"watchgoose": {"latest": null, "ranges": {}}}}' > releases.json
 fi
 
 "$MUKTI" --json releases.json add-release \
@@ -48,10 +48,10 @@ fi
 echo "/ $DOCS_URL 302" >> _redirects
 "$MUKTI" --json releases.json generate-install-manifests .
 "$MUKTI" --json releases.json generate-install-scripts \
-    --bin-name watchy \
+    --bin-name watchgoose \
     --base-url "$BASE_URL" \
     --docs-url "$DOCS_URL" \
-    --env-prefix WATCHY_INSTALL \
+    --env-prefix WATCHGOOSE_INSTALL \
     .
 
 # <llm-prose>

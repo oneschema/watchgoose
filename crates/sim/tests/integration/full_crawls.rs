@@ -4,14 +4,14 @@ use crate::{
     helpers::{NANOSECOND, rel},
     platforms::{inotify::inotify, macos::macos, ports::ports},
 };
-use watchy_core::{
+use watchgoose_core::{
     directory_fds::DirectoryFds,
     engine::{Engine, SyncMode},
     full_crawls::FullCrawls,
     platform::Platform,
     store::{HiddenPaths, Store, Visibility},
 };
-use watchy_sim::{
+use watchgoose_sim::{
     fs::{CaseRule, Op},
     world::{SharedWorld, World},
 };

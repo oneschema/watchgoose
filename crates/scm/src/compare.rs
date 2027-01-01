@@ -10,6 +10,10 @@ use crate::{
     repository::{Repository, is_jj, list_ignored, list_tree},
     tree::Entry,
 };
+use gander::{
+    Clock, FileKind, LocalRoot, PathState, RelPath, SpellingKey,
+    view::{Latest, Tick, View, Which},
+};
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     mem,
@@ -22,10 +26,6 @@ use std::{
 };
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
-use watchy::{
-    Clock, FileKind, LocalRoot, PathState, RelPath, SpellingKey,
-    view::{Latest, Tick, View, Which},
-};
 
 const MAX_HASHING_JOBS: usize = 8;
 
@@ -146,9 +146,9 @@ impl Comparer {
             survey;
         if let Some((dirs, first)) = undecided {
             warnings.push(format!(
-                "Files that the repository ignores can be listed too, because watchy can't \
-                 tell whether some directories are jj repositories of their own. Number of \
-                 directories: {dirs}. The first error: {first}"
+                "Files that the repository ignores can be listed too, because watchgoose \
+                 can't tell whether some directories are jj repositories of their own. \
+                 Number of directories: {dirs}. The first error: {first}"
             ));
         }
         let new = self

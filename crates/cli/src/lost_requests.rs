@@ -8,10 +8,10 @@
 //! nothing else reports this.
 // </llm-prose>
 
+use gander::stats::{LOST_REQUEST_LIMIT, lost_request_blocks};
 use std::{convert::Infallible, future::pending, mem, time::Duration};
 use tokio::time::{Instant, MissedTickBehavior, interval};
 use tracing::warn;
-use watchy::stats::{LOST_REQUEST_LIMIT, lost_request_blocks};
 
 const INTERVAL: Duration = Duration::from_secs(20);
 

@@ -23,7 +23,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use watchy_sys::CaseSensitivity;
+use watchgoose_sys::CaseSensitivity;
 
 pub(super) struct TestSession {
     pub(super) session: Session,

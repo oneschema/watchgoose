@@ -1,32 +1,32 @@
 ▲ 1 warning · 12 checks
 
 ▲ Directory for the daemon's files
-  Other users can look into ~/.local/state/watchy/user-state.
+  Other users can look into ~/.local/state/watchgoose/user-state.
   They can see which directories you watch, and the names of files in the log.
-  → Watchy can take away the permissions of others for
-    /home/user/.local/state/watchy/user-state.
+  → Watchgoose can take away the permissions of others for
+    /home/user/.local/state/watchgoose/user-state.
 
-→ To fix this, run `watchy doctor --fix`.
+→ To fix this, run `watchgoose doctor --fix`.
 
 
 ✗ 1 problem · 12 checks
 
 ✗ Directory for the daemon's files
-  Other users can write to ~/.local/state/watchy/user-state.
-  Watchy refuses to use it, because somebody else could add triggers, which are
-  commands that run as you.
+  Other users can write to ~/.local/state/watchgoose/user-state.
+  Watchgoose refuses to use it, because somebody else could add triggers, which
+  are commands that run as you.
   → Look at what is in there. If all of it is yours, take away the permissions
     of others with `chmod 700`. Otherwise, delete
-    ~/.local/state/watchy/user-state.
+    ~/.local/state/watchgoose/user-state.
 
 
 ✗ 1 problem · 12 checks
 
 ✗ Directory for the daemon's files
-  ~/.local/state/watchy/user-state belongs to another user.
-  Watchy refuses to use it, so no daemon can start.
-  → This can happen after running watchy with `sudo`. If the directory is yours,
-    an administrator can give it back to you with `chown`.
+  ~/.local/state/watchgoose/user-state belongs to another user.
+  Watchgoose refuses to use it, so no daemon can start.
+  → This can happen after running watchgoose with `sudo`. If the directory is
+    yours, an administrator can give it back to you with `chown`.
 
 
 ✗ 1 problem · 12 checks
@@ -50,11 +50,11 @@
     watches and triggers in the file.
 
 ▲ Your settings
-  ~/.config/watchy/config.toml has changed since the daemon started.
+  ~/.config/watchgoose/config.toml has changed since the daemon started.
   The daemon only reads its settings when it starts.
   → A restart would lose the latest changes to your watches and triggers,
     because the daemon can't save them. Solve that problem first, and then run
-    `watchy doctor` again.
+    `watchgoose doctor` again.
 
 
 ✗ 1 problem · 12 checks
@@ -72,16 +72,17 @@
 ✗ 1 problem · 12 checks
 
 ✗ Saved watches
-  The saved watches are from a newer version of watchy, in format 2.
+  The saved watches are from a newer version of watchgoose, in format 2.
   This version doesn't start a daemon, so that they aren't lost.
   → Install the newer version again. To start without the watches and their
-    triggers, move ~/.local/state/watchy/state away.
+    triggers, move ~/.local/state/watchgoose/state away.
 
 
 ✗ 1 problem · 12 checks
 
 ✗ Your settings
-  Your settings can't be used: in /home/user/.config/watchy/config.toml, line 1.
+  Your settings can't be used: in /home/user/.config/watchgoose/config.toml,
+  line 1.
   A daemon that runs keeps its old settings, and a new one doesn't start.
   → Correct the file.
 
@@ -89,19 +90,19 @@
 ▲ 1 warning · 12 checks
 
 ▲ Your settings
-  ~/.config/watchy/config.toml has changed since the daemon started.
+  ~/.config/watchgoose/config.toml has changed since the daemon started.
   The daemon only reads its settings when it starts.
   → To fix this, restart the daemon. If a service manager runs it, restart it
     there. Otherwise, run:
-      watchy stop
-      watchy start
+      watchgoose stop
+      watchgoose start
 
 
 ▲ 1 warning · 12 checks
 
 ▲ Your settings
-  The daemon has its settings from ~/.config/watchy/config.toml, and not from
-  ~/other.toml.
+  The daemon has its settings from ~/.config/watchgoose/config.toml, and not
+  from ~/other.toml.
   The daemon only reads its settings when it starts.
   → If you don't want this, restart the daemon in the way that it was started,
     but with the right `--config-file`.

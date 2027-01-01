@@ -28,7 +28,7 @@ use tokio::{
 };
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tracing::{debug, warn};
-use watchy_types::units::ProcessId;
+use watchgoose_types::units::ProcessId;
 
 const LEFT_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 

@@ -2,7 +2,7 @@
 
 use super::{human, reason, theme::Level, triggers, uncovered::has_slow_queries};
 use std::time::Duration;
-use watchy_types::{
+use watchgoose_types::{
     error::SystemError,
     root_status::{
         EventLosses, EventProblem, EventStatus, FailingTree, FirstRead, RootState,
@@ -127,7 +127,7 @@ impl Verdict {
             (TreeVerdict::UnknownProblem(name), None) => Self::with_summary(
                 Level::Warning,
                 &format!(
-                    "has a problem with events that this version of watchy doesn't know: {name}"
+                    "has a problem with events that this version of watchgoose doesn't know: {name}"
                 ),
                 "events have a problem",
             ),

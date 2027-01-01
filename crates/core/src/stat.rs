@@ -4,7 +4,7 @@
 //! File metadata independent of the operating system.
 //!
 //! Two writes within the same timestamp granularity can leave a file's metadata
-//! unchanged, so metadata with recent timestamps is _racy_, and watchy counts the file as
+//! unchanged, so metadata with recent timestamps is _racy_, and gander counts the file as
 //! changed even if it sees the same metadata later.
 // </llm-prose>
 
@@ -142,7 +142,7 @@ pub struct Ino(pub u64);
 pub struct InoHigh(pub u64);
 
 // <llm-prose>
-/// The metadata watchy tracks for a path. It leaves out access time, so reading a file
+/// The metadata gander tracks for a path. It leaves out access time, so reading a file
 /// doesn't change its `Stat`.
 // </llm-prose>
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -158,7 +158,7 @@ pub struct Stat {
     pub ctime: Timestamp,
     // <llm-prose>
     /// File creation time. It's always `None` outside Windows, since only Windows reports
-    /// it to watchy.
+    /// it to gander.
     // </llm-prose>
     pub birth: Option<BirthTime>,
 }
@@ -213,7 +213,7 @@ impl BirthTime {
 }
 
 // <llm-prose>
-/// A file's creation time. Because only Windows reports it to watchy, this type is
+/// A file's creation time. Because only Windows reports it to gander, this type is
 /// uninhabited on other operating systems.
 // </llm-prose>
 #[cfg(not(windows))]

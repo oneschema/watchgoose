@@ -155,7 +155,7 @@ impl NewSubscription {
             ("defer", with(OnState::Defer)),
             ("drop", with(OnState::Drop)),
             ("defer_vcs", Value::Bool(self.defers_vcs)),
-            ("watchy_directory_changes", Value::Bool(self.wants_directory)),
+            ("watchgoose_directory_changes", Value::Bool(self.wants_directory)),
         ])
     }
 }

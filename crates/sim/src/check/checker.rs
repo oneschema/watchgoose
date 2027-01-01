@@ -22,7 +22,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     iter, mem,
 };
-use watchy_core::{
+use watchgoose_core::{
     engine::{CrawlReason, Engine, Limits, RootUnavailable, SyncMode},
     path::RelPath,
     platform::{ChangedDirs, ChangedFiles, ListedId, LossReason, Platform},
@@ -50,7 +50,7 @@ pub struct Checker<P> {
     // </llm-prose>
     pub excused_paths: Cell<usize>,
     // <llm-prose>
-    // Files whose writes watchy may miss, such as a write through a hard link outside the
+    // Files whose writes gander may miss, such as a write through a hard link outside the
     // root, so the checker can excuse out-of-date state for them.
     // </llm-prose>
     pub(super) hidden_links: BTreeSet<Object>,
@@ -60,16 +60,16 @@ pub struct Checker<P> {
     // </llm-prose>
     pub(super) held_writes: BTreeSet<Object>,
     // <llm-prose>
-    // Watchy notices a setback only at the end of a sync, so the sync can have relied on
+    // Gander notices a setback only at the end of a sync, so the sync can have relied on
     // repeated timestamps.
     // </llm-prose>
     has_setback: bool,
     pub(super) known_links: Vec<(RelPath, Stat)>,
     // <llm-prose>
-    /// Files that lost a hard link and got it back while watchy looked at them, mapped to
-    /// a path and link count that watchy saw both before and after.
+    /// Files that lost a hard link and got it back while gander looked at them, mapped to
+    /// a path and link count that gander saw both before and after.
     ///
-    /// Watchy only learns from the event that the link count of the file's other paths
+    /// Gander only learns from the event that the link count of the file's other paths
     /// may have changed.
     // </llm-prose>
     pub(super) returned_links: BTreeMap<Object, (RelPath, u64)>,
@@ -160,7 +160,7 @@ impl<P: SimPlatform> Checker<P> {
     }
 
     // <llm-prose>
-    /// Runs one sync and checks watchy's promises.
+    /// Runs one sync and checks gander's promises.
     ///
     /// Changes in `during` run while the sync is in progress, or after the checks if they
     /// aren't due yet.
@@ -258,7 +258,7 @@ impl<P: SimPlatform> Checker<P> {
 
     // <llm-prose>
     /// Checks that non-directory entries in the view match the file system, without
-    /// `round`'s excuse for hard links watchy can't know about.
+    /// `round`'s excuse for hard links gander can't know about.
     ///
     /// Call this only if nothing changed since the last sync started.
     // </llm-prose>
@@ -420,7 +420,7 @@ impl<P: SimPlatform> Checker<P> {
         let undelivered = world.fsevents.unread().collect();
         self.owed.events_collected(world.take_reports(), undelivered);
         // <llm-prose>
-        // When a write's journal record is lost and no event names the file, watchy
+        // When a write's journal record is lost and no event names the file, gander
         // misses the write if it leaves the file's size and timestamps unchanged. That is
         // a known limit, though P1 still applies to every file whose metadata changed.
         // </llm-prose>
@@ -696,10 +696,10 @@ impl<P: SimPlatform> Checker<P> {
     }
 
     // <llm-prose>
-    /// Returns whether a journal record that watchy read in this sync names the file. A record
-    /// about a directory isn't enough, because watchy then only looks at its own state.
+    /// Returns whether a journal record that gander read in this sync names the file. A record
+    /// about a directory isn't enough, because gander then only looks at its own state.
     ///
-    /// The journal lacks changes from before watchy started to read it, and loses records if
+    /// The journal lacks changes from before gander started to read it, and loses records if
     /// it is deleted and created again.
     // </llm-prose>
     fn is_in_journal(&self, path: &RelPath) -> bool {

@@ -319,7 +319,7 @@
               "type": "null"
             }
           ],
-          "description": "Null if watchy never recorded the metadata, for example when a file was created\nand deleted between two syncs."
+          "description": "Null if watchgoose never recorded the metadata, for example when a file was\ncreated and deleted between two syncs."
         }
       },
       "required": [
@@ -374,7 +374,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "This rule keeps watchy from looking inside the directory.",
+          "description": "This rule keeps watchgoose from looking inside the directory.",
           "properties": {
             "ignored": {
               "$ref": "#/$defs/IgnoreRule"
@@ -897,7 +897,7 @@
       "type": "object"
     },
     "KnownPath": {
-      "description": "What watchy's view records for a path as of the last sync.",
+      "description": "What watchgoose's view records for a path as of the last sync.",
       "properties": {
         "coverage": {
           "$ref": "#/$defs/PathCoverage"
@@ -945,8 +945,8 @@
         "kind": {
           "$ref": "#/$defs/LimitKind"
         },
-        "used_by_watchy": {
-          "description": "Other programs can share the same limit, such as inotify watches, so watchy can\nhit the limit while this is below `allowed`.",
+        "used_by_watchgoose": {
+          "description": "Other programs can share the same limit, such as inotify watches, so watchgoose\ncan hit the limit while this is below `allowed`.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -954,7 +954,7 @@
       },
       "required": [
         "kind",
-        "used_by_watchy",
+        "used_by_watchgoose",
         "allowed"
       ],
       "type": "object"
@@ -1281,7 +1281,7 @@
           "$ref": "#/$defs/Entry"
         },
         "found_ago_ms": {
-          "description": "Minimum time elapsed since watchy found the path's latest change. Watchy stores\nonly whole seconds, so the real time can be up to a second more. Null for the\nroot, or if the system clock moved back since.",
+          "description": "Minimum time elapsed since watchgoose found the path's latest change. Watchgoose\nstores only whole seconds, so the real time can be up to a second more. Null for\nthe root, or if the system clock moved back since.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -1369,7 +1369,7 @@
     "ReadTree": {
       "properties": {
         "lacks_changes": {
-          "description": "This is true if watchy hasn't crawled since events were lost.",
+          "description": "This is true if watchgoose hasn't crawled since events were lost.",
           "type": "boolean"
         },
         "sync_running_for_ms": {
@@ -1554,7 +1554,7 @@
         },
         {
           "const": "replaced",
-          "description": "Watchy ended this run to start another because more files had changed.",
+          "description": "Watchgoose ended this run to start another because more files had changed.",
           "type": "string"
         },
         {
@@ -1744,7 +1744,7 @@
     "Signal": {
       "properties": {
         "name": {
-          "description": "A name like \"SIGKILL\", or null if watchy has no name for this number.",
+          "description": "A name like \"SIGKILL\", or null if watchgoose has no name for this number.",
           "type": [
             "string",
             "null"
@@ -2387,7 +2387,7 @@
               "type": "null"
             }
           ],
-          "description": "Null until watchy reads the tree for the first time."
+          "description": "Null until watchgoose reads the tree for the first time."
         },
         "on_disk": {
           "$ref": "#/$defs/OnDisk"
@@ -2551,46 +2551,46 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
-    "watchy": {
+    "watchgoose": {
       "$ref": "#/$defs/Overview"
     },
-    "watchy daemon-status": {
+    "watchgoose daemon-status": {
       "$ref": "#/$defs/DaemonStatus"
     },
-    "watchy doctor": {
+    "watchgoose doctor": {
       "$ref": "#/$defs/DoctorAnswer"
     },
-    "watchy install": {
+    "watchgoose install": {
       "$ref": "#/$defs/InstallationAnswer"
     },
-    "watchy list": {
+    "watchgoose list": {
       "$ref": "#/$defs/ListAnswer"
     },
-    "watchy path-status": {
+    "watchgoose path-status": {
       "$ref": "#/$defs/PathStatus"
     },
-    "watchy root-status": {
+    "watchgoose root-status": {
       "$ref": "#/$defs/RootStatus"
     },
-    "watchy socket": {
+    "watchgoose socket": {
       "$ref": "#/$defs/SocketAnswer"
     },
-    "watchy start": {
+    "watchgoose start": {
       "$ref": "#/$defs/StartAnswer"
     },
-    "watchy stop": {
+    "watchgoose stop": {
       "$ref": "#/$defs/StopAnswer"
     },
-    "watchy uninstall": {
+    "watchgoose uninstall": {
       "$ref": "#/$defs/InstallationAnswer"
     },
-    "watchy unwatch": {
+    "watchgoose unwatch": {
       "$ref": "#/$defs/UnwatchAnswer"
     },
-    "watchy version": {
+    "watchgoose version": {
       "$ref": "#/$defs/VersionAnswer"
     },
-    "watchy watch": {
+    "watchgoose watch": {
       "$ref": "#/$defs/WatchAnswer"
     }
   }

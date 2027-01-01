@@ -5,7 +5,7 @@ use rustix::{
     fd::{AsFd, BorrowedFd, OwnedFd},
     fs::{Mode, OFlags, openat},
 };
-use watchy_core::{errno::Errno, path::RelPath};
+use watchgoose_core::{errno::Errno, path::RelPath};
 
 // <llm-prose>
 /// `O_NOFOLLOW` applies only to the final component of a path, so we open one component

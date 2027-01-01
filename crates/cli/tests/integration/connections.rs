@@ -170,7 +170,7 @@ fn many_starts_at_once_share_one_daemon() {
         let clients: Vec<_> = (0..16)
             .map(|_| {
                 scope.spawn(|| {
-                    output(watchy(dir.path()).arg("start"));
+                    output(watchgoose(dir.path()).arg("start"));
                     daemon_pid(dir.path())
                 })
             })
@@ -185,7 +185,7 @@ fn many_starts_at_once_share_one_daemon() {
     // </llm-prose>
     let root = temp_root();
     let clock = || {
-        output(watchy(dir.path()).arg("start"));
+        output(watchgoose(dir.path()).arg("start"));
         output(command(dir.path()).arg("watch").arg(&*root));
         let answer = output(command(dir.path()).arg("clock").arg(&*root)).stdout;
         let answer: Value = serde_json::from_slice(&answer).expect("it is JSON");

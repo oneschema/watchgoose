@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0
 
 [package]
-name = "watchy-core"
-description = "Platform-independent engine and platform event logic for watchy"
+name = "watchgoose-core"
+description = "Platform-independent engine and platform event logic for gander"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

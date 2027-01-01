@@ -11,7 +11,7 @@ use crate::{
     registry::SavedPaths,
     system::DirectoryState,
 };
-use watchy_types::{
+use watchgoose_types::{
     daemon_status::DaemonStatus, root_status::RootState, stat::Timestamp,
 };
 

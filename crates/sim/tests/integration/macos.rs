@@ -17,7 +17,7 @@ use std::{
     slice,
     time::Duration,
 };
-use watchy_core::{
+use watchgoose_core::{
     directory_fds::DirectoryFds,
     engine::{CrawlReason, Engine, Limits, RootUnavailable, SyncMode},
     fsevents::Fsevents,
@@ -27,7 +27,7 @@ use watchy_core::{
     store::{Store, UnixTime, Visibility},
     uncovered::Uncovered,
 };
-use watchy_sim::{
+use watchgoose_sim::{
     check::{Checker, coverage::looks_at, seen::check_names},
     dirs::SimDirs,
     fs::{CaseRule, Descriptor, EIO, EMFILE, ENOENT, Op, ino_of},
@@ -83,7 +83,7 @@ where
 }
 
 // <llm-prose>
-// When watchy stats `c` while `root/d` is exchanged away, it records `out/other/sub/c`
+// When gander stats `c` while `root/d` is exchanged away, it records `out/other/sub/c`
 // instead. Only the events or kqueue notes from the exchanges can make it stat `c` again.
 // </llm-prose>
 #[test]
@@ -123,7 +123,7 @@ fn a_file_that_was_read_from_another_directory_is_read_again() {
 
 // <llm-prose>
 // Random tests rarely fail two calls on one directory. After a second `ENOENT` there,
-// watchy marks the directory uncovered rather than listing it again, which could
+// gander marks the directory uncovered rather than listing it again, which could
 // otherwise loop forever.
 // </llm-prose>
 #[test]
@@ -211,7 +211,7 @@ fn a_change_whose_event_is_missing_is_found_later() {
 
 // <llm-prose>
 // Only the event for `d/b` arrives in time. A listing of `d` doesn't reveal that `a` was
-// replaced, so without a kqueue watchy has to stat `a` too.
+// replaced, so without a kqueue gander has to stat `a` too.
 // </llm-prose>
 #[test]
 fn a_replacement_is_found_although_only_another_name_has_an_event() {
@@ -597,7 +597,7 @@ fn a_sync_reads_all_earlier_notes_and_then_stops() {
 }
 
 // <llm-prose>
-// Since the new `a` looks identical, only the kqueue can tell watchy that its
+// Since the new `a` looks identical, only the kqueue can tell gander that its
 // registration still belongs to the deleted directory.
 // </llm-prose>
 #[test]
@@ -683,7 +683,7 @@ fn a_mount_over_a_registered_directory_is_noticed() {
 }
 
 // <llm-prose>
-// The second exchange posts no note on `v`, so the note on `d` must make watchy end all
+// The second exchange posts no note on `v`, so the note on `d` must make gander end all
 // registrations below `d`.
 // </llm-prose>
 #[test]
@@ -765,7 +765,7 @@ fn a_hint_isnt_lost_when_directories_lose_their_watches() {
 }
 
 // <llm-prose>
-// In the third case, the failed descriptor is for listing `1`, so watchy gives up `1`
+// In the third case, the failed descriptor is for listing `1`, so gander gives up `1`
 // too.
 // </llm-prose>
 #[test]
@@ -886,7 +886,7 @@ impl Neighbor {
     // Syncs the checker's watch until it succeeds without running out of file
     // descriptors.
     //
-    // Because nobody queries the neighbor here, watchy has to wake it through its kqueue
+    // Because nobody queries the neighbor here, gander has to wake it through its kqueue
     // to free any descriptors it holds. Call this with `SyncMode::Check` first, because a
     // crawl would hide errors that a check can't fix.
     // </llm-prose>
@@ -914,10 +914,10 @@ pub fn is_awake(world: &SharedWorld, queue: QueueId) -> bool {
     world.borrow().kqueues.get(queue.0).is_some_and(KqueueKernel::is_readable)
 }
 
-// --- Directories that watchy doesn't open ---
+// --- Directories that gander doesn't open ---
 
 // <llm-prose>
-// With FSEvents silenced, watchy finds this change only because it watches the hidden
+// With FSEvents silenced, gander finds this change only because it watches the hidden
 // directory `ignored` like any other.
 // </llm-prose>
 #[test]
@@ -1051,7 +1051,7 @@ fn a_mount_on_an_unopened_directory_can_go_unnoticed() {
             }
             went_unnoticed |= !is_right(&checker);
         }
-        assert!(went_unnoticed, "watchy doesn't look at `ignored` after each mount");
+        assert!(went_unnoticed, "gander doesn't look at `ignored` after each mount");
         checker.expect_round(Vec::new(), SyncMode::Crawl);
         assert!(is_right(&checker), "a crawl finds what is there");
     }
@@ -1304,7 +1304,7 @@ fn a_write_to_an_open_file_is_found_when_it_is_closed() {
 }
 
 // <llm-prose>
-// Watchy gets no event for `d/b` and can't open `d` until the link is gone, which is a
+// Gander gets no event for `d/b` and can't open `d` until the link is gone, which is a
 // known limit.
 // </llm-prose>
 #[test]
@@ -1336,10 +1336,10 @@ fn a_link_that_was_only_there_while_nobody_could_look_is_excused() {
 
 // <llm-prose>
 // During a check, `b` is renamed to `a/f`, the file's other hard link is deleted, and a
-// new hard link is created at `b`. If that happens while watchy looks at those paths:
+// new hard link is created at `b`. If that happens while gander looks at those paths:
 //
-// 1. Watchy sees `a/f` with one link.
-// 2. Watchy sees `b` with two links, as before, so it doesn't look at `a/f` again.
+// 1. Gander sees `a/f` with one link.
+// 2. Gander sees `b` with two links, as before, so it doesn't look at `a/f` again.
 //
 // Only the event for the new link shows that `a/f` has two links, and the event is late.
 // </llm-prose>
@@ -1358,7 +1358,7 @@ fn a_link_that_comes_back_during_a_check_is_noticed_by_its_late_event() {
         checker.case = format!("linked after {linked}");
         check_and_settle(&world, &mut checker, 2);
         // <llm-prose>
-        // Watchy uses the first four calls for the barrier and to look at the root.
+        // Gander uses the first four calls for the barrier and to look at the root.
         // </llm-prose>
         let during = vec![
             Scheduled::new(4, Op::Rename("root/b".into(), "root/a/f".into())),
@@ -1441,7 +1441,7 @@ fn a_name_that_changes_with_the_same_timestamps_after_a_setback_is_noticed() {
 }
 
 // <llm-prose>
-// The check during the setback can miss `A`. Watchy detects the setback when the check
+// The check during the setback can miss `A`. Gander detects the setback when the check
 // ends, so the next one must find `A`.
 // </llm-prose>
 #[test]
@@ -1590,7 +1590,7 @@ fn a_write_shows_that_a_file_was_there() {
 }
 
 // <llm-prose>
-// Because the view stores `d` while the event names `D`, watchy has to report both `d/1`
+// Because the view stores `d` while the event names `D`, gander has to report both `d/1`
 // and `D/1` as deleted.
 // </llm-prose>
 #[test]

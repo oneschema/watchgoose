@@ -9,7 +9,7 @@ use crate::{
         report::{Check, Finding, Fine, Subject, Topic},
     },
 };
-use watchy_types::{
+use watchgoose_types::{
     root_status::{RootState, TreeState, WatchedRoot},
     uncovered::UncoveredReason,
 };

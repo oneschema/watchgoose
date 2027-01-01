@@ -13,7 +13,7 @@ use rustix::{
     io::Errno as RawErrno,
 };
 use std::{io, sync::Arc};
-use watchy_core::{
+use watchgoose_core::{
     dirs::{Entry, Found},
     errno::Errno,
     path::Name,
@@ -238,7 +238,7 @@ mod tests {
         os::unix::fs::{PermissionsExt, symlink},
         path::{Path, PathBuf},
     };
-    use watchy_core::dirs::DirSys;
+    use watchgoose_core::dirs::DirSys;
 
     #[derive(Debug, Default)]
     struct Compared {
@@ -340,11 +340,11 @@ mod tests {
 
     #[test]
     fn system_directories_have_the_same_metadata() {
-        let trees = env::var("WATCHY_COMPARE_TREES")
+        let trees = env::var("WATCHGOOSE_COMPARE_TREES")
             .unwrap_or_else(|_| "/bin:/usr/bin:/usr/lib:/System/Library".to_owned());
         let mut compared = Compared::default();
         let levels_below =
-            if env::var_os("WATCHY_COMPARE_TREES").is_some() { 64 } else { 0 };
+            if env::var_os("WATCHGOOSE_COMPARE_TREES").is_some() { 64 } else { 0 };
         let mut waiting: Vec<Tree> =
             env::split_paths(&trees).map(|dir| Tree { dir, levels_below }).collect();
         while let Some(Tree { dir, levels_below }) = waiting.pop() {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use std::time::Duration;
-use watchy_types::units::{ByteSize, ProcessId};
+use watchgoose_types::units::{ByteSize, ProcessId};
 
 const MINUTE: u64 = 60;
 const HOUR: u64 = 60 * MINUTE;

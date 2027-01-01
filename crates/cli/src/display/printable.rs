@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 use unicode_width::UnicodeWidthStr;
-use watchy_types::paths::PathBytes;
+use watchgoose_types::paths::PathBytes;
 
 // <llm-prose>
 /// Text escaped so it can't control the terminal.

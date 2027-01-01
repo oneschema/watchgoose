@@ -14,12 +14,12 @@ use crate::{
     ports::SPARE_PLACES,
 };
 use std::time::Duration;
-use watchy_core::{
+use watchgoose_core::{
     directory_fds::DirectoryFds,
     engine::SyncMode,
     store::{Record, Visibility},
 };
-use watchy_sim::{
+use watchgoose_sim::{
     check::Checker,
     client::Plan,
     fs::{CaseRule, EIO, Op},
@@ -128,7 +128,7 @@ fn check_client_after_swap<P: SimPlatform, F: Fn(SharedWorld) -> P>(
 }
 
 // <llm-prose>
-// Moving `d` away and back before watchy re-associates it generates no event, which is a
+// Moving `d` away and back before gander re-associates it generates no event, which is a
 // known limit.
 // </llm-prose>
 #[test]
@@ -347,7 +347,7 @@ fn an_event_can_have_the_old_name_of_a_directory() {
 }
 
 // <llm-prose>
-// When watchy can't list `d`, its view never has `d/old`. A client that found `d/old`
+// When gander can't list `d`, its view never has `d/old`. A client that found `d/old`
 // itself then keeps it after a rename replaces it with `d/OLD`, which is a known limit.
 // </llm-prose>
 #[test]
@@ -427,7 +427,7 @@ fn an_unmount_at_an_unsettled_path_is_noticed() {
 }
 
 // <llm-prose>
-// When the event port has no room, watchy can't tell that the volume at `b` was replaced
+// When the event port has no room, gander can't tell that the volume at `b` was replaced
 // by one that looks identical, which is a known limit. A client looking into the old
 // volume as it disappears then doesn't hear about `b/f`.
 // </llm-prose>
@@ -543,7 +543,7 @@ impl BetweenVolumes {
 
 // <llm-prose>
 // The client opens `a` while a volume is mounted there, and pauses. The volume goes away before
-// watchy reads the mount table again, so the table looks unchanged (a known limit). Only then,
+// gander reads the mount table again, so the table looks unchanged (a known limit). Only then,
 // the client reads the directory that it has open, and it is empty.
 // </llm-prose>
 #[test]
@@ -577,7 +577,7 @@ fn a_client_can_read_a_directory_of_a_volume_that_is_gone() {
 // <llm-prose>
 // No event reports that `b` is removed, because the kernel hasn't created the association of
 // the root. The client sees that `b` is gone, but then a `zfs rollback` brings it back, also
-// without an event (a known limit). `b` has other timestamps after that, but watchy leaves out
+// without an event (a known limit). `b` has other timestamps after that, but gander leaves out
 // its contents, so it doesn't report those.
 // </llm-prose>
 #[test]
@@ -613,7 +613,7 @@ fn a_rollback_can_bring_an_unopened_directory_back() {
 // <llm-prose>
 // Two known limits interact here:
 //
-// 1. A client looks while something is mounted on `dir`, and watchy misses the mount.
+// 1. A client looks while something is mounted on `dir`, and gander misses the mount.
 // 2. The file then gets a hard link outside the root, which generates no event.
 // </llm-prose>
 #[test]

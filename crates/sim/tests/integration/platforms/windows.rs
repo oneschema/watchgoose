@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use watchy_core::windows::Windows;
-use watchy_sim::{
+use watchgoose_core::windows::Windows;
+use watchgoose_sim::{
     windows::SimWindows,
     world::{SharedWorld, System},
 };

@@ -9,7 +9,7 @@ use crate::display::{
 };
 use jiff::tz::{TimeZone, offset};
 use std::time::Duration;
-use watchy_types::{
+use watchgoose_types::{
     config::{IgnoreRule, IgnoreSource, IgnoredPart, Setting, SettingSource},
     error::{SystemError, SystemErrorKind},
     limits::{Limit, LimitKind},
@@ -86,7 +86,7 @@ pub fn checks() -> CheckStatus {
 
 pub fn watch_limit() -> Limit {
     let kind = LimitKind::InotifyWatches;
-    Limit { kind, used_by_watchy: 27_238, allowed: Some(524_288) }
+    Limit { kind, used_by_watchgoose: 27_238, allowed: Some(524_288) }
 }
 
 pub fn group(reason: UncoveredReason, count: u64, examples: &[&str]) -> UncoveredGroup {

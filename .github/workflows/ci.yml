@@ -45,7 +45,7 @@ jobs:
       - name: clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: clippy for the library without the daemon
-        run: cargo clippy --package watchy --no-default-features --all-targets --locked -- -D warnings
+        run: cargo clippy --package gander --no-default-features --all-targets --locked -- -D warnings
       - name: Variants that a match doesn't list
         run: cargo clippy --config .cargo/nightly-config.toml --workspace --all-targets --locked
         env:

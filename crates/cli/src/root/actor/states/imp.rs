@@ -11,8 +11,8 @@ use crate::{
     states::{Departure, Entry, StateChange, StateId, Transition},
     value::{Value, object},
 };
+use gander::view::Tick;
 use std::sync::Arc;
-use watchy::view::Tick;
 
 impl RootActor {
     pub(in crate::root::actor) fn sync_for_state<F>(
@@ -88,9 +88,9 @@ impl RootActor {
     }
 
     // <llm-prose>
-    /// For `state-leave`, sync before calling this. Otherwise, watchy might record the
-    /// client's last writes after the state ends, and a subscription that drops changes
-    /// during the state would receive them.
+    /// For `state-leave`, sync before calling this. Otherwise, watchgoose might record
+    /// the client's last writes after the state ends, and a subscription that drops
+    /// changes during the state would receive them.
     ///
     /// Still call this if that sync fails, because subscriptions may be deferring changes
     /// until the state ends. Reply to the client afterwards so its later changes aren't

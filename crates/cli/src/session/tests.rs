@@ -65,7 +65,7 @@ fn debug_status_answers_while_a_root_is_stuck() {
         // We don't assert that `other` has no sync running, because its task can start
         // one in the background.
         // </llm-prose>
-        let syncs = object_in(roots[root.path()], "watchy_syncs");
+        let syncs = object_in(roots[root.path()], "watchgoose_syncs");
         assert!(syncs["running_for_ms"].as_int().is_some(), "{syncs:?}");
         drop(held);
         stuck.join().expect("no panic").expect("the root can be read");

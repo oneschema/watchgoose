@@ -6,7 +6,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 // <llm-prose>
-/// Envelope sent by `Watchy::connect` with commands such as `watchy-query`.
+/// Envelope sent by `Gander::connect_watchgoose` with commands such as
+/// `watchgoose-query`.
 // </llm-prose>
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Request<T> {
@@ -23,7 +24,7 @@ pub struct Answer<T> {
     pub protocol_version: Option<ProtocolVersion>,
     pub answer: Option<T>,
     pub error: Option<String>,
-    pub watchy_error: Option<RequestError>,
+    pub watchgoose_error: Option<RequestError>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! All versions of watchy's protocol types.
+//! All versions of watchgoose's protocol types.
 //!
-//! Other crates should use `watchy-types` for the latest version. See
+//! Other crates should use `watchgoose-types` for the latest version. See
 //! `docs/protocol-versions.md` for how to add a new version.
 // </llm-prose>
 

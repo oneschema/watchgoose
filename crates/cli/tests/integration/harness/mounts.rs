@@ -2,7 +2,7 @@
 
 use std::{env, path::Path, process::Command};
 
-pub const SEES_MOUNTS: &str = "WATCHY_TEST_SEES_MOUNTS";
+pub const SEES_MOUNTS: &str = "WATCHGOOSE_TEST_SEES_MOUNTS";
 
 // <llm-prose>
 /// Runs `script` in a new mount namespace, then re-runs test `name` inside it with

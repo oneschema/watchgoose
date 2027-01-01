@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 
 # <llm-prose>
-# The tests from Watchman's test suite that we expect watchy to fail.
+# The tests from Watchman's test suite that we expect watchgoose to fail.
 # scripts/watchman-compat/run_tests.py reads this list. Each entry has these fields:
 #
 # - `when` is `always`, or `sometimes` for a timing-dependent test. If an `always` test passes, the
@@ -15,7 +15,7 @@
 # </llm-prose>
 
 # <llm-prose>
-# The tests in this group fail because watchy differs from Watchman on purpose, or lacks one of
+# The tests in this group fail because watchgoose differs from Watchman on purpose, or lacks one of
 # its features. See docs/watchman-compatibility.md.
 #
 # The reasons refer to two promises from docs/design.md:
@@ -23,15 +23,15 @@
 # - P1: results are up to date.
 # - P3: no write is missed.
 #
-# To keep P3, watchy sometimes reports a file that hasn't changed. A file that is written twice in
-# quick succession can have the same metadata after both writes. So when watchy reads part of a
-# tree again, it also reports each file there that had been written less than about two seconds
-# before watchy last read its metadata.
+# To keep P3, watchgoose sometimes reports a file that hasn't changed. A file that is written twice
+# in quick succession can have the same metadata after both writes. So when watchgoose reads part of
+# a tree again, it also reports each file there that had been written less than about two seconds
+# before watchgoose last read its metadata.
 # </llm-prose>
 [[test]]
 when = "always"
 tests = '.*\.test_capabilities\..*\.test_full_capability_set'
-message = '''^Items in the first set but not the second:\n('(cmd-debug-(poison|set-parallel-crawl|symlink-target-cache|watcher-info-clear)|saved-state-local|scm-hg|scope_fresh_instance_threshold)'\n){7}Items in the second set but not the first:\n('(cmd-(daemon-status|path-status|root-status|watchy-(hello|look-again|query|sync|wait|watch))|scm-jj|watchy_directory_changes)'\n?){11}$'''
+message = '''^Items in the first set but not the second:\n('(cmd-debug-(poison|set-parallel-crawl|symlink-target-cache|watcher-info-clear)|saved-state-local|scm-hg|scope_fresh_instance_threshold)'\n){7}Items in the second set but not the first:\n('(cmd-(daemon-status|path-status|root-status|watchgoose-(hello|look-again|query|sync|wait|watch))|scm-jj|watchgoose_directory_changes)'\n?){11}$'''
 reason = '''
 It expects exactly Watchman's capabilities. We don't support Mercurial, saved states, some debug
 commands or EdenFS's `scope_fresh_instance_threshold`, so we don't list those. We also list some
@@ -53,7 +53,7 @@ tests = '.*\.test_remove\..*\.test_remove'
 message = ' should be cancelled$'
 reason = '''
 It deletes the root, creates it again immediately, and expects the watch to end. The new
-directory already exists when watchy checks the root's path, so we keep watching, and report the
+directory already exists when watchgoose checks the root's path, so we keep watching, and report the
 differences.'''
 
 [[test]]
@@ -118,7 +118,7 @@ have no such setting.'''
 [[test]]
 when = "always"
 tests = '.*\.test_nice\..*\.test_failing_to_start_when_nice'
-message = '''^b'' != b["']\{"error":"watchy isn.*t running'''
+message = '''^b'' != b["']\{"error":"watchgoose isn.*t running'''
 reason = '''
 It expects that a command starts the daemon, and that the daemon refuses to start with a low
 priority. Our commands never start the daemon, and it only logs a warning about its priority.'''
@@ -143,7 +143,7 @@ file of our own.'''
 [[test]]
 when = "always"
 tests = '.*\.test_site_spawn\..*\.test_failingSpawner'
-message = '''^b'' != b["']\{"error":"watchy isn.*t running'''
+message = '''^b'' != b["']\{"error":"watchgoose isn.*t running'''
 reason = '''
 It uses the global setting `spawn_watchman_service`, and expects the command to start the daemon
 with it. Our commands never start the daemon.'''
@@ -213,7 +213,7 @@ tests = '.*\.test_nodejs\.capabilities_js\.runTest'
 message = '''AssertionError \[ERR_ASSERTION\]: 'client required capability `will-never-exist` is not supported by this server' == 'client required capabilities \[will-never-exist\] not supported by this server'\n'''
 reason = '''
 It expects the error "client required capability `will-never-exist` is not supported by this
-server". Watchman and watchy send "client required capabilities [will-never-exist] not supported
+server". Watchman and watchgoose send "client required capabilities [will-never-exist] not supported
 by this server", which is what test_capabilities.py expects.'''
 
 [[test]]

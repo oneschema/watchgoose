@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Defines the system calls watchy uses to read a directory tree and the open directories
+//! Defines the system calls gander uses to read a directory tree and the open directories
 //! it keeps for them.
 // </llm-prose>
 
@@ -18,7 +18,7 @@ use std::{
 const ENOTDIR: Errno = Errno::from_unix(20);
 
 // <llm-prose>
-/// The system calls watchy uses to read a directory tree.
+/// The system calls gander uses to read a directory tree.
 ///
 /// Path lookups must not follow symlinks below the root, because a symlink can point
 /// outside the root. If `a` is a symlink to `/etc`, a lookup of `a/passwd` fails with
@@ -39,13 +39,13 @@ pub trait DirSys {
     // <llm-prose>
     /// Returns the monotonic time since an arbitrary fixed point.
     ///
-    /// It must include time the machine spent asleep, or watchy can miss that the system
+    /// It must include time the machine spent asleep, or gander can miss that the system
     /// clock was set back after a sleep.
     // </llm-prose>
     fn uptime(&mut self) -> Duration;
     fn open_root(&mut self) -> Result<Self::Dir, Errno>;
     // <llm-prose>
-    /// Opens the directory at `path` below `start` so watchy can watch and list it.
+    /// Opens the directory at `path` below `start` so gander can watch and list it.
     ///
     /// An empty `path` means `start` itself. Without read permission, either this or
     /// `start_reading` fails with `EACCES`.
@@ -78,7 +78,7 @@ pub trait DirSys {
     /// the directory.
     ///
     /// Any name that exists for the whole listing must appear in some batch, because
-    /// watchy treats a missing name as deleted.
+    /// gander treats a missing name as deleted.
     // </llm-prose>
     fn read_dir(
         &mut self,
@@ -138,7 +138,7 @@ pub enum MountId {
 }
 
 // <llm-prose>
-/// How much watchy can rely on events for a directory.
+/// How much gander can rely on events for a directory.
 // </llm-prose>
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventSupport {
@@ -147,7 +147,7 @@ pub enum EventSupport {
     // </llm-prose>
     Local,
     // <llm-prose>
-    /// APFS on macOS, where watchy also registers directories with a kqueue (see
+    /// APFS on macOS, where gander also registers directories with a kqueue (see
     /// [`crate::kqueue`]).
     ///
     /// When a create, delete, or rename in a registered directory returns, a note is
@@ -156,12 +156,12 @@ pub enum EventSupport {
     // </llm-prose>
     LocalWithNotes,
     // <llm-prose>
-    /// Watchy doesn't rely on events here, and background checks periodically reread the
+    /// Gander doesn't rely on events here, and background checks periodically reread the
     /// directory. This applies to:
     ///
     /// - file systems where a file can change without this kernel knowing, such as NFS
-    /// - file systems watchy doesn't recognize
-    /// - on macOS, volumes other than the one holding watchy's cookie files
+    /// - file systems gander doesn't recognize
+    /// - on macOS, volumes other than the one holding gander's cookie files
     // </llm-prose>
     Partial,
 }
@@ -319,7 +319,7 @@ struct OpenDir<D> {
 pub(crate) struct Observation {
     // <llm-prose>
     /// The time taken before reading `found`. A time taken after could make a recent
-    /// write look old, and watchy could miss a second write.
+    /// write look old, and gander could miss a second write.
     // </llm-prose>
     pub(crate) observed: Timestamp,
     pub(crate) found: Found,

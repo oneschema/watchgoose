@@ -4,7 +4,7 @@
 //! A model of Linux's inotify.
 //!
 //! The model may generate fewer events than the real kernel, but it mustn't generate
-//! extra ones. Otherwise a test could pass even when watchy depends on an event that a
+//! extra ones. Otherwise a test could pass even when gander depends on an event that a
 //! real kernel never generates.
 // </llm-prose>
 
@@ -19,7 +19,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     mem,
 };
-use watchy_core::{
+use watchgoose_core::{
     errno::Errno,
     inotify::{Inotify, InotifyEvent, InotifySys, MountRead, Wd},
     path::RelPath,
@@ -50,12 +50,12 @@ pub struct InotifyKernel {
     unread_mounts: BTreeSet<Place>,
     pub(crate) listing: Option<RelPath>,
     // <llm-prose>
-    /// Records the directory watchy last put an inotify watch on at each path. Watchy
+    /// Records the directory gander last put an inotify watch on at each path. Gander
     /// attributes its events to that path even if the directory moved since.
     // </llm-prose>
     pub(crate) watched_as: BTreeMap<RelPath, Ino>,
     // <llm-prose>
-    /// Holds paths where something was mounted and unmounted before watchy read the mount
+    /// Holds paths where something was mounted and unmounted before gander read the mount
     /// table, which generates no event (a known limit).
     // </llm-prose>
     pub(crate) unseen_mounts: BTreeSet<RelPath>,
@@ -119,7 +119,7 @@ impl InotifyKernel {
                 self.child_changed(fs, entry);
             }
             // <llm-prose>
-            // The real kernel generates an event here, but watchy needs it only for
+            // The real kernel generates an event here, but gander needs it only for
             // writes through `mmap`, which the simulation doesn't have.
             // </llm-prose>
             Effect::WrittenWithoutName(_)
@@ -242,7 +242,7 @@ impl InotifyKernel {
             // the deleted directory or any file below it open.
             //
             // The model skips them if such a file is open, but it doesn't wait while
-            // watchy itself keeps the directory open. If watchy removes the inotify watch
+            // gander itself keeps the directory open. If gander removes the inotify watch
             // then, the real kernel never generates `SelfMoved`, unlike the model.
             // </llm-prose>
             if !self.deleted_dirs_are_open && !fs.is_above_open_file(ino) {

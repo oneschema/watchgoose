@@ -5,7 +5,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     mem,
 };
-use watchy_core::{
+use watchgoose_core::{
     engine::SyncMode,
     path::RelPath,
     store::{Delta, Doubts, Store, Tick},

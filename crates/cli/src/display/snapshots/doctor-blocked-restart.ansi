@@ -6,7 +6,7 @@
   [36;1m→[0m Correct the file.
 
 [34;1m•[0m [1mVersion of the daemon[0m
-  The daemon is watchy 0.1.0, and this program is watchy 0.1.0 (development
-  build, program file modified 2026-12-29 16:20:00).
+  The daemon is watchgoose 0.1.0, and this program is watchgoose 0.1.0
+  (development build, program file modified 2026-12-29 16:20:00).
   [36;1m→[0m No daemon can start with your settings. Correct them first, and then run
-    [36mwatchy doctor[0m again.
+    [36mwatchgoose doctor[0m again.

@@ -9,7 +9,7 @@ use crate::display::{
     daemon_status::write_daemon_status, tests::samples::daemon::daemon as daemon_with,
 };
 use hegel::{TestCase, generators as gs};
-use watchy_types::{
+use watchgoose_types::{
     daemon_status::{DaemonStatus, LogTarget, ProcessMemory},
     units::{ByteSize, ProcessId},
 };

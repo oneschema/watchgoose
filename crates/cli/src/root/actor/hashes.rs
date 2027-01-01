@@ -2,8 +2,8 @@
 
 use super::{super::Root, RootActor, imp::Finished};
 use crate::{caller::Caller, content::Content, file::Version, runtime::blocking};
+use gander::{RelPath, view::Tick};
 use std::{mem, sync::Arc};
-use watchy::{RelPath, view::Tick};
 
 const MAX_HASHES_TO_WARM: usize = 1024;
 
@@ -90,8 +90,8 @@ impl Root {
 mod tests {
     use super::*;
     use crate::registry::testing::{TestRoot, block, wait_until};
+    use gander::SyncMode;
     use std::{fs, thread};
-    use watchy::SyncMode;
 
     #[test]
     fn a_file_that_changes_during_hashing_is_hashed_too() {

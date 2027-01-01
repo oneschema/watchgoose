@@ -40,8 +40,8 @@ fn receive_cancellation(client: &mut Client) -> Value {
 }
 
 // <llm-prose>
-// On Linux and illumos, renaming a directory above the root generates no event, so watchy
-// looks up the root path about once a second while a subscriber waits.
+// On Linux and illumos, renaming a directory above the root generates no event, so
+// watchgoose looks up the root path about once a second while a subscriber waits.
 // </llm-prose>
 #[test]
 fn subscribers_hear_that_a_directory_above_the_root_was_renamed() {

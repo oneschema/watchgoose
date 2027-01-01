@@ -11,7 +11,7 @@ use std::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Programs {
     pub this: PathBuf,
-    pub watchy: Option<Program>,
+    pub watchgoose: Option<Program>,
     pub watchman: Option<Program>,
 }
 
@@ -26,17 +26,17 @@ impl Programs {
             };
             Program { path, kind }
         };
-        let watchy = first_in_path("watchy").map(look);
-        let is_same_as_watchy = |path: &Path| {
-            watchy.as_ref().is_some_and(|watchy| is_same(&watchy.path, path))
+        let watchgoose = first_in_path("watchgoose").map(look);
+        let is_same_as_watchgoose = |path: &Path| {
+            watchgoose.as_ref().is_some_and(|watchgoose| is_same(&watchgoose.path, path))
         };
         let watchman = match first_in_path("watchman") {
-            Some(path) if is_same_as_watchy(&path) && !is_same(&this, &path) => {
-                Some(Program { path, kind: ProgramKind::SameAsWatchy })
+            Some(path) if is_same_as_watchgoose(&path) && !is_same(&this, &path) => {
+                Some(Program { path, kind: ProgramKind::SameAsWatchgoose })
             }
             path => path.map(look),
         };
-        Ok(Self { this, watchy, watchman })
+        Ok(Self { this, watchgoose, watchman })
     }
 }
 
@@ -50,23 +50,24 @@ pub struct Program {
 pub enum ProgramKind {
     ThisProgram,
     // <llm-prose>
-    /// `watchman` is the `watchy` in `PATH`, so its problems are reported under `watchy`.
+    /// `watchman` is the `watchgoose` in `PATH`, so its problems are reported under
+    /// `watchgoose`.
     // </llm-prose>
-    SameAsWatchy,
-    OtherWatchy,
+    SameAsWatchgoose,
+    OtherWatchgoose,
     Watchman,
     Other,
 }
 
 impl ProgramKind {
     // <llm-prose>
-    /// Older builds of watchy create their state directory even when asked only for their
-    /// version, so we inspect the binary instead of running it.
+    /// Older builds of watchgoose create their state directory even when asked only for
+    /// their version, so we inspect the binary instead of running it.
     // </llm-prose>
     fn of_file(path: &Path) -> io::Result<Self> {
         const EXECUTABLE: [&[u8]; 4] =
             [b"\x7fELF", b"MZ", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"];
-        const ONLY_IN_WATCHY: &[u8] = b"WATCHY_WARNING";
+        const ONLY_IN_WATCHGOOSE: &[u8] = b"WATCHGOOSE_WARNING";
         const IN_WATCHMAN: &[u8] = b"get-sockname";
         const MOST_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -78,8 +79,8 @@ impl ProgramKind {
         }
         file.read_to_end(&mut contents)?;
         let has = |text: &[u8]| contents.windows(text.len()).any(|part| part == text);
-        Ok(if has(ONLY_IN_WATCHY) {
-            Self::OtherWatchy
+        Ok(if has(ONLY_IN_WATCHGOOSE) {
+            Self::OtherWatchgoose
         } else if has(IN_WATCHMAN) {
             Self::Watchman
         } else {

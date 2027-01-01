@@ -7,7 +7,7 @@
 
 use crate::platforms::windows::sim_windows;
 use std::time::Duration;
-use watchy_core::{
+use watchgoose_core::{
     errno::Errno,
     path::RelPath,
     stat::{InoHigh, Stat, Timestamp},
@@ -16,7 +16,7 @@ use watchy_core::{
         WindowsEntry, WindowsSys,
     },
 };
-use watchy_sim::{fs::ENOENT, windows::SimWindows, world::SharedWorld};
+use watchgoose_sim::{fs::ENOENT, windows::SimWindows, world::SharedWorld};
 
 pub fn mistaken_windows(
     world: SharedWorld,

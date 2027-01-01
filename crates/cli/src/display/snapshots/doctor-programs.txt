@@ -2,33 +2,33 @@
 
 • The command `watchman`
   There is no `watchman` in your `PATH`, so programs that are made for Watchman
-  don't find watchy.
-  → To let programs such as `jj` use watchy, run `watchy install`. Don't use
-    Git's `fsmonitor-watchman` sample hook with watchy, because `git status` can
-    miss changes.
+  don't find watchgoose.
+  → To let programs such as `jj` use watchgoose, run `watchgoose install`. Don't
+    use Git's `fsmonitor-watchman` sample hook with watchgoose, because
+    `git status` can miss changes.
 
 
 • 1 note · 12 checks
 
 • The command `watchman`
   The first `watchman` in your `PATH`, /usr/bin/watchman, is Watchman, so
-  programs that are made for it don't use watchy.
-  → To let programs such as `jj` use watchy, run
-    `watchy install --watchman-dir DIR` with a directory that comes before
+  programs that are made for it don't use watchgoose.
+  → To let programs such as `jj` use watchgoose, run
+    `watchgoose install --watchman-dir DIR` with a directory that comes before
     /usr/bin in your `PATH`. Don't use Git's `fsmonitor-watchman` sample hook
-    with watchy, because `git status` can miss changes.
+    with watchgoose, because `git status` can miss changes.
 
 
 ▲ 1 warning · 12 checks
 
 ▲ The command `watchman`
   The first `watchman` in your `PATH`, /usr/bin/watchman, is another build of
-  watchy than this program.
+  watchgoose than this program.
   Programs such as `jj` use that build, which may not fit the daemon that this
   program starts.
-  → If you don't want this, delete it and run `watchy install`. Don't use Git's
-    `fsmonitor-watchman` sample hook with watchy, because `git status` can miss
-    changes.
+  → If you don't want this, delete it and run `watchgoose install`. Don't use
+    Git's `fsmonitor-watchman` sample hook with watchgoose, because `git status`
+    can miss changes.
 
 
 • 1 note · 12 checks
@@ -41,33 +41,33 @@
 
 ▲ 1 warning · 12 checks
 
-▲ The command `watchy`
-  The `watchy` in your `PATH`, /usr/bin/watchy, and this program,
-  /opt/new/watchy, are different builds.
+▲ The command `watchgoose`
+  The `watchgoose` in your `PATH`, /usr/bin/watchgoose, and this program,
+  /opt/new/watchgoose, are different builds.
   Only one of them fits the daemon that is running.
   → If you don't want this, keep only one of them.
 
 
 ▲ 1 warning · 11 checks
 
-▲ The command `watchy`
-  The `watchy` in your `PATH`, /usr/bin/watchy, and this program,
-  /opt/new/watchy, are different builds.
+▲ The command `watchgoose`
+  The `watchgoose` in your `PATH`, /usr/bin/watchgoose, and this program,
+  /opt/new/watchgoose, are different builds.
   The daemon that one of them starts doesn't fit the other.
   → If you don't want this, keep only one of them.
 
 • Daemon
   The daemon is stopped, and only starts when you start it.
   → To start it now, run:
-      watchy start
+      watchgoose start
 
 
 • 1 note · 12 checks
 
-• The command `watchy`
-  The first `watchy` in your `PATH`, /usr/bin/watchy, is a script or an unknown
-  program. Doctor doesn't run it, so it can't say what it does.
-  → To see what it is, run `watchy --version`.
+• The command `watchgoose`
+  The first `watchgoose` in your `PATH`, /usr/bin/watchgoose, is a script or an
+  unknown program. Doctor doesn't run it, so it can't say what it does.
+  → To see what it is, run `watchgoose --version`.
 
 
 ✓ These checks found no problems · 12 checks

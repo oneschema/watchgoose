@@ -10,7 +10,7 @@ use std::{
     os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
 };
-use watchy_core::stat::{FileKind, Stat};
+use watchgoose_core::stat::{FileKind, Stat};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Link {

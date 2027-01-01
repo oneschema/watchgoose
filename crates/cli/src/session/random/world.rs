@@ -257,8 +257,8 @@ fn commit_files(root: &Root, repository: &Path) {
 }
 
 fn scale() -> u64 {
-    match env::var("WATCHY_TEST_SCALE") {
-        Ok(scale) => scale.parse().expect("WATCHY_TEST_SCALE is a number"),
+    match env::var("WATCHGOOSE_TEST_SCALE") {
+        Ok(scale) => scale.parse().expect("WATCHGOOSE_TEST_SCALE is a number"),
         Err(_) => 1,
     }
 }

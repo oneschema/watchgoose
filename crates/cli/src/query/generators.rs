@@ -8,8 +8,8 @@ use crate::{
     value::{Object, Value},
     wildmatch::Options,
 };
-use watchy::RelPath;
-use watchy_sys::CaseSensitivity;
+use gander::RelPath;
+use watchgoose_sys::CaseSensitivity;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PathGenerator {

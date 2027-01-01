@@ -4,4 +4,4 @@
   The daemon is stopped, so your saved triggers don't run.
   They miss what changes until you start it.
   → To start it now, run:
-      watchy start
+      watchgoose start

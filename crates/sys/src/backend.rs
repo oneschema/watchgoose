@@ -22,12 +22,12 @@ use rustix::{
 };
 use std::sync::Arc;
 #[cfg(target_os = "macos")]
-use watchy_core::fsevents::Fsevents;
+use watchgoose_core::fsevents::Fsevents;
 #[cfg(target_os = "linux")]
-use watchy_core::inotify::Inotify;
+use watchgoose_core::inotify::Inotify;
 #[cfg(target_os = "illumos")]
-use watchy_core::ports::Ports;
-use watchy_core::{directory_fds::DirectoryFds, errno::Errno};
+use watchgoose_core::ports::Ports;
+use watchgoose_core::{directory_fds::DirectoryFds, errno::Errno};
 
 #[cfg(target_os = "illumos")]
 pub type NativePlatform = Ports<IllumosDirs, IllumosPort>;

@@ -1,19 +1,19 @@
-• watchy isn't running
-  → To start it, run `watchy start`.
-  → For all commands, run `watchy --help`.
+• watchgoose isn't running
+  → To start it, run `watchgoose start`.
+  → For all commands, run `watchgoose --help`.
 
 
-✓ watchy 0.1.0 is running
+✓ watchgoose 0.1.0 is running
   up for 2 days · 84 MB of memory · process 41327
 
   No directory is watched.
 
-  → To watch this directory, run `watchy watch`.
-  → To see more, run `watchy daemon-status`.
-  → For all commands, run `watchy --help`.
+  → To watch this directory, run `watchgoose watch`.
+  → To see more, run `watchgoose daemon-status`.
+  → For all commands, run `watchgoose --help`.
 
 
-▲ watchy 0.1.0 is running · 1 warning
+▲ watchgoose 0.1.0 is running · 1 warning
   up for 2 days · 84 MB of memory · process 41327
 
   ▲ ~/dev/illumos-gate   81,002 files  parts of it can't be watched
@@ -26,16 +26,16 @@
   ✓ ~/dev/project-06    149,798 files  up to date
     and 93 more
 
-  → To watch this directory, run `watchy watch`.
-  → To see more, run `watchy daemon-status`.
-  → For all commands, run `watchy --help`.
+  → To watch this directory, run `watchgoose watch`.
+  → To see more, run `watchgoose daemon-status`.
+  → For all commands, run `watchgoose --help`.
 
 
 ✓ ~/dev/omicron is up to date
   149,798 files in 21,034 directories · watched for 3 hours
 
-  → To see more, run `watchy root-status`.
-  → For all commands, run `watchy --help`.
+  → To see more, run `watchgoose root-status`.
+  → For all commands, run `watchgoose --help`.
 
 
 ▲ /very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/very-long-name/
@@ -43,12 +43,12 @@
   18,446,744,073,709,551,615 files in 18,446,744,073,709,551,615 directories
   watched for 292,471,208 years
 
-  → To see more, run `watchy root-status`.
-  → For all commands, run `watchy --help`.
+  → To see more, run `watchgoose root-status`.
+  → For all commands, run `watchgoose --help`.
 
 
 ✗ ~/dev/old isn't watched any more
   The reason: the directory was deleted.
   → To watch it again, run:
-      watchy watch ~/dev/old
-  → For all commands, run `watchy --help`.
+      watchgoose watch ~/dev/old
+  → For all commands, run `watchgoose --help`.

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! System call backends for watchy on Linux, macOS, illumos, and Windows.
+//! System call backends for gander on Linux, macOS, illumos, and Windows.
 //!
-//! Watchy's core logic lives in `watchy-core`, which reaches the kernel only through
-//! traits. This crate implements those traits with real system calls, while `watchy-sim`
-//! implements them with a simulated kernel for tests.
+//! Gander's core logic lives in `watchgoose-core`, which reaches the kernel only through
+//! traits. This crate implements those traits with real system calls, while
+//! `watchgoose-sim` implements them with a simulated kernel for tests.
 // </llm-prose>
 
 #![cfg_attr(not(test), deny(clippy::print_stderr, clippy::print_stdout))]

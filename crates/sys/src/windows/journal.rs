@@ -15,7 +15,7 @@ use std::{
     os::windows::io::{AsRawHandle, BorrowedHandle, OwnedHandle},
     ptr::null_mut,
 };
-use watchy_core::{
+use watchgoose_core::{
     errno::{MALFORMED_JOURNAL_ANSWER, UNKNOWN_JOURNAL_RECORD},
     platform::ListedId,
     windows::{JournalBatch, JournalId, JournalRecord, JournalState, Usn},
@@ -229,7 +229,7 @@ fn parse(output: &[u8]) -> Option<JournalBatch> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use watchy_core::stat::{Ino, InoHigh};
+    use watchgoose_core::stat::{Ino, InoHigh};
 
     fn record(length: u32, version: u16, file: u128, parent: u128) -> Vec<u8> {
         let mut record = vec![0; length as usize];

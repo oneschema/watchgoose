@@ -75,7 +75,7 @@ const CHANGES: &[(&str, Change)] = &[
 ];
 
 // <llm-prose>
-// Journal records would lead watchy to most of these files, so we also test with the
+// Journal records would lead gander to most of these files, so we also test with the
 // journal hidden to rely on events alone.
 // </llm-prose>
 #[test]

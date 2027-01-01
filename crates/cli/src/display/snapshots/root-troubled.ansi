@@ -2,21 +2,21 @@
   81,002 files in 6,204 directories · watched for 1 day 2 hours
 
   [33;1m▲[0m The system lost events 3 times, most recently 2 minutes ago
-    [2mToo many events were waiting, and the system dropped some. Watchy reads the[0m
-    [2mwhole tree again when this happens, so the next query can be slow.[0m
+    [2mToo many events were waiting, and the system dropped some. Watchgoose reads[0m
+    [2mthe whole tree again when this happens, so the next query can be slow.[0m
     [36;1m→[0m To give the system more room for events, raise the sysctl
       [36mfs.inotify.max_queued_events[0m. In a container, this is only possible on the
       host. The new value applies to watches that begin after that.
 
   [33;1m▲[0m [1m1,505[0m paths may change without a report from the system
-    [2mWatchy looks at them before each response. Responses can take longer, and[0m
-    [2mlack what watchy can't read. Subscriptions and triggers hear about such[0m
-    [2mchanges after the next check. The pause between checks is 10 seconds.[0m
+    [2mWatchgoose looks at them before each response. Responses can take longer,[0m
+    [2mand lack what watchgoose can't read. Subscriptions and triggers hear about[0m
+    [2msuch changes after the next check. The pause between checks is 10 seconds.[0m
     [33;1m▲[0m [1m1,204[0m  can't be watched, because the system's limit is reached
                ~/dev/illumos-gate/usr/src/uts
                [2mand 1,203 more[0m
              [36;1m→[0m The limit is 8,192. To see what you can do about it, run:
-                 [36mwatchy doctor[0m
+                 [36mwatchgoose doctor[0m
     [33;1m▲[0m     [1m1[0m  can't be read: Permission denied (os error 13)
                ~/dev/illumos-gate/private
              [36;1m→[0m Change the permissions, or list directories in [36mignore_dirs[0m of the
@@ -35,8 +35,8 @@
   [2mStates[0m         hg.update
   [2mIgnored[0m        target
 
-  [34;1m•[0m [1m12[0m paths may have been changing when watchy began to watch them
-    [2mWatchy only looks at them in a check, so responses can miss a change until[0m
-    [2mthen. The pause between checks is 10 seconds.[0m
+  [34;1m•[0m [1m12[0m paths may have been changing when watchgoose began to watch them
+    [2mWatchgoose only looks at them in a check, so responses can miss a change[0m
+    [2muntil then. The pause between checks is 10 seconds.[0m
       ~/dev/illumos-gate/new
       [2mand 11 more[0m

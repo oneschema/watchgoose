@@ -6,6 +6,7 @@ use crate::{
     states::StateId,
     value::{Object, Value, object},
 };
+use gander::view::Tick;
 use hegel::{TestCase, generators as gs};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -13,7 +14,6 @@ use std::{
     path::{Path, PathBuf},
     slice,
 };
-use watchy::view::Tick;
 
 const NAMES: [&str; 2] = ["a", "b"];
 

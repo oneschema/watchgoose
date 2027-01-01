@@ -10,7 +10,7 @@ use crate::{
     platform::SimPlatform,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use watchy_core::{
+use watchgoose_core::{
     engine::SyncMode,
     path::RelPath,
     platform::{ChangedDirs, Scope},
@@ -61,7 +61,7 @@ impl<P: SimPlatform> Checker<P> {
         let has_changed = |path: &RelPath| seen_in(before, path) != seen_in(&after, path);
         // <llm-prose>
         // On a case-insensitive volume, a hint can name `README` when the view holds
-        // `readme`. Because watchy doesn't know whether a volume is case-sensitive, it
+        // `readme`. Because gander doesn't know whether a volume is case-sensitive, it
         // may look at either.
         // </llm-prose>
         let key = RelPath::spelling_key;
@@ -79,7 +79,7 @@ impl<P: SimPlatform> Checker<P> {
         };
         let may_list = |path: &RelPath| {
             // <llm-prose>
-            // Watchy lists directories to find added or removed paths, so a reason to
+            // Gander lists directories to find added or removed paths, so a reason to
             // look at a path missing from the old or new view allows listing its
             // ancestors.
             // </llm-prose>
@@ -159,7 +159,7 @@ impl<P: SimPlatform> Checker<P> {
         let Observed { statted, listed, .. } = self.engine.platform();
         let below = statted.iter().filter(|path| *path != top);
         match listed.iter().chain(below).find(|path| path.is_at_or_below(top)) {
-            Some(path) => Err(format!("watchy has looked at {path:?}, which is hidden")),
+            Some(path) => Err(format!("gander has looked at {path:?}, which is hidden")),
             None => Ok(()),
         }
     }

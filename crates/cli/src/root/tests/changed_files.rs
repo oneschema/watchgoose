@@ -16,12 +16,12 @@ use crate::{
     utf8::AcceptedStrings,
     value::Value,
 };
+use gander::SyncMode;
 use std::{
     fs, io::Write, mem, os::unix::fs::symlink, path::PathBuf, sync::Arc, time::Duration,
 };
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
-use watchy::SyncMode;
 
 fn hash_of_file() -> Arc<Query> {
     parse_query(&[

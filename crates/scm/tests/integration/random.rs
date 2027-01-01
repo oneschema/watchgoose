@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::helpers::{Contents, Watched, WorkingCopy, command, found, run_ok, walk};
+use gander::RelPath;
 use hegel::{TestCase, generators as gs};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -8,7 +9,6 @@ use std::{
     os::unix::fs::{PermissionsExt, symlink},
     path::Path,
 };
-use watchy::RelPath;
 
 #[derive(Clone, Debug)]
 enum Step {

@@ -25,7 +25,7 @@ use std::{
 };
 use tokio::{join, select, sync::oneshot};
 use tokio_util::sync::CancellationToken;
-use watchy_scm::{Comparison, Revision};
+use watchgoose_scm::{Comparison, Revision};
 
 pub(super) fn repository_root() -> TestRoot {
     let test = TestRoot::new();

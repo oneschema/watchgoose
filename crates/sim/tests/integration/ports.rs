@@ -8,7 +8,7 @@ use crate::{
     platforms::ports::ports,
 };
 use std::{collections::BTreeSet, iter, slice, time::Duration};
-use watchy_core::{
+use watchgoose_core::{
     engine::{CrawlReason, Limits, SyncMode},
     path::RelPath,
     platform::LossReason,
@@ -16,7 +16,7 @@ use watchy_core::{
     stat::{Permissions, Stat},
     uncovered::Uncovered,
 };
-use watchy_sim::{
+use watchgoose_sim::{
     check::Checker,
     dirs::SimDirs,
     fs::{CaseRule, EIO, EMFILE, Op, PartsPerMillion, PortFailure},
@@ -28,13 +28,13 @@ use watchy_sim::{
 // --- Associations ---
 
 // <llm-prose>
-/// Watchy reserves at least this many free slots in an illumos event port, so a simulated
+/// Gander reserves at least this many free slots in an illumos event port, so a simulated
 /// port's limit adds this to `watch_limit`.
 // </llm-prose>
 pub const SPARE_PLACES: usize = 64;
 
 // <llm-prose>
-// On illumos, a write already in progress when watchy associates a file generates no
+// On illumos, a write already in progress when gander associates a file generates no
 // event, and here it doesn't change the timestamps either.
 // </llm-prose>
 #[test]
@@ -59,7 +59,7 @@ fn a_write_in_progress_during_the_first_watch_is_noticed() {
 // <llm-prose>
 // ZFS can generate the event for a deleted file while its name still exists:
 //
-// 1. Watchy finds the file and associates it again.
+// 1. Gander finds the file and associates it again.
 // 2. The name is deleted, and that new association generates no event.
 // 3. A new file is created at the same path.
 // </llm-prose>
@@ -94,7 +94,7 @@ fn a_file_recreated_after_an_early_announcement_is_watched() {
 }
 
 // <llm-prose>
-// Watchy has to pass `port_associate` a path through the open directory it used to stat
+// Gander has to pass `port_associate` a path through the open directory it used to stat
 // `f`, such as `/proc/self/fd/5/f`. Otherwise it could associate a swapped-in `f` with
 // the same timestamps, and later writes would generate no event.
 // </llm-prose>
@@ -151,7 +151,7 @@ fn an_association_that_was_never_made_is_noticed() {
     #[derive(Clone, Copy, Debug)]
     enum Reason {
         // <llm-prose>
-        // `port_associate` still succeeds when the port is full, so watchy has to count
+        // `port_associate` still succeeds when the port is full, so gander has to count
         // used slots itself.
         // </llm-prose>
         PortIsFull(usize),
@@ -242,7 +242,7 @@ fn a_port_never_becomes_full() {
 
 // <llm-prose>
 // The port has room only for the root and the files, so new associations fit only after
-// watchy reads the old events.
+// gander reads the old events.
 // </llm-prose>
 #[test]
 fn a_full_port_has_room_for_files_that_have_changed() {
@@ -263,7 +263,7 @@ fn a_full_port_has_room_for_files_that_have_changed() {
 }
 
 // <llm-prose>
-// Both names are uncovered for their hard links and the full port. Watchy must report the
+// Both names are uncovered for their hard links and the full port. Gander must report the
 // full port because raising the port's limit fixes it.
 // </llm-prose>
 #[test]
@@ -285,7 +285,7 @@ fn a_full_port_is_the_reason_for_a_file_with_links_too() {
 }
 
 // <llm-prose>
-// Watchy doesn't associate files with more than eight hard links, though background
+// Gander doesn't associate files with more than eight hard links, though background
 // checks still stat them like any multi-link file.
 // </llm-prose>
 #[test]
@@ -335,7 +335,7 @@ fn an_association_that_ends_while_it_is_checked_is_noticed() {
         (1..4).map(|count| failure(PortFailure::Allocation, count)).collect();
     let problems = failures.into_iter().chain((1..20).map(attempt));
     // <llm-prose>
-    // An unmount attempt removes associations one at a time, so this limit lets watchy
+    // An unmount attempt removes associations one at a time, so this limit lets gander
     // handle some events while the kernel is still removing others.
     // </llm-prose>
     let often = Limits { paths_between_events: 1, ..Limits::default() };
@@ -389,7 +389,7 @@ fn an_association_that_ends_while_it_is_checked_is_noticed() {
 }
 
 // <llm-prose>
-// To check an association, watchy creates a second one and removes the first. Either
+// To check an association, gander creates a second one and removes the first. Either
 // change below can leave it without an event:
 //
 // - `write`: removing the first association drops the write's event, and the kernel skips
@@ -440,7 +440,7 @@ fn a_file_that_is_created_without_an_event_is_noticed() {
         (Op::SetMtimeAhead(dir(), minutes(60)), Vec::new()),
         (Op::Chmod(dir(), Permissions::new(0o700)), vec![minutes(60)]),
         // <llm-prose>
-        // Each setback is too small for watchy to notice alone, but together they move
+        // Each setback is too small for gander to notice alone, but together they move
         // the system clock back 100 seconds, past `d`'s mtime.
         // </llm-prose>
         (Op::SetMtimeAhead(dir(), Duration::from_secs(80)), vec![HALF_A_SECOND; 200]),
@@ -506,7 +506,7 @@ fn a_settled_path_is_statted_once() {
 }
 
 // <llm-prose>
-// Watchy can't keep the mount hint, so it records a loss. A background sync can settle
+// Gander can't keep the mount hint, so it records a loss. A background sync can settle
 // the root's association again, but the loss must stay until a crawl runs.
 // </llm-prose>
 #[test]
@@ -608,7 +608,7 @@ fn a_mount_without_an_event_is_noticed() {
 // <llm-prose>
 // `root/remote` is on a network file system, with a local volume mounted at
 // `root/remote/d`. Creating a file in `d` generates no event because `d`'s mtime is
-// ahead, so only the event for the new mtime tells watchy to look.
+// ahead, so only the event for the new mtime tells gander to look.
 // </llm-prose>
 #[test]
 fn a_local_volume_in_a_remote_directory_has_events() {
@@ -635,7 +635,7 @@ fn a_local_volume_in_a_remote_directory_has_events() {
 }
 
 // <llm-prose>
-// With `pending_paths: Some(0)`, watchy crawls and finds no difference, so everything
+// With `pending_paths: Some(0)`, gander crawls and finds no difference, so everything
 // still has to get a new tick.
 // </llm-prose>
 #[test]
@@ -770,7 +770,7 @@ fn a_clock_that_was_set_back_isnt_forgotten_if_a_sync_fails() {
 }
 
 // <llm-prose>
-// At -500 ppm, an hour's drift is 1.8 seconds, which exceeds what watchy ignores, so that
+// At -500 ppm, an hour's drift is 1.8 seconds, which exceeds what gander ignores, so that
 // case syncs every 15 minutes.
 // </llm-prose>
 #[test]
@@ -840,7 +840,7 @@ fn many_small_setbacks_are_noticed() {
 }
 
 // <llm-prose>
-// In some runs, the system clock jumps ahead while `d` settles. Watchy must measure the
+// In some runs, the system clock jumps ahead while `d` settles. Gander must measure the
 // setback from after that jump, or it would look smaller than it is.
 // </llm-prose>
 #[test]
@@ -857,7 +857,7 @@ fn a_setback_right_before_a_quiet_day_is_noticed() {
             checker.expect_round(Vec::new(), SyncMode::Check);
             apply_and_settle(&world, &[]);
             // <llm-prose>
-            // After one call, watchy has compared the system clock with uptime, but
+            // After one call, gander has compared the system clock with uptime, but
             // hasn't statted `d` yet.
             // </llm-prose>
             let during = vec![Scheduled::new(1, Op::SetClockAhead(ahead))];
@@ -873,7 +873,7 @@ fn a_setback_right_before_a_quiet_day_is_noticed() {
 }
 
 // <llm-prose>
-// `d`'s mtime is in the future, and the system clock jumps past it mid-sync. Watchy must
+// `d`'s mtime is in the future, and the system clock jumps past it mid-sync. Gander must
 // not settle `d` then, because once the system clock is set back, creating a file in `d`
 // generates no event.
 // </llm-prose>
@@ -909,7 +909,7 @@ fn a_directory_doesnt_settle_while_the_clock_is_ahead() {
 
 // <llm-prose>
 // A name comes and goes in `d` while `d`'s timestamps stay the same. If `d`'s association
-// settles before watchy reads the event, watchy discards it.
+// settles before gander reads the event, gander discards it.
 // </llm-prose>
 #[test]
 fn a_check_reports_a_directory_whose_event_was_thrown_away() {
@@ -944,7 +944,7 @@ pub fn throw_event_of_directory_away(
 }
 
 // <llm-prose>
-// Watchy discards the event for a replaced name, and a rollback restores the old
+// Gander discards the event for a replaced name, and a rollback restores the old
 // timestamps, so it's a known limit that no result mentions the change.
 // </llm-prose>
 #[test]
@@ -973,11 +973,11 @@ fn a_rollback_can_hide_a_change_whose_event_was_thrown_away() {
 
 // <llm-prose>
 // `port_associate` reported success on `a` but created no association, and an I/O error
-// makes watchy remove the second one created to verify it. If a volume is mounted and
+// makes gander remove the second one created to verify it. If a volume is mounted and
 // unmounted on `a` in between, any event is lost and `a` looks the same (a known limit).
 // </llm-prose>
 #[test]
-fn a_volume_can_come_and_go_while_watchy_settles() {
+fn a_volume_can_come_and_go_while_gander_settles() {
     for mounted in 0..40 {
         for unmounted in 0..6 {
             for failing in 1..40 {
@@ -1005,7 +1005,7 @@ fn a_volume_can_come_and_go_while_watchy_settles() {
 }
 
 // <llm-prose>
-// `a` can't be listed, so watchy watches it again in each sync and removes the association
+// `a` can't be listed, so gander watches it again in each sync and removes the association
 // after the listing has failed. Without `/proc`, `port_associate` gets the path, so if a volume
 // was just mounted on `a`, the association is on the volume, and its event is lost. Once the
 // volume is gone, `a` looks the same as before.
@@ -1032,7 +1032,7 @@ fn a_volume_can_come_and_go_on_an_unreadable_directory() {
 }
 
 // <llm-prose>
-// Deleting `a` fails, but its event arrives first, and watchy discards it when replacing
+// Deleting `a` fails, but its event arrives first, and gander discards it when replacing
 // `a`'s association.
 // </llm-prose>
 #[test]

@@ -6,7 +6,7 @@ use crate::{
     world::SharedWorld,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use watchy_core::{
+use watchgoose_core::{
     clock::Moment,
     errno::Errno,
     full_crawls::FullCrawls,
@@ -32,7 +32,7 @@ pub struct Observed<P> {
     pub(super) statted: BTreeSet<RelPath>,
     pub listed: BTreeSet<RelPath>,
     // <llm-prose>
-    /// `check_links` needs this because watchy stores only one uncovered reason per path,
+    /// `check_links` needs this because gander stores only one uncovered reason per path,
     /// so `Uncovered::Refused` replaces `Uncovered::SeveralLinks`.
     // </llm-prose>
     pub(super) refused: BTreeSet<RelPath>,
@@ -43,19 +43,19 @@ pub struct Observed<P> {
     journal_troubles_seen: u64,
     pub(super) short_named: BTreeSet<RelPath>,
     // <llm-prose>
-    /// Long names of files already gone when watchy statted their short names. Unless the
-    /// journal names the file, watchy can't tell which one the event referred to, which is a
+    /// Long names of files already gone when gander statted their short names. Unless the
+    /// journal names the file, gander can't tell which one the event referred to, which is a
     /// known limit.
     // </llm-prose>
     pub(super) gone_short_names: BTreeSet<RelPath>,
     was_journal_unusable: bool,
     pub(super) has_loss: bool,
     // <llm-prose>
-    /// Paths where an injected `ENOENT` rightly made watchy treat them as gone.
+    /// Paths where an injected `ENOENT` rightly made gander treat them as gone.
     // </llm-prose>
     pub(super) falsely_gone: BTreeSet<RelPath>,
     // <llm-prose>
-    /// Maps a path to the error from the last time watchy looked at it, but only if that
+    /// Maps a path to the error from the last time gander looked at it, but only if that
     /// error didn't come from the file system itself (it was injected, or is `EMFILE`
     /// from the file descriptor limit). Because an `Events` sync doesn't look at paths
     /// again, entries can stay from an earlier sync.
@@ -149,7 +149,7 @@ impl<P: Platform> Observed<P> {
             hints.iter().map(|hint| Hint { path: self.long(&hint.path), ..hint.clone() });
         let long: Vec<Hint> = long.collect();
         // <llm-prose>
-        // To resolve a short name, watchy lists its parent directory and stats the short
+        // To resolve a short name, gander lists its parent directory and stats the short
         // name there.
         // </llm-prose>
         for (hint, long) in hints.iter().zip(&long) {

@@ -4,7 +4,7 @@ use crate::{
     command::records,
     id::{CommitId, ObjectId},
 };
-use watchy::{FileKind, RelPath, Stat};
+use gander::{FileKind, RelPath, Stat};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Entry {
@@ -78,7 +78,7 @@ fn parse_line(line: &[u8]) -> Option<(RelPath, Entry)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use watchy::{DeviceId, FileId, Gid, Ino, Permissions, Timestamp, Uid};
+    use gander::{DeviceId, FileId, Gid, Ino, Permissions, Timestamp, Uid};
 
     #[test]
     fn only_windows_ignores_the_executable_bit() {

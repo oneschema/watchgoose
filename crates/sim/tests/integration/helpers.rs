@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use std::{collections::BTreeSet, env, time::Duration};
-use watchy_core::{
+use watchgoose_core::{
     engine::{Limits, SyncMode},
     errno::Errno,
     path::RelPath,
     store::{Delta, Store, Tick},
 };
-use watchy_sim::{
+use watchgoose_sim::{
     check::Checker,
     fs::{CaseRule, EIO, Op},
     path::SimPath,
@@ -149,8 +149,10 @@ pub fn deleted_since(store: &Store, before: Tick) -> BTreeSet<RelPath> {
 }
 
 pub fn cases(base: u64) -> u64 {
-    match env::var("WATCHY_TEST_SCALE") {
-        Ok(scale) => base * scale.parse::<u64>().expect("WATCHY_TEST_SCALE is a number"),
+    match env::var("WATCHGOOSE_TEST_SCALE") {
+        Ok(scale) => {
+            base * scale.parse::<u64>().expect("WATCHGOOSE_TEST_SCALE is a number")
+        }
         Err(_) => base,
     }
 }

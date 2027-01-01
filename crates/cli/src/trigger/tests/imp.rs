@@ -46,10 +46,10 @@ use tokio::{
     time::timeout,
 };
 use tokio_util::sync::CancellationToken;
-use watchy_types::root_status::RunOutcome;
+use watchgoose_types::root_status::RunOutcome;
 
 const REPORT: &str = "{ echo \"$WATCHMAN_SINCE\"; echo \"$WATCHMAN_CLOCK\"; \
-                      echo \"$WATCHY_WARNING\"; cat; } > \"$0\"";
+                      echo \"$WATCHGOOSE_WARNING\"; cat; } > \"$0\"";
 
 pub(super) struct TestTrigger {
     pub(super) actor: TriggerActor,
@@ -636,7 +636,7 @@ fn without_free_descriptors<F: FnOnce()>(run: F) {
     setrlimit(Resource::Nofile, limit).expect("the limit can be raised again");
 }
 
-const HAS_SMALL_DISK: &str = "WATCHY_TEST_HAS_SMALL_DISK";
+const HAS_SMALL_DISK: &str = "WATCHGOOSE_TEST_HAS_SMALL_DISK";
 
 fn run_with_small_disk(name: &str) {
     let dir = tempfile::tempdir().expect("directory created");

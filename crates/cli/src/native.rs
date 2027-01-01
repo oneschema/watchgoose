@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Handles the native commands that only `Watchy::connect` sends.
+//! Handles the native commands that only `Gander::connect_watchgoose` sends.
 // </llm-prose>
 
 use crate::{
@@ -14,15 +14,15 @@ use crate::{
     utf8::AcceptedStrings,
     value::Value,
 };
-use serde::{Serialize, de::DeserializeOwned};
-use std::{collections::BTreeSet, fmt::Display, future::pending, path::PathBuf};
-use tokio::task::block_in_place;
-use watchy::{
+use gander::{
     Errno, Error as LibraryError, RelPath, Wait,
     mounts::SeenRoot,
     wire::{BadMessage, Wire, error_to_message},
 };
-use watchy_types::{
+use serde::{Serialize, de::DeserializeOwned};
+use std::{collections::BTreeSet, fmt::Display, future::pending, path::PathBuf};
+use tokio::task::block_in_place;
+use watchgoose_types::{
     error::RequestError,
     query,
     request::{Answer, Request, RootRequest, WatchRequest, WatchedTree},
@@ -180,8 +180,8 @@ pub async fn look_again(
 
 // <llm-prose>
 /// The daemon ends the watch of a lost root here for a program that uses
-/// `Watchy::connect`, so later calls fail with the same reason. It does the same when a
-/// Watchman client's command finds the root lost.
+/// `Gander::connect_watchgoose`, so later calls fail with the same reason. It does the
+/// same when a Watchman client's command finds the root lost.
 // </llm-prose>
 async fn known_to_be_watched<T>(
     session: &Session,
@@ -198,7 +198,7 @@ async fn known_to_be_watched<T>(
             Ok(_) => root.end_for_program().await,
             Err(DaemonExiting) => None,
         };
-        let error = reason.map_or(LibraryError::WatchyStopped, |reason| {
+        let error = reason.map_or(LibraryError::GanderStopped, |reason| {
             LibraryError::WatchEnded { root: root.path().to_owned(), reason }
         });
         return Err(error.into());
@@ -261,7 +261,7 @@ fn encode<T: Serialize>(version: ProtocolVersion, answer: T) -> Result<Vec<u8>, 
         protocol_version: Some(version),
         answer: Some(answer),
         error: None,
-        watchy_error: None,
+        watchgoose_error: None,
     };
     Ok(bser::encode_typed(&answer).map_err(cannot_encode)?)
 }

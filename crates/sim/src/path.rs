@@ -8,10 +8,10 @@
 // </llm-prose>
 
 use std::fmt;
-use watchy_core::path::{Name, RelPath};
+use watchgoose_core::path::{Name, RelPath};
 
 // <llm-prose>
-/// A path relative to the top directory, such as `root/src/a`, which watchy calls
+/// A path relative to the top directory, such as `root/src/a`, which gander calls
 /// `src/a`.
 // </llm-prose>
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -55,7 +55,7 @@ impl SimPath {
     }
 
     // <llm-prose>
-    /// Returns this path relative to the top directory. For a path to pass to watchy, use
+    /// Returns this path relative to the top directory. For a path to pass to gander, use
     /// `relative_to_root`.
     // </llm-prose>
     pub fn as_rel_path(&self) -> &RelPath {

@@ -144,7 +144,7 @@ fn the_daemon_can_be_started_from_a_hook_of_another_repository() {
     assert_eq!(answer["clock"]["scm"]["mergebase"], json!(first), "{answer}");
 }
 
-const IN_A_HOOK: &str = "WATCHY_TEST_IN_A_HOOK";
+const IN_A_HOOK: &str = "WATCHGOOSE_TEST_IN_A_HOOK";
 
 #[test]
 fn the_tests_leave_the_repository_of_a_hook_alone() {

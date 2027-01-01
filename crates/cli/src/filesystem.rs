@@ -57,7 +57,7 @@ pub fn remove_temporary_files(path: &Path) -> io::Result<()> {
 fn temporary_prefix(path: &Path) -> io::Result<OsString> {
     let mut prefix = OsString::from(".");
     prefix.push(path.file_name().ok_or(io::ErrorKind::InvalidFilename)?);
-    prefix.push(".watchy-new-");
+    prefix.push(".watchgoose-new-");
     Ok(prefix)
 }
 
@@ -97,9 +97,9 @@ mod tests {
             "state.bad",
             ".state",
             ".state.new-backup",
-            ".state.watchy-new-production",
-            ".state.watchy-new-0123456789-12345",
-            ".state.bad.watchy-new-0123456789abcdef",
+            ".state.watchgoose-new-production",
+            ".state.watchgoose-new-0123456789-12345",
+            ".state.bad.watchgoose-new-0123456789abcdef",
             ".tmpabcdef",
         ];
         for name in others {

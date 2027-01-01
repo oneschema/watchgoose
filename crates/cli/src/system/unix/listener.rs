@@ -32,7 +32,7 @@ impl Listener {
     /// Creates the socket at `path` and starts listening on it.
     ///
     /// Call this inside a Tokio runtime after locking the `.lock` file next to `path`.
-    /// With that lock held, no other watchy daemon is using `path`, so we delete any
+    /// With that lock held, no other watchgoose daemon is using `path`, so we delete any
     /// existing socket there.
     // </llm-prose>
     pub fn bind(path: PathBuf) -> Result<Self, ListenError> {

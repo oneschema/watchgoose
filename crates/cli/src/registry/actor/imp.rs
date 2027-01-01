@@ -17,6 +17,7 @@ use crate::{
     runtime::sleep_until_time,
     trigger::{Trigger, TriggerDefinition, TriggerSpec},
 };
+use gander::mailbox::Inbox;
 use iddqd::IdOrdMap;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -32,7 +33,6 @@ use tokio::{
     time::timeout,
 };
 use tracing::{Instrument, Span, error, info_span, warn};
-use watchy::mailbox::Inbox;
 
 pub(in crate::registry) type Reply<T> = oneshot::Sender<T>;
 

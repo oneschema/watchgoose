@@ -4,10 +4,10 @@ use crate::{
     command::TIME_LIMIT,
     id::{CommitId, Revision},
 };
+use gander::Error as WatchError;
 use std::{io, path::PathBuf};
 use thiserror::Error;
 use tokio::runtime::is_rt_shutdown_err;
-use watchy::Error as WatchError;
 
 #[derive(Debug, Error)]
 #[non_exhaustive]
@@ -24,7 +24,7 @@ pub enum ScmError {
         TIME_LIMIT.as_secs() / 60
     )]
     TimedOut { command: String, dir: PathBuf },
-    #[error("`{command}` printed something that watchy doesn't understand")]
+    #[error("`{command}` printed something that watchgoose doesn't understand")]
     Output { command: String },
     #[error("no commit is called `{0}` in this repository")]
     UnknownRevision(Revision),

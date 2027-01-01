@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use thiserror::Error;
-use watchy_core::errno::Errno;
+use watchgoose_core::errno::Errno;
 
 // <llm-prose>
 /// Maximum number of memory blocks from closed roots' requests allowed on Windows before
@@ -32,7 +32,7 @@ pub enum EventReach {
 // <llm-prose>
 /// The canonical path of a root.
 ///
-/// Symlinks are resolved because watchy looks up existing watches by this path and
+/// Symlinks are resolved because gander looks up existing watches by this path and
 /// compares it literally with paths from FSEvents and the mount table.
 // </llm-prose>
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -73,7 +73,7 @@ pub enum OpenError {
     /// Returned only on Linux.
     // </llm-prose>
     #[error(
-        "can't open `/proc/self/mountinfo`, which watchy needs to notice mounts; \
+        "can't open `/proc/self/mountinfo`, which watchgoose needs to notice mounts; \
          make sure that `/proc` is mounted"
     )]
     MountTable {
@@ -103,7 +103,7 @@ pub enum OpenError {
     // </llm-prose>
     #[error(
         "can't watch `{}`, because it isn't on a local drive with a letter; \
-         watchy can't watch remote file systems on Windows",
+         watchgoose can't watch remote file systems on Windows",
         path.display()
     )]
     NotOnLocalDrive { path: PathBuf },
@@ -112,7 +112,7 @@ pub enum OpenError {
     // </llm-prose>
     #[error(
         "can't watch `{}`, because the file system there ({file_system}) doesn't give files \
-         the IDs that watchy needs; use a directory on a drive with NTFS or ReFS",
+         the IDs that watchgoose needs; use a directory on a drive with NTFS or ReFS",
         path.display()
     )]
     NoFileIds { path: PathBuf, file_system: String },

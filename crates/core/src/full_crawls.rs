@@ -9,8 +9,8 @@ use crate::path::RelPath;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FullCrawls {
     // <llm-prose>
-    /// Accepts none. The watch is refused, or ends if watchy finds such a directory
-    /// later. Ignored directories don't count, because watchy doesn't open them.
+    /// Accepts none. The watch is refused, or ends if gander finds such a directory
+    /// later. Ignored directories don't count, because gander doesn't open them.
     // </llm-prose>
     #[default]
     Refuse,

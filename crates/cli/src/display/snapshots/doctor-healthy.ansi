@@ -6,4 +6,4 @@
 [34;1m•[0m [1mDaemon[0m
   The daemon is stopped, and only starts when you start it.
   [36;1m→[0m To start it now, run:
-      [36mwatchy start[0m
+      [36mwatchgoose start[0m

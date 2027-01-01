@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! File metadata sent by the daemon to a connected `Watchy`.
+//! File metadata sent by the daemon to a connected `Gander`.
 //!
 //! Unlike `stat::Stat`, which is meant for people and other programs, these types keep
 //! every value exactly as the library stores it. They're also smaller, which matters

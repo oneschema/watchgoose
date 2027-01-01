@@ -6,10 +6,10 @@ use crate::{
     root::{RootEvent, SubscriberId},
     value::{Object, Value},
 };
+use gander::mailbox::{Inbox, mailbox};
 use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
-use watchy::mailbox::{Inbox, mailbox};
 
 const MAX_QUEUED_BYTES: usize = 64 * 1024 * 1024;
 // <llm-prose>
@@ -162,7 +162,7 @@ mod tests {
         states::{StateChange, Transition},
         value::object,
     };
-    use watchy::view::Tick;
+    use gander::view::Tick;
 
     fn line(len: usize) -> SessionEvent {
         let text = Value::Text("x".repeat(len));

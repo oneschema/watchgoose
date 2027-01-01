@@ -6,7 +6,7 @@ use crate::{
     path::SimPath,
     platform::SimPlatform,
 };
-use watchy_core::{
+use watchgoose_core::{
     engine::Difference,
     path::RelPath,
     ports::AssociationId,
@@ -30,7 +30,7 @@ impl<P: SimPlatform> Checker<P> {
         let will_look_at_everything =
             world.ports.has_mount_event() || world.ports.has_unseen_failures();
         // <llm-prose>
-        // After the mount table changes, watchy looks only at paths it has tried to
+        // After the mount table changes, gander looks only at paths it has tried to
         // watch.
         // </llm-prose>
         let has_unseen_mounts = world.ports.has_unseen_mounts();
@@ -53,7 +53,7 @@ impl<P: SimPlatform> Checker<P> {
                 && !(self.is_settled(&path)
                     && world.ports.is_watched(&path, &entry, platform))
             {
-                return Err(format!("{path:?} isn't watched, and watchy can't know"));
+                return Err(format!("{path:?} isn't watched, and gander can't know"));
             }
         }
         Ok(())

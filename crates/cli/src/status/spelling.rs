@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::system::bytes_of;
+use gander::Name;
 use std::{
     ffi::{OsStr, OsString},
     fs, io,
     path::{Path, PathBuf},
 };
-use watchy::Name;
-use watchy_sys::stat_path;
+use watchgoose_sys::stat_path;
 
 // <llm-prose>
 /// Returns `path` with its last component spelled as the directory lists it.

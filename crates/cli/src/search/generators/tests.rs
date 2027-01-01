@@ -10,6 +10,7 @@ use crate::{
     value::{Object, Value, object},
     wildmatch::{Options, SearchLimits},
 };
+use gander::{FileKind, RelPath, view::Tick};
 use hegel::{TestCase, generators as gs};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -18,8 +19,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use watchy::{FileKind, RelPath, view::Tick};
-use watchy_sys::CaseSensitivity;
+use watchgoose_sys::CaseSensitivity;
 
 fn walk(top: &Path, dir: &Path, found: &mut BTreeMap<RelPath, FileKind>) {
     for entry in fs::read_dir(dir).expect("the directory can be read") {

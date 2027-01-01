@@ -14,7 +14,7 @@ use std::{
     ptr::{null, null_mut},
     slice,
 };
-use watchy_core::{
+use watchgoose_core::{
     errno::{Errno, ErrnoKind},
     platform::FileSystem,
 };

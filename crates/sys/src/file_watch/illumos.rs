@@ -12,7 +12,7 @@ use rustix::{
     io::Errno as RawErrno,
 };
 use std::{path::PathBuf, sync::Arc, time::Duration};
-use watchy_core::{
+use watchgoose_core::{
     dirs::EventSupport,
     errno::Errno,
     file_watch::{

@@ -10,7 +10,7 @@ use crate::{
 };
 use hegel::{TestCase, generators as gs};
 use std::{collections::BTreeSet, fs, path::Path, slice, sync::Arc};
-use watchy_sys::CaseSensitivity;
+use watchgoose_sys::CaseSensitivity;
 
 impl TestSession {
     // <llm-prose>

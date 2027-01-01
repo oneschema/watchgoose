@@ -17,7 +17,7 @@ pub(super) use std::{
     time::{Duration, Instant},
 };
 pub(super) use tempfile::TempDir;
-pub(super) use watchy_core::{
+pub(super) use watchgoose_core::{
     engine::{Engine, SyncMode},
     errno::{Errno, ErrnoKind},
     path::{Name, RelPath},
@@ -166,11 +166,11 @@ pub(super) fn spin(rounds: u64) {
 }
 
 // <llm-prose>
-// Skips multithreaded race tests on non-NTFS volumes unless `WATCHY_TEST_ALL_VOLUMES` is
-// set.
+// Skips multithreaded race tests on non-NTFS volumes unless `WATCHGOOSE_TEST_ALL_VOLUMES`
+// is set.
 // </llm-prose>
 pub(super) fn skips_other_volumes(root: &Path) -> bool {
-    if std::env::var_os("WATCHY_TEST_ALL_VOLUMES").is_some() {
+    if std::env::var_os("WATCHGOOSE_TEST_ALL_VOLUMES").is_some() {
         return false;
     }
     let (mut sys, _late) = native(root);
@@ -181,7 +181,7 @@ pub(super) fn skips_other_volumes(root: &Path) -> bool {
         Ok(FileSystem::Refs | FileSystem::Other | FileSystem::Unknown(_)) | Err(_) => {
             println!(
                 "skipped: this test only runs on NTFS. To run it on another volume, set \
-                 WATCHY_TEST_ALL_VOLUMES."
+                 WATCHGOOSE_TEST_ALL_VOLUMES."
             );
             true
         }

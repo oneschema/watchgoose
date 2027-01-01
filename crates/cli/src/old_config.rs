@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Watchy doesn't use Watchman's global config files. It only checks them for settings
-//! that matter to someone coming from Watchman, so it can tell them what to use instead.
+//! Watchgoose doesn't use Watchman's global config files. It only checks them for
+//! settings that matter to someone coming from Watchman, so it can tell them what to use
+//! instead.
 // </llm-prose>
 
 use crate::{json, user_config::UserConfig, value::Value};
@@ -48,23 +49,24 @@ impl fmt::Display for OldSetting {
             }
             Self::OnlyMarkers => f.write_str(
                 "`root_files` without `enforce_root_files` only told `watch-project` how to \
-                 recognize a project, and watchy has a fixed list for that",
+                 recognize a project, and watchgoose has a fixed list for that",
             ),
             Self::StartsDaemon { old } => write!(
                 f,
                 "`{old}` doesn't exist any more. Remove it, and let a service manager run \
-                 `watchy start --foreground` instead"
+                 `watchgoose start --foreground` instead"
             ),
             Self::OnlyInProjects { old } => {
                 write!(f, "`{old}` only works in the .watchmanconfig of a project")
             }
             Self::FileSystems { old } => write!(
                 f,
-                "watchy has no equivalent for `{old}`. By default, it refuses file systems \
-                 that don't report every change, and `full-crawls` in config.toml changes that"
+                "watchgoose has no equivalent for `{old}`. By default, it refuses file \
+                 systems that don't report every change, and `full-crawls` in \
+                 config.toml changes that"
             ),
             Self::NoEquivalent { old } => {
-                write!(f, "watchy has no equivalent for `{old}`")
+                write!(f, "watchgoose has no equivalent for `{old}`")
             }
         }
     }
@@ -148,7 +150,7 @@ impl OldFile {
         let setting = self.restriction?;
         config.only_watch_directories_with.is_none().then(|| {
             format!(
-                "watchy doesn't read {}, so `{setting}` in it has no effect, and any \
+                "watchgoose doesn't read {}, so `{setting}` in it has no effect, and any \
                  directory can be watched. To limit that, set `only-watch-directories-with` in \
                  {}",
                 self.path.display(),
@@ -161,7 +163,7 @@ impl OldFile {
         let settings: Vec<String> =
             self.settings.iter().map(OldSetting::to_string).collect();
         format!(
-            "watchy doesn't read {}, so these settings have no effect. It reads {} \
+            "watchgoose doesn't read {}, so these settings have no effect. It reads {} \
              instead. {}",
             self.path.display(),
             config.display_path(),
@@ -189,7 +191,7 @@ mod tests {
     fn old_settings_are_named_with_their_new_place() {
         let contents = r#"{"settle": 5, "gc_age_seconds": 1, "sock_group": "x",
                 "illegal_fstypes": ["nfs"], "fsevents": 1}"#;
-        let old = read(contents).expect("some of these matter to watchy");
+        let old = read(contents).expect("some of these matter to watchgoose");
         let config =
             UserConfig { path: Some("/new.toml".into()), ..UserConfig::default() };
         let text = old.describe(&config);
@@ -198,14 +200,14 @@ mod tests {
             "It reads /new.toml instead",
             "`settle` belongs into config.toml",
             "`gc_age_seconds` only works in the .watchmanconfig of a project",
-            "watchy has no equivalent for `sock_group`",
+            "watchgoose has no equivalent for `sock_group`",
             "`full-crawls` in config.toml",
         ] {
             assert!(text.contains(expected), "{expected}: {text}");
         }
         assert!(
             !text.contains("fsevents"),
-            "this setting doesn't matter to watchy: {text}"
+            "this setting doesn't matter to watchgoose: {text}"
         );
         for other in [r#"{"fsevents": 1}"#, "[]", "not json"] {
             assert!(read(other).is_none(), "{other}");
@@ -226,11 +228,12 @@ mod tests {
             (r#"{"enforce_root_files": false}"#, None),
             (r#"{"root_files": [".git"]}"#, None),
             // <llm-prose>
-            // Watchy refuses file systems like NFS by default, so no restriction is lost.
+            // Watchgoose refuses file systems like NFS by default, so no restriction is
+            // lost.
             // </llm-prose>
             (r#"{"illegal_fstypes": ["nfs"]}"#, None),
         ] {
-            let old = read(contents).expect("this matters to watchy");
+            let old = read(contents).expect("this matters to watchgoose");
             let warning = old.lost_restriction(&unset);
             assert_eq!(warning.is_some(), expected.is_some(), "{contents}: {warning:?}");
             let text = warning.unwrap_or_default();
@@ -242,7 +245,7 @@ mod tests {
     #[test]
     fn root_files_only_restrict_if_they_are_enforced() {
         let describe = |contents| {
-            let old = read(contents).expect("this matters to watchy");
+            let old = read(contents).expect("this matters to watchgoose");
             old.describe(&UserConfig::default())
         };
         let chosen = describe(r#"{"root_files": [".git"]}"#);

@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
-# Releasing watchy
+# Releasing watchgoose
 
-A release is one signed tag, such as `watchy-0.1.0`. All crates have the same version. When you push
-the tag, [`release.yml`](../.github/workflows/release.yml) does the rest:
+A release is one signed tag, such as `watchgoose-0.1.0`. All crates have the same version. When you
+push the tag, [`release.yml`](../.github/workflows/release.yml) does the rest:
 
 1. It checks that everything is set up. If something is missing, it lists all of it and stops before
    it publishes anything.
@@ -11,7 +11,7 @@ the tag, [`release.yml`](../.github/workflows/release.yml) does the rest:
 3. It builds the program for each target, and uploads the archives to the draft.
 4. It makes the GitHub release public, and updates the release-meta repository, which has the
    download addresses and the install scripts.
-5. It publishes `watchy-cli` to crates.io.
+5. It publishes `watchgoose-cli` to crates.io.
 
 If a job fails, you can run it again. The steps skip what is already done.
 
@@ -19,19 +19,18 @@ If a job fails, you can run it again. The steps skip what is already done.
 
 Until this is done, the workflow stops at its first step.
 
-1. **Decide the crates' names.** On crates.io, `watchy` belongs to another project. The library needs
-   another name, or its owner has to hand it over. In that case, the first version has to be newer
-   than 0.1.2, the last version there. Nothing checks this: `cargo release` takes a version that is
-   already on crates.io for ours, and skips the crate.
+1. **Get `gander` on crates.io.** Its holder has to transfer it to us before the first release. The
+   first version has to be newer than 0.1.0, the last version there. Nothing checks this:
+   `cargo release` takes a version that is already on crates.io for ours, and skips the crate.
 2. **Create the repository** at the address that `repository` in the root `Cargo.toml` has.
 3. **Allow publishing.** Set `publish = true` in `[workspace.package]`.
 4. **Create the GitHub environments** `release`, `release-binaries` and `site`. Let only tags that
-   match `watchy-*` use the first two, and only `main` use `site`. Require an approval for `release`
-   if a pushed tag alone shouldn't be enough.
+   match `watchgoose-*` use the first two, and only `main` use `site`. Require an approval for
+   `release` if a pushed tag alone shouldn't be enough.
 5. **Set up trusted publishing** on crates.io. This only works for crates that exist, so first
    publish an empty version 0.0.0 of each one with an API token. Then add this repository and
-   `release.yml` to each crate, with the environment `release-binaries` for `watchy-cli` and `release`
-   for all others. After that, turn off publishing with tokens.
+   `release.yml` to each crate, with the environment `release-binaries` for `watchgoose-cli` and
+   `release` for all others. After that, turn off publishing with tokens.
 6. **Create the release-meta repository** with a `main` branch that has at least one commit. The
    workflow adds the files.
 7. **Create a GitHub App** that can write to the contents of that repository, and install it there. In
@@ -49,7 +48,7 @@ Until this is done, the workflow stops at its first step.
 To see what is still missing, run the workflow's check yourself:
 
 ```bash
-python3 scripts/release/config.py release watchy-0.1.0
+python3 scripts/release/config.py release watchgoose-0.1.0
 python3 scripts/release/config.py site
 ```
 
@@ -63,8 +62,8 @@ tags, for example with [gitsign](https://github.com/sigstore/gitsign).
    `crates/types/versions/src/version.rs` to it. [Protocol
    versions](../docs/protocol-versions.md) says what this means for later changes.
 3. In `CHANGELOG.md`, replace `Unreleased` with today's date.
-4. Update the pages that say how to install watchy, and `release` in `site/mkdocs.yml`. For the first
-   release, `README.md` and the site still say that there is none.
+4. Update the pages that say how to install watchgoose, and `release` in `site/mkdocs.yml`. For the
+   first release, `README.md` and the site still say that there is none.
 5. Commit this, and push it to `main`. Wait until CI has passed.
 6. Look at what cargo-release would do:
 
@@ -75,10 +74,11 @@ tags, for example with [gitsign](https://github.com/sigstore/gitsign).
 7. Run it again with `--execute`. It sets the version if it has to, commits, signs the tag, and pushes
    both. It doesn't publish anything itself.
 8. Watch the workflow, and approve the environments if they ask for it. If it doesn't start, run
-   `gh workflow run release.yml --ref watchy-0.1.0`.
-9. Try the result: install watchy with the new `install.sh`, and run `watchy version`. It mustn't say
-   that this is a development build.
-10. Set the next development version, so that `watchy doctor` can tell later builds from the release:
+   `gh workflow run release.yml --ref watchgoose-0.1.0`.
+9. Try the result: install watchgoose with the new `install.sh`, and run `watchgoose version`. It
+   mustn't say that this is a development build.
+10. Set the next development version, so that `watchgoose doctor` can tell later builds from the
+    release:
 
     ```bash
     cargo release 0.2.0-dev --workspace --no-tag --execute

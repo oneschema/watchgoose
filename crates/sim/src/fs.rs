@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 use unicode_normalization::UnicodeNormalization;
-use watchy_core::{
+use watchgoose_core::{
     dirs::{Mount, MountId},
     errno::Errno,
     path::{Name, RelPath},
@@ -42,7 +42,7 @@ pub const ELOOP: Errno = Errno::from_unix(40);
 // <llm-prose>
 /// The top directory of the simulated file system.
 ///
-/// Watchy watches `root` inside it so tests can also change files outside the watched
+/// Gander watches `root` inside it so tests can also change files outside the watched
 /// tree.
 // </llm-prose>
 pub const TOP: Ino = Ino(1);
@@ -72,7 +72,7 @@ pub enum InodeReuse {
     /// time, so a new file doesn't normally share both the inode number and ctime of a
     /// deleted one.
     ///
-    /// The illumos tests need this, because watchy may notice a new file at a path only
+    /// The illumos tests need this, because gander may notice a new file at a path only
     /// if one of the two differs.
     // </llm-prose>
     WithNewTimestamp,
@@ -137,7 +137,7 @@ pub enum Op {
     /// Writes to a file without changing its timestamps, as a write through a memory
     /// mapping can on Windows.
     ///
-    /// Fails with `EPERM` if the file has several hard links, because watchy can't find
+    /// Fails with `EPERM` if the file has several hard links, because gander can't find
     /// the other hard links after such a write (a known limit).
     // </llm-prose>
     WriteKeepingTimes(SimPath),
@@ -249,7 +249,7 @@ pub enum PortFailure {
     Allocation,
     // <llm-prose>
     /// The kernel watches the file but skips the timestamp comparison, so a change
-    /// between watchy's `stat` and the call generates no event.
+    /// between gander's `stat` and the call generates no event.
     // </llm-prose>
     Comparison,
 }
@@ -595,7 +595,7 @@ impl SimFs {
 
     // <llm-prose>
     /// Deleted inodes fall back to the file-shaped ID, so a deleted directory gets the
-    /// wrong shape. That's fine because watchy looks for the ID only in listings, where
+    /// wrong shape. That's fine because gander looks for the ID only in listings, where
     /// it won't appear.
     // </llm-prose>
     pub(crate) fn listed_id(&self, ino: Ino) -> ListedId {

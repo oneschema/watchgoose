@@ -5,7 +5,7 @@ use crate::{
     fs::{Object, SimFs},
 };
 use std::collections::BTreeMap;
-use watchy_core::{
+use watchgoose_core::{
     platform::JournalUse,
     stat::{FileKind, Stat, Timestamp},
 };

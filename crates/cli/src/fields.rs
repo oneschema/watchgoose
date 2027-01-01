@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::{error::CommandError, value::Value};
-use watchy::{BirthTime, Stat, Timestamp};
+use gander::{BirthTime, Stat, Timestamp};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
@@ -156,7 +156,7 @@ impl FieldList {
 mod tests {
     use super::*;
     use crate::file::testing::empty_stat;
-    use watchy::FileKind;
+    use gander::FileKind;
 
     #[test]
     fn ctime_is_the_time_of_the_last_change_without_a_birth_time() {
