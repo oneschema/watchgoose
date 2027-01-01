@@ -152,7 +152,7 @@ fn write_problem(
         page.line(Lead::indent(2), &Text::new().prose(styles, meaning))?;
     }
     match &problem.fix(reader) {
-        Fix::Automatic(change @ (Change::RestartDaemon(_) | Change::MakePrivate(_))) => {
+        Fix::Automatic(change @ Change::MakePrivate(_)) => {
             page.action(2, &format!("Watchy can {change}."))
         }
         Fix::Automatic(change @ Change::RaiseLimit(sysctl)) => {
@@ -185,7 +185,7 @@ pub fn write_question(
     let title = Text::new().heading(page.styles(), question.topic.title());
     page.line(page.marked(0, Level::Working), &title)?;
     match (question.change, question.way) {
-        (change @ (Change::RestartDaemon(_) | Change::MakePrivate(_)), _) => {
+        (change @ Change::MakePrivate(_), _) => {
             page.action(2, &format!("Watchy will {change}."))
         }
         (change @ Change::RaiseLimit(_), Way::Directly) => {
@@ -241,9 +241,7 @@ pub fn write_fixes(
 fn fixed(change: &Change) -> String {
     match change {
         Change::RaiseLimit(sysctl) => format!("changed. {}", sysctl.effect()),
-        Change::RestartDaemon(_) | Change::MakePrivate(_) => {
-            "fixed, and checked again".to_owned()
-        }
+        Change::MakePrivate(_) => "fixed, and checked again".to_owned(),
     }
 }
 

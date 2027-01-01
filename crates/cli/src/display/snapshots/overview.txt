@@ -1,7 +1,5 @@
 • watchy isn't running
-  → To watch this directory, run `watchy watch`.
-  → Saved triggers need a running daemon. To resume them now, run
-    `watchy start`.
+  → To start it, run `watchy start`.
   → For all commands, run `watchy --help`.
 
 

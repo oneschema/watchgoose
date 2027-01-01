@@ -112,15 +112,11 @@ impl From<RootStatus> for ListedRoot {
     }
 }
 
-// <llm-prose>
-/// Another version of the `watchy` library can run `watchy start --json` and
-/// `watchy socket --json`, so both answers must keep `socket`.
-// </llm-prose>
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(JsonSchema))]
 pub struct StartAnswer {
     pub socket: PathBytes,
-    pub is_new: Option<bool>,
+    pub is_new: bool,
 }
 
 pub fn write_start(
@@ -131,9 +127,10 @@ pub fn write_start(
     let mut page = Page::new(out, options);
     let styles = page.styles();
     let text = Text::new().words(styles.heading, "watchy");
-    let text = match is_new {
-        Some(true) | None => text.words(styles.fine, "is running now"),
-        Some(false) => text.plain("is running already"),
+    let text = if *is_new {
+        text.words(styles.fine, "is running now")
+    } else {
+        text.plain("is running already")
     };
     page.line(page.marked(0, Level::Fine), &text)?;
     let socket = Text::new().plain("Its socket is").word(Style::new(), page.path(socket));

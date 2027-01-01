@@ -3,40 +3,28 @@
 use super::{
     DAEMON_LABEL,
     daemon::{DaemonOptions, StartedBy, run_daemon},
-    launch::{Connection, LaunchError, Launcher, Location, SiteSpawner},
+    launch::{LaunchError, Launcher, Location},
     print_help,
 };
 use crate::{
     bser,
-    caller::Caller,
-    commands::{
-        Command, resolve_path_argument,
-        server::{ONLY_IF_SAVED, parse_only_if_saved},
-    },
+    commands::resolve_path_argument,
     conversation::{BSER, Conversation, JSON},
-    environment::{Environment, Limits},
     error::CommandError,
-    events::EventSender,
     json::Style,
     logging::{LogOutput, Threshold, print_line},
-    paths::{DefaultFiles, Paths},
+    paths::DefaultFiles,
     pdu::{Encoding, Message, read_command, write_message},
-    peer::{Client, ClientId, Peer},
-    registry::Registry,
-    runtime::{self, Workers},
-    session::{Host, Mode, Session, WATCHMAN_VERSION, response},
+    session::{WATCHMAN_VERSION, response},
     system::bytes_of,
-    user_config::UserConfig,
     value::Value,
 };
 use clap::{CommandFactory, FromArgMatches, Parser};
 use std::{
-    env,
     ffi::OsString,
     io::{self, IsTerminal, Write},
     path::PathBuf,
     process::ExitCode,
-    sync::Arc,
 };
 use tracing::info_span;
 
@@ -123,17 +111,17 @@ struct Args {
     #[arg(long, overrides_with = "pretty")]
     no_pretty: bool,
 
-    /// If the daemon isn't running, don't start it. Try running the command without it, which fails
-    /// for some commands
-    #[arg(long)]
+    // <llm-prose>
+    // Watchman's clients and scripts pass these options, and all of them ask for what
+    // watchy always does.
+    // </llm-prose>
+    #[arg(long, hide = true)]
     no_spawn: bool,
 
-    /// With --no-spawn, fail if the daemon isn't running, instead of running the command without it
-    #[arg(long)]
+    #[arg(long, hide = true)]
     no_local: bool,
 
-    /// Start the daemon directly, even if the config file sets a command to start it
-    #[arg(short = 'S', long)]
+    #[arg(short = 'S', long, hide = true)]
     no_site_spawner: bool,
 
     #[arg(long, hide = true)]
@@ -210,6 +198,9 @@ pub fn main(name: &str, args: &[OsString]) -> ExitCode {
     let (label, result) = if args.version {
         let written = writeln!(io::stdout(), "{WATCHMAN_VERSION}");
         (TOOL_LABEL, written.map_err(|error| CliError::Failed(cant_write(&error))))
+    } else if args.foreground && (args.json_command || !args.command.is_empty()) {
+        let message = "`--foreground` runs the daemon, so leave out the command";
+        (TOOL_LABEL, Err(CliError::Failed(message.to_owned())))
     } else if args.foreground {
         let started_by = if args.spawned {
             StartedBy::CommandLineTool
@@ -258,6 +249,7 @@ impl From<LaunchError> for CliError {
                 let reason = reason.unwrap_or_default();
                 format!("unable to talk to your watchman on {socket}! ({error}){reason}")
             }
+            LaunchError::NotRunning { .. } => error.to_string(),
             LaunchError::Failed(message) => message,
         })
     }
@@ -301,55 +293,25 @@ fn run_client(args: Args) -> Result<(), CliError> {
         Some(Message { duplicate_key: Some(key), .. }) => {
             Err(CommandError::duplicate_key(key))
         }
-        Some(Message { value: Value::Array(words), .. })
-            if output.command == "shutdown-server" =>
-        {
-            parse_only_if_saved(words)
-        }
         Some(Message { value: Value::Array(words), .. }) if !words.is_empty() => {
-            resolve_path_argument(words).map(|()| false)
+            resolve_path_argument(words)
         }
-        Some(_) | None => Ok(false),
+        Some(_) | None => Ok(()),
     };
-    let only_if_saved = match checked {
-        Ok(only_if_saved) => only_if_saved,
-        Err(error) => return output.refuse(&error),
-    };
+    if let Err(error) = checked {
+        return output.refuse(&error);
+    }
     let request = message.map(|message| message.value);
 
-    let site_spawner = if args.no_site_spawner {
-        SiteSpawner::Ignored
-    } else {
-        SiteSpawner::AsConfigured
-    };
-    let launcher =
-        Launcher::new(args.location(), args.daemon.clone(), site_spawner, warn)?;
-    // <llm-prose>
-    // Watchman honors `WATCHMAN_NO_SPAWN` like `--no-spawn`, and its tests set it so
-    // commands can't start a daemon by mistake.
-    // </llm-prose>
-    let may_spawn = !args.no_spawn && env::var_os("WATCHMAN_NO_SPAWN").is_none();
-    let stream = match launcher.connect()? {
-        Connection::Running(stream) => stream,
-        Connection::NotRunning(_)
-            if Command::find(&output.command).is_some_and(Command::is_versioned) =>
-        {
-            let error = Value::text("the daemon isn't running");
+    let launcher = Launcher::new(args.location(), warn)?;
+    let stream = match launcher.connect() {
+        Ok(stream) => stream,
+        Err(error @ LaunchError::NotRunning { .. }) => {
+            let error = Value::Text(error.to_string());
             output.print(&Value::Object(response([("error", error)])))?;
             return Err(CliError::AlreadyPrinted);
         }
-        Connection::NotRunning(_) if may_spawn => launcher.start()?.stream,
-        Connection::NotRunning(error) if args.no_local => {
-            return Err(launcher.cannot_connect(error, None).into());
-        }
-        Connection::NotRunning(_) => {
-            return run_without_daemon(
-                launcher.config?,
-                launcher.paths,
-                request,
-                &output,
-            );
-        }
+        Err(error) => return Err(error.into()),
     };
     // <llm-prose>
     // `check` rejects a daemon in another container, and `shutdown-server` is how the
@@ -359,16 +321,6 @@ fn run_client(args: Args) -> Result<(), CliError> {
         launcher.check(&stream)?;
     }
     let mut conversation = Conversation::new(&stream);
-    if only_if_saved
-        && conversation.instance_id(server_encoding).map_err(String::from)?.is_none()
-    {
-        return output.refuse(&CommandError::failed(format!(
-            "the program that listens on {} wasn't stopped. It doesn't know watchy's protocol, so \
-             it would probably ignore '{ONLY_IF_SAVED}', and stop even if its watches aren't \
-             saved. Check which program it is",
-            launcher.paths.socket.display()
-        )));
-    }
     match request {
         Some(request) => {
             Ok(output.converse(&mut conversation, &request, server_encoding)?)
@@ -462,36 +414,10 @@ fn write_version<W: Write>(out: &mut W, message: &Value) -> io::Result<()> {
     Ok(())
 }
 
-fn run_without_daemon(
-    config: Arc<UserConfig>,
-    paths: Paths,
-    request: Option<Value>,
-    output: &Output,
-) -> Result<(), CliError> {
-    let Some(request) = request else {
-        return Err(CliError::Failed("the daemon isn't running".to_owned()));
-    };
-    let runtime = runtime::start(Workers::One)
-        .map_err(|error| format!("can't start the Tokio runtime: {error}"))?;
-    let environment = Environment::new(config, paths.socket, Limits::default());
-    let environment = Arc::new(environment);
-    let registry = Registry::start(environment.clone(), &runtime);
-    let host = Host { environment, registry, log: paths.log, mode: Mode::CommandLine };
-    let peer = Peer { client: Client::Owner, pid: None };
-    let mut caller = Caller::internal();
-    caller.accepted = output.encoding.accepted_strings();
-    let mut session = Session::new(ClientId(0), host, peer, caller, EventSender::new().0);
-    let mut has_failed = false;
-    for message in runtime.block_on(session.answer(&request)).into_messages() {
-        has_failed |= message.contains_key("error");
-        output.print(&Value::Object(message))?;
-    }
-    if has_failed { Err(CliError::AlreadyPrinted) } else { Ok(()) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::Command;
 
     #[test]
     fn the_help_only_names_commands_that_exist() {

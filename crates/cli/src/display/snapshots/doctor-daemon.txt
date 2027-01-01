@@ -58,9 +58,10 @@
   daemon is watchy 0.1.0 (development build, program file modified 2026-12-28
   15:20:00), and this program is watchy 0.1.0.
   Commands such as `watchy list` don't work with this daemon.
-  → Watchy can restart the daemon, which keeps all watches.
-
-→ To fix this, run `watchy doctor --fix`.
+  → To fix this, restart the daemon. If a service manager runs it, restart it
+    there. Otherwise, run:
+      watchy stop
+      watchy start
 
 
 ✗ 1 problem · 12 checks
@@ -72,7 +73,7 @@
   Commands such as `watchy list` don't work with this daemon.
   → Watchy can't tell whether the daemon or this program is newer. If it's the
     daemon, use its program in place of this one. If it's this program, restart
-    the daemon:
+    the daemon. If a service manager runs it, restart it there. Otherwise, run:
       watchy stop
       watchy start
 
@@ -85,7 +86,7 @@
   program file modified 2026-12-29 16:20:00).
   → Watchy can't tell whether the daemon or this program is newer. If it's the
     daemon, use its program in place of this one. If it's this program, restart
-    the daemon:
+    the daemon. If a service manager runs it, restart it there. Otherwise, run:
       watchy stop
       watchy start
 
@@ -96,8 +97,10 @@
   The daemon's program was replaced after the daemon had started.
   What has changed in the newer version doesn't apply until the daemon runs it
   too.
-  → To fix this, restart the daemon in the way that it was started, for example
-    with your service manager.
+  → To fix this, restart the daemon. If a service manager runs it, restart it
+    there. Otherwise, run:
+      watchy stop
+      watchy start
 
 
 ▲ 1 warning · 12 checks
@@ -105,9 +108,10 @@
 ▲ Version of the daemon
   The daemon is watchy 0.0.9, and this program is watchy 0.1.0.
   What has changed in the newer version isn't in both of them yet.
-  → Watchy can restart the daemon, which keeps all watches.
-
-→ To fix this, run `watchy doctor --fix`.
+  → To fix this, restart the daemon. If a service manager runs it, restart it
+    there. Otherwise, run:
+      watchy stop
+      watchy start
 
 
 ▲ 1 warning · 12 checks

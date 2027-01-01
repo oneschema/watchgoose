@@ -1334,6 +1334,49 @@ fn a_link_that_was_only_there_while_nobody_could_look_is_excused() {
     checker.expect_round(Vec::new(), SyncMode::Check);
 }
 
+// <llm-prose>
+// During a check, `b` is renamed to `a/f`, the file's other link is deleted, and a new link
+// is created at `b`. If that happens around watchy's looks:
+//
+// 1. Watchy sees `a/f` with one link.
+// 2. Watchy sees `b` with two links, as before, so it doesn't look at `a/f` again.
+//
+// Only the event for the new link shows that `a/f` has two links, and the event is late.
+// </llm-prose>
+#[test]
+fn a_link_that_comes_back_during_a_check_is_noticed_by_its_late_event() {
+    let mut late = 0;
+    for linked in 0..16 {
+        let world = World::new(CaseRule::Sensitive, NANOSECOND);
+        let tree = [
+            Op::Mkdir("root/a".into()),
+            Op::Create("out/f".into()),
+            Op::Link("out/f".into(), "root/b".into()),
+        ];
+        apply_and_settle(&world, &tree);
+        let mut checker = Checker::new(&world, fsevents);
+        checker.case = format!("linked after {linked}");
+        check_and_settle(&world, &mut checker, 2);
+        // <llm-prose>
+        // The first four calls are the barrier and the look at the root.
+        // </llm-prose>
+        let during = vec![
+            Scheduled::new(4, Op::Rename("root/b".into(), "root/a/f".into())),
+            Scheduled::new(0, Op::Remove("out/f".into())),
+            Scheduled::new(linked, Op::Link("root/a/f".into(), "root/b".into())),
+        ];
+        checker.expect_round(during, SyncMode::Check);
+        world.borrow_mut().fsevents.cookie_overtakes = usize::MAX;
+        checker.expect_round(Vec::new(), SyncMode::Normal);
+        late += usize::from(checker.check_files().is_err());
+        world.borrow_mut().fsevents.cookie_overtakes = 0;
+        checker.expect_round(Vec::new(), SyncMode::Normal);
+        let outcome = checker.check_files();
+        checker.expect(outcome);
+    }
+    assert!(late > 0, "a query misses the new link count");
+}
+
 #[test]
 fn a_new_file_with_an_old_inode_number_waits_for_a_check() {
     let world = World::new(CaseRule::Sensitive, NANOSECOND);

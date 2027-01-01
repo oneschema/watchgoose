@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{answer, own_build, parse};
+use super::{answer, own_build, parse, utf8};
 use crate::harness::{
     terminal::{in_terminal, terminal_tool, words},
     *,
@@ -182,14 +182,24 @@ fn names_in_errors_and_warnings_cant_control_the_terminal() {
 }
 
 #[test]
-fn hints_name_the_socket_that_the_user_gave() {
+fn hints_name_the_socket_and_the_settings_that_the_user_gave() {
     let dir = ToolDir::new();
     let socket = dir.path().join("my sock");
+    let config = config_file(dir.path());
     let mut command = watchy(dir.path());
-    command.arg("--socket").arg(&socket);
+    command.arg("--socket").arg(&socket).arg("--config-file").arg(&config);
     let text = Outcome::of_success(&mut command);
-    let expected = format!("`watchy --socket '{}' watch`", socket.display());
-    assert!(text.contains(&expected), "{text}");
+    let start = |config: &str| {
+        let socket = socket.display();
+        format!("watchy --socket '{socket}' start --config-file {config}")
+    };
+    let shown = words(&text).join(" ");
+    assert!(shown.contains(&start("~/.config/watchy/config.toml")), "{text}");
+    let error = Outcome::of_failure(command.arg("list"), 3);
+    let start = start(utf8(&config));
+    let expected =
+        format!("error: watchy isn't running. Run `{start}`, then try again\n");
+    assert_eq!(error, expected);
 }
 
 #[test]
@@ -226,7 +236,8 @@ fn a_socket_that_json_cant_hold_is_an_error_before_a_daemon_starts() {
     assert!(!socket.exists(), "no daemon was started for this");
 }
 
-const NEEDS_DAEMON: [&[&str]; 5] = [
+const NEEDS_DAEMON: [&[&str]; 6] = [
+    &["watch"],
     &["unwatch"],
     &["list"],
     &["daemon-status"],
@@ -237,13 +248,14 @@ const NEEDS_DAEMON: [&[&str]; 5] = [
 #[test]
 fn without_a_daemon_most_commands_fail_and_start_none() {
     let dir = ToolDir::new();
+    let expected = "watchy isn't running. Run `watchy start`, then try again";
     for args in NEEDS_DAEMON {
         let text = Outcome::of_failure(terminal_tool(dir.path()).args(args), 3);
-        assert!(text.starts_with("• watchy isn't running\n"), "{args:?}: {text}");
+        assert_eq!(text, format!("error: {expected}\n"), "{args:?}");
         let mut command = terminal_tool(dir.path());
         let json: Value =
             parse(&Outcome::of_failure(command.arg("--json").args(args), 3));
-        assert_eq!(json, json!({"error": "the daemon isn't running"}), "{args:?}");
+        assert_eq!(json, json!({"error": expected}), "{args:?}");
         assert!(!socket(dir.path()).exists());
     }
 }

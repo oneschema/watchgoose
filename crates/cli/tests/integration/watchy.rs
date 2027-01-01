@@ -11,7 +11,10 @@ mod watches;
 use crate::harness::*;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use std::path::Path;
+use std::{
+    path::Path,
+    process::{Child, Command},
+};
 use watchy_types::version::ProtocolVersion;
 
 pub fn text(bytes: &[u8]) -> &str {
@@ -31,6 +34,18 @@ pub fn error(dir: &Path, args: &[&str]) -> String {
     let answer: Value =
         parse(&Outcome::of_failure(watchy(dir).arg("--json").args(args), 1));
     answer["error"].as_str().expect("there is an error").to_owned()
+}
+
+pub fn start_in_foreground<F>(daemon: &mut Command, client: F) -> Child
+where
+    F: Fn() -> Command,
+{
+    let mut daemon = daemon.spawn().expect("daemon started");
+    wait_until(RECEIVE_TIMEOUT, "the daemon answers", || {
+        assert_eq!(daemon.try_wait().expect("it is a child"), None);
+        Outcome::of(&mut client()).code == Some(0)
+    });
+    daemon
 }
 
 pub fn utf8(path: &Path) -> &str {

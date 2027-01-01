@@ -85,7 +85,15 @@ pub struct Checker<P> {
     // repeated timestamps.
     // </llm-prose>
     has_setback: bool,
-    known_links: Vec<(RelPath, FileId)>,
+    known_links: Vec<(RelPath, Stat)>,
+    // <llm-prose>
+    /// Files that lost a link and got it back while watchy looked at them, with a path and
+    /// its link count that watchy saw both before and after that.
+    ///
+    /// Watchy only learns from the event that the link count of the file's other paths may
+    /// have changed.
+    // </llm-prose>
+    returned_links: BTreeMap<Object, (RelPath, u64)>,
     discoverable: BTreeMap<Object, Vec<RelPath>>,
     caller: Caller,
     slow_caller: Caller,
@@ -126,6 +134,7 @@ impl<P: SimPlatform> Checker<P> {
             held_writes: BTreeSet::new(),
             has_setback: false,
             known_links: Vec::new(),
+            returned_links: BTreeMap::new(),
             discoverable: BTreeMap::new(),
             caller: Caller::default(),
             slow_caller: Caller::default(),
@@ -973,7 +982,9 @@ impl<P: SimPlatform> Checker<P> {
         let find = |tree: &BTreeMap<RelPath, Seen>, path: &RelPath| {
             tree.get(path).map(|seen| match seen {
                 Seen::Known { stat, .. } if stat.kind != FileKind::Dir => {
-                    let is_excused = self.is_hidden_link(&world.fs, stat);
+                    let is_excused = self.is_hidden_link(&world.fs, stat)
+                        || (self.unheard.contains(path)
+                            && self.has_returned_link(&world.fs, stat));
                     let nlink = (!is_excused).then_some(stat.nlink);
                     NamedFile::Leaf { id: stat.id, kind: stat.kind, nlink }
                 }

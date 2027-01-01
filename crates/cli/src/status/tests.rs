@@ -9,7 +9,7 @@ use crate::{
     events::EventSender,
     peer::{Client, ClientId, Peer},
     registry::testing::{MovedAway, ReplacedAbove, TestRoot, block, write_unnoticed},
-    session::{Mode, Session},
+    session::Session,
     terminal::display_options,
     value::Value,
 };
@@ -28,7 +28,7 @@ use watchy_types::{
 };
 
 fn ask<T: DeserializeOwned>(test: &TestRoot, run: Handler, path: &Path) -> T {
-    let host = test.host(Mode::CommandLine);
+    let host = test.host();
     let peer = Peer { client: Client::Owner, pid: None };
     let (events, _received) = EventSender::new();
     let mut session = Session::new(ClientId(1), host, peer, Caller::internal(), events);
@@ -154,7 +154,10 @@ fn a_directory_with_ignored_contents_isnt_compared_with_the_disk() {
         write_path_status(
             &mut text,
             &status,
-            &display_options(Shell { socket: None, home: None }, Styles::default()),
+            &display_options(
+                Shell { socket: None, config_file: None, home: None },
+                Styles::default(),
+            ),
         )
         .expect("a String has room");
         text

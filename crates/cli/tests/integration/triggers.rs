@@ -9,6 +9,7 @@ use std::{
     net::Shutdown,
     os::unix::{ffi::OsStrExt, fs::PermissionsExt},
 };
+use tempfile::TempDir;
 
 #[test]
 fn a_trigger_runs_its_command_for_files_that_match() {
@@ -191,6 +192,25 @@ fn a_command_can_trust_pwd() {
     let expected = format!("PWD={}", root.join("src/work").display());
     let env = runs.wait_for(|output| !output.is_empty());
     assert!(env.lines().any(|line| line == expected), "{env}");
+}
+
+#[test]
+fn a_command_doesnt_get_the_repository_of_whoever_started_the_daemon() {
+    let dir = TempDir::new().expect("directory created");
+    let mut command = command(dir.path());
+    command.env("GIT_DIR", "/somewhere/.git").env("UNKNOWN_TO_WATCHY", "1");
+    let daemon = Daemon::start_with(dir, command);
+    let mut client = daemon.connect();
+    let root = watched_root(&mut client);
+    fs::write(root.join("file"), "").expect("file written");
+    let runs = CommandRuns::new();
+    let stdout = format!(">{}", runs.pipe.display());
+    let trigger = json!({"name": "t", "command": ["env"], "stdout": stdout});
+    set_trigger(&mut client, &root, &trigger, "created");
+    let env = runs.wait_for(|output| !output.is_empty());
+    assert!(!env.contains("GIT_DIR="), "{env}");
+    let inherited = env.lines().any(|line| line == "UNKNOWN_TO_WATCHY=1");
+    assert!(inherited, "a daemon in the foreground keeps its environment: {env}");
 }
 
 #[test]

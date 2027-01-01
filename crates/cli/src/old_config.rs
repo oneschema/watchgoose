@@ -13,6 +13,7 @@ use std::{env, fmt, fs, path::PathBuf};
 pub enum OldSetting {
     Renamed { old: &'static str, new: &'static str },
     OnlyMarkers,
+    StartsDaemon { old: &'static str },
     OnlyInProjects { old: &'static str },
     Gone { old: &'static str },
 }
@@ -26,6 +27,10 @@ impl OldSetting {
             .iter()
             .find(|(old, _)| *old == name)
             .map(|(old, new)| Self::Renamed { old, new })
+            .or_else(|| {
+                let starter = STARTS_DAEMON.iter().find(|(old, _)| *old == name);
+                starter.map(|(_, shown)| Self::StartsDaemon { old: shown })
+            })
             .or_else(|| find(&ONLY_IN_PROJECTS).map(|old| Self::OnlyInProjects { old }))
             .or_else(|| find(&GONE).map(|old| Self::Gone { old }))
     }
@@ -44,6 +49,11 @@ impl fmt::Display for OldSetting {
                 "`root_files` without `enforce_root_files` only told `watch-project` how to \
                  recognize a project, and watchy has a fixed list for that now",
             ),
+            Self::StartsDaemon { old } => write!(
+                f,
+                "`{old}` doesn't exist any more. Remove it, and let a service manager run \
+                 `watchy daemon` instead"
+            ),
             Self::OnlyInProjects { old } => {
                 write!(f, "`{old}` only works in the .watchmanconfig of a project")
             }
@@ -52,16 +62,19 @@ impl fmt::Display for OldSetting {
     }
 }
 
-const RENAMED: [(&str, &str); 9] = [
+const RENAMED: [(&str, &str); 8] = [
     ("enforce_root_files", "only-watch-directories-with"),
     ("idle_reap_age_seconds", "idle-timeout"),
     ("ignore_dirs", "ignore-dirs"),
     ("root_files", "only-watch-directories-with"),
     ("root_restrict_files", "only-watch-directories-with"),
     ("settle", "settle"),
-    ("spawn_watchman_service", "start-daemon-with"),
     ("watchy_always_crawl", "always-crawl"),
     ("watchy_max_directory_fds", "max-open-directories"),
+];
+const STARTS_DAEMON: [(&str, &str); 2] = [
+    ("spawn_watchman_service", "spawn_watchman_service"),
+    ("start_daemon_with", "start-daemon-with"),
 ];
 const ONLY_IN_PROJECTS: [&str; 7] = [
     "content_hash_max_items",

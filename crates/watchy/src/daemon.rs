@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
 mod exchange;
+mod find;
 mod leases;
-mod start;
 mod stream;
-
-pub use start::StartDaemon;
 
 use crate::{
     clock::WatchId,
-    connect_error::ConnectError,
     error::Error,
     ignore::IgnoreRules,
     local::LocalWatchy,
@@ -20,9 +17,9 @@ use crate::{
     wire::{BadMessage, Wire},
 };
 use exchange::{Daemon, Failure};
+use find::find_socket;
 use leases::{LeasesHandle, WatchEnd};
 use serde::{Serialize, de::DeserializeOwned};
-use start::FindSocket;
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
@@ -59,20 +56,8 @@ pub(crate) struct DaemonWatchy {
 }
 
 impl DaemonWatchy {
-    pub(crate) async fn connect(start: StartDaemon) -> Result<Self, Error> {
-        let daemon = match (Self::find_daemon(FindSocket::Only).await, start) {
-            (
-                Err(Error::CantConnect(ConnectError::NotRunning { .. })),
-                StartDaemon::IfNeeded,
-            ) => Self::find_daemon(FindSocket::AndStartDaemon).await?,
-            (daemon, StartDaemon::IfNeeded | StartDaemon::Never) => daemon?,
-        };
-        Ok(Self::new(daemon))
-    }
-
-    async fn find_daemon(find: FindSocket) -> Result<Daemon, Error> {
-        let socket = find.run().await.map_err(Error::CantConnect)?;
-        Daemon::connect(socket).await.map_err(Error::CantConnect)
+    pub(crate) async fn connect() -> Result<Self, Error> {
+        Self::connect_to(find_socket().await.map_err(Error::CantConnect)?).await
     }
 
     pub(crate) async fn connect_to(socket: PathBuf) -> Result<Self, Error> {

@@ -10,7 +10,7 @@
 // </llm-prose>
 
 use crate::{
-    display::command_line::{Arg, Shell},
+    display::command_line::Shell,
     system::Warn,
     value::{Object, Value, object},
 };
@@ -205,7 +205,8 @@ impl fmt::Display for Vantage {
 
 pub fn check_vantage(answer: &Value, socket: &Path, warn: Warn) -> Result<(), String> {
     let ours = Vantage::current();
-    let shell = Shell { socket: None, home: None };
+    let shell = Shell { socket: None, config_file: None, home: None };
+    let [stop, start] = shell.restart();
     match Vantage::from_answer(answer) {
         Some(theirs) if theirs.sees_the_same_files_as(&ours) => Ok(()),
         Some(theirs) => Err(format!(
@@ -214,10 +215,9 @@ pub fn check_vantage(answer: &Value, socket: &Path, warn: Warn) -> Result<(), St
              - for the daemon: {theirs}\n\
              - for this command: {ours}\n\
              If this command runs in a sandbox, run it outside. If the daemon was started in one \
-             by mistake, stop it with `{}`, and try again. To use this \
-             daemon anyway, name its socket with --unix-listener-path",
-            socket.display(),
-            shell.watchy(&[Arg::Is("stop")]),
+             by mistake, stop it with `{stop}`, and run `{start}` outside. To use this daemon \
+             anyway, name its socket with --unix-listener-path",
+            socket.display()
         )),
         None => {
             warn(&format!(

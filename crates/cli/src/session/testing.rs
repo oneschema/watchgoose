@@ -5,7 +5,7 @@ use crate::{
     events::EventReceiver,
     names::SubscriptionName,
     query::Query,
-    registry::testing::{TestRoot, block, runtime},
+    registry::testing::{TestRoot, block},
     root::{RequestedSync, Root, TimeLimit},
     states::{Departure, StateId},
 };
@@ -181,14 +181,7 @@ impl TestSession {
 }
 
 pub(super) fn session(test_root: &TestRoot, events: EventSender) -> Session {
-    let (stop, _stop_requests) = StopRequest::new();
-    let log = Log::start(&runtime(), Threshold::Off);
-    let host = test_root.host(Mode::Daemon {
-        stop,
-        log,
-        clients: ClientList::new().0,
-        start: DaemonStart::now(),
-    });
+    let host = test_root.host();
     let peer = Peer { client: Client::Owner, pid: None };
     Session::new(ClientId(1), host, peer, Caller::internal(), events)
 }

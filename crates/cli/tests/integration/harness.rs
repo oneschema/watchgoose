@@ -106,14 +106,8 @@ impl Daemon {
         Client::connect(&socket(self.dir.path()))
     }
 
-    // <llm-prose>
-    /// Nothing would stop a replacement daemon if this one crashed, so we pass
-    /// `--no-spawn`.
-    // </llm-prose>
     pub fn tool(&self) -> Command {
-        let mut command = command(self.dir.path());
-        command.args(["--no-spawn", "--no-local"]);
-        command
+        command(self.dir.path())
     }
 
     fn end(&mut self) -> ExitStatus {
@@ -215,6 +209,12 @@ impl ToolDir {
         Self(dir)
     }
 
+    pub fn started() -> Self {
+        let dir = Self::new();
+        output(watchy(dir.path()).arg("start"));
+        dir
+    }
+
     pub fn path(&self) -> &Path {
         self.0.path()
     }
@@ -222,7 +222,7 @@ impl ToolDir {
 
 impl Drop for ToolDir {
     fn drop(&mut self) {
-        let _ = command(self.path()).args(["--no-spawn", "shutdown-server"]).output();
+        let _ = command(self.path()).arg("shutdown-server").output();
     }
 }
 
@@ -288,8 +288,7 @@ pub fn use_directory(command: &mut Command, dir: &Path) {
         .env("USER", "tester")
         .env("HOME", dir)
         .env("WATCHMAN_CONFIG_FILE", dir.join("no such file"))
-        .env_remove("XDG_CONFIG_HOME")
-        .env_remove("WATCHMAN_NO_SPAWN");
+        .env_remove("XDG_CONFIG_HOME");
 }
 
 // <llm-prose>
@@ -301,8 +300,7 @@ pub fn use_directory(command: &mut Command, dir: &Path) {
     command
         .arg(format!("--test-state-dir={}", state_dir(dir).display()))
         .arg(format!("--config-file={}", config_file(dir).display()))
-        .env("WATCHMAN_CONFIG_FILE", dir.join("no such file"))
-        .env_remove("WATCHMAN_NO_SPAWN");
+        .env("WATCHMAN_CONFIG_FILE", dir.join("no such file"));
 }
 
 pub fn config_file(dir: &Path) -> PathBuf {

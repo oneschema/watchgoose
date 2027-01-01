@@ -6,16 +6,15 @@ use crate::{
     clock::{ClockSpec, InvalidClock},
     error::CommandError,
     query::{Freshness, Query, legacy_args::check_legacy_args},
-    registry::IfNotWatched,
     root::{ClockOutput, Root},
-    session::{Mode, Reply, Session, response},
+    session::{Reply, Session, response},
     value::{Object, Value, add_warning},
 };
 use std::sync::Arc;
 
 pub(super) const COMMANDS: &[Command] = &[
     Command::anyone("clock", PathArgument::Required, run!(clock)),
-    Command::anyone("query", PathArgument::Required, run!(query)).or_command_line(),
+    Command::anyone("query", PathArgument::Required, run!(query)),
     Command::anyone("since", PathArgument::Required, run!(since)),
     Command::anyone("find", PathArgument::Required, run!(find)),
 ];
@@ -39,7 +38,7 @@ async fn clock(session: &mut Session, args: &[Value]) -> Result<Reply, CommandEr
             })?;
         }
     }
-    let root = session.root_in_time(args, IfNotWatched::Fail, args.get(2)).await?;
+    let root = session.root_in_time(args, args.get(2)).await?;
     let ClockOutput { clock, warning } =
         root.synced_clock(freshness, session.caller.asked).await.map_err(sync_failed)?;
     let mut answer = response([("clock", Value::text(clock.to_string()))]);
@@ -53,11 +52,7 @@ async fn query(session: &mut Session, args: &[Value]) -> Result<Reply, CommandEr
             "wrong number of arguments for 'query', expected 3",
         ));
     }
-    let if_not_watched = match session.host.mode {
-        Mode::Daemon { .. } => IfNotWatched::Fail,
-        Mode::CommandLine => IfNotWatched::Watch,
-    };
-    let root = session.root_in_time(args, if_not_watched, args.get(2)).await?;
+    let root = session.root_in_time(args, args.get(2)).await?;
     let query = Query::parse(query_object(&args[2])?, root.case())?;
     query_response(&root, query, &session.caller).await
 }
@@ -72,7 +67,7 @@ async fn since(session: &mut Session, args: &[Value]) -> Result<Reply, CommandEr
     if args.len() < 3 {
         return Err(CommandError::failed("not enough arguments for 'since'"));
     }
-    let root = session.root_in_time(args, IfNotWatched::Fail, None).await?;
+    let root = session.root_in_time(args, None).await?;
     let since = args[2].as_string().ok_or(InvalidClock::Malformed);
     let since = since.and_then(|_| ClockSpec::parse(&args[2]));
     let since = since.map_err(|error| match error {
@@ -109,7 +104,7 @@ async fn find(session: &mut Session, args: &[Value]) -> Result<Reply, CommandErr
     if args.len() < 2 {
         return Err(CommandError::failed("not enough arguments for 'find'"));
     }
-    let root = session.root_in_time(args, IfNotWatched::Fail, None).await?;
+    let root = session.root_in_time(args, None).await?;
     check_legacy_args(args, 2)?;
     let query = Query::from_patterns(&args[2..], root.case())?;
     let output = root.query(&Arc::new(query), &session.caller).await?;

@@ -44,10 +44,9 @@ pub struct Examination {
     // </llm-prose>
     pub names_socket: bool,
     // <llm-prose>
-    /// Arguments we pass to start a daemon. `--fix` restarts only a daemon with these
-    /// exact arguments, because restarting any other could lose its options.
+    /// Arguments that `watchy start` passes to a daemon.
     // </llm-prose>
-    pub spawn_args: Vec<OsString>,
+    pub daemon_args: Vec<OsString>,
     pub limits: LookLimits,
 }
 

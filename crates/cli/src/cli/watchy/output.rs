@@ -5,8 +5,7 @@ use crate::{
     cli::launch::LaunchError,
     conversation::JSON,
     display::{
-        command_line::Shell, daemon_status::write_stopped_daemon, page::WriteText,
-        printable::Printable, theme::Styles,
+        command_line::Shell, page::WriteText, printable::Printable, theme::Styles,
     },
     pdu::write_message,
     system::Warn,
@@ -27,7 +26,7 @@ pub enum Failure {
     Failed(String),
     Mistake(String),
     Usage { text: String, colored: String },
-    NotRunning { socket: PathBytes },
+    NotRunning(String),
     ProblemsFound,
 }
 
@@ -36,7 +35,7 @@ impl Failure {
         ExitCode::from(match self {
             Self::Failed(_) | Self::ProblemsFound => 1,
             Self::Mistake(_) | Self::Usage { .. } => 2,
-            Self::NotRunning { .. } => 3,
+            Self::NotRunning(_) => 3,
         })
     }
 
@@ -44,8 +43,8 @@ impl Failure {
         match self {
             Self::Failed(message)
             | Self::Mistake(message)
+            | Self::NotRunning(message)
             | Self::Usage { text: message, colored: _ } => message.clone(),
-            Self::NotRunning { .. } => "the daemon isn't running".to_owned(),
             Self::ProblemsFound => "there are problems".to_owned(),
         }
     }
@@ -59,7 +58,13 @@ impl From<String> for Failure {
 
 impl From<LaunchError> for Failure {
     fn from(error: LaunchError) -> Self {
-        Self::Failed(error.to_string())
+        let message = error.to_string();
+        match error {
+            LaunchError::NotRunning { .. } => Self::NotRunning(message),
+            LaunchError::CannotConnect { .. } | LaunchError::Failed(_) => {
+                Self::Failed(message)
+            }
+        }
     }
 }
 
@@ -74,6 +79,7 @@ pub struct Output {
     pub format: Format,
     pub color: ColorChoice,
     pub socket: Option<PathBytes>,
+    pub config_file: Option<PathBytes>,
 }
 
 impl Output {
@@ -106,11 +112,12 @@ impl Output {
     pub fn fail(&self, failure: &Failure) -> ExitCode {
         let mut stderr = io::stderr().lock();
         let _ = match (self.format, failure) {
-            (Format::Text, Failure::NotRunning { socket }) => {
-                let text = self.render(&stderr, socket, write_stopped_daemon);
-                stderr.write_all(text.as_bytes())
-            }
-            (Format::Text, Failure::Failed(message) | Failure::Mistake(message)) => {
+            (
+                Format::Text,
+                Failure::Failed(message)
+                | Failure::Mistake(message)
+                | Failure::NotRunning(message),
+            ) => {
                 let styles = self.styles(&stderr);
                 writeln!(stderr, "{}", styled("error:", styles.problem, message, &styles))
             }
@@ -155,6 +162,11 @@ impl Output {
         if self.shows_colors(stream) { Styles::colored() } else { Styles::default() }
     }
 
+    pub fn shell<'a>(&'a self, home: Option<&'a PathBytes>) -> Shell<'a> {
+        let Self { format: _, color: _, socket, config_file } = self;
+        Shell { socket: socket.as_ref(), config_file: config_file.as_ref(), home }
+    }
+
     fn render<S: IsTerminal, T>(
         &self,
         stream: &S,
@@ -162,8 +174,8 @@ impl Output {
         write: WriteText<T>,
     ) -> String {
         let home = terminal::home();
-        let shell = Shell { socket: self.socket.as_ref(), home: home.as_ref() };
-        let options = terminal::display_options(shell, self.styles(stream));
+        let options =
+            terminal::display_options(self.shell(home.as_ref()), self.styles(stream));
         let mut text = String::new();
         write(&mut text, answer, &options).expect("a String accepts all writes");
         text

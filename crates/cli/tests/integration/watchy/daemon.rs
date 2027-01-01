@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{answer, error, parse, utf8};
+use super::{answer, error, parse, start_in_foreground, utf8};
 use crate::harness::*;
 use serde_json::{Value, json};
 use std::{
+    collections::BTreeSet,
     fs::{self, File},
     os::unix::{
         fs::{MetadataExt, symlink},
         net::UnixListener,
     },
     path::Path,
+    process::Child,
     thread,
 };
+use tempfile::TempDir;
 use watchy_types::{
     daemon_status::{DaemonStatus, LogTarget},
     paths::PathBytes,
@@ -87,7 +90,7 @@ fn a_daemon_that_ends_before_it_answers_hasnt_started() {
 }
 
 fn users_daemon() -> (ToolDir, TempPath, Vec<u8>) {
-    let dir = ToolDir::new();
+    let dir = ToolDir::started();
     let root = temp_root();
     answer(dir.path(), &["watch", utf8(&root)]);
     let saved =
@@ -116,6 +119,7 @@ fn a_socket_is_enough_for_a_separate_daemon() {
     let left = fs::read_dir(&place).expect("directory read").count();
     assert_eq!(left, 0, "only starting a daemon creates files");
 
+    assert_eq!(run(&["start"])["is_new"], json!(true));
     let started = run(&["watch", utf8(&other)]);
     assert_eq!(started["is_new"], json!(true), "{started}");
     assert_eq!(paths_in(&run(&["list"])), [json!(*other)], "it has only its own watch");
@@ -162,16 +166,10 @@ fn a_daemon_doesnt_start_with_the_state_of_a_newer_version() {
     newer[version] = 100;
     fs::write(&state, &newer).expect("file written");
 
-    let explains = || {
-        let error = error(dir.path(), &["start"]);
-        let expected = "are saved in format 100, from a newer version";
-        assert!(error.contains(expected), "{error}");
-        assert!(error.contains("or move the file away"), "{error}");
-    };
-    explains();
-    write_config(dir.path(), "start-daemon-with = '/no/such/program'");
-    explains();
-    write_config(dir.path(), "");
+    let error = error(dir.path(), &["start"]);
+    let expected = "are saved in format 100, from a newer version";
+    assert!(error.contains(expected), "{error}");
+    assert!(error.contains("or move the file away"), "{error}");
     assert_eq!(fs::read(&state).expect("file read"), newer);
     assert!(!state.with_added_extension("bad").exists(), "it isn't damaged");
     Outcome::of_failure(watchy(dir.path()).arg("list"), 3);
@@ -219,36 +217,80 @@ fn two_daemons_never_share_a_state_file() {
         command.arg(&option).args(args);
         command
     };
-    let refused = Outcome::of_failure(second(&["watch"]).arg(&*other), 1);
+    let refused = Outcome::of_failure(&mut second(&["--foreground"]), 1);
     let owner = format!("belongs to another daemon (process {})", daemon_pid(dir.path()));
     for expected in [&*owner, "--statefile", "--no-save-state"] {
         assert!(refused.contains(expected), "{refused}");
     }
     assert_untouched(&dir, &root, &saved);
 
+    let start_second = |args: &[&str]| {
+        start_in_foreground(second(args).arg("--foreground"), || second(&["version"]))
+    };
+    let stop_second = |mut daemon: Child| {
+        Outcome::of_success(&mut second(&["shutdown-server"]));
+        let status = daemon.wait().expect("it is a child");
+        assert!(status.success(), "{status}");
+    };
     let own_state = format!("--statefile={}", place.join("state").display());
     for own in ["--no-save-state", &own_state] {
-        let watched = Outcome::of_success(second(&[own, "watch"]).arg(&*other));
+        let daemon = start_second(&[own]);
+        let watched = Outcome::of_success(second(&["watch"]).arg(&*other));
         assert_eq!(parse::<Value>(&watched)["watch"], json!(*other), "{own}");
         let list: Value = parse(&Outcome::of_success(&mut second(&["watch-list"])));
         assert_eq!(list["roots"], json!([*other]), "{own}");
-        Outcome::of_success(&mut second(&["shutdown-server"]));
+        stop_second(daemon);
         assert_untouched(&dir, &root, &saved);
     }
     answer(dir.path(), &["stop"]);
+    let daemon = start_second(&[]);
     let list: Value = parse(&Outcome::of_success(&mut second(&["watch-list"])));
     assert_eq!(list["roots"], json!([*root]), "nobody else has the file now");
-    Outcome::of_success(&mut second(&["shutdown-server"]));
+    stop_second(daemon);
 }
 
 #[test]
 fn a_daemon_that_cant_save_still_starts() {
-    let dir = ToolDir::new();
+    let dir = TempDir::new().expect("directory created");
+    let mut command = command(dir.path());
+    command.arg("--statefile=/no such directory/state");
+    let daemon = Daemon::start_with(dir, command);
     let root = temp_root();
-    let state = "--statefile=/no such directory/state";
-    let watched =
-        Outcome::of_success(command(dir.path()).args([state, "watch"]).arg(&*root));
+    let watched = Outcome::of_success(daemon.tool().arg("watch").arg(&*root));
     let watched: Value = parse(&watched);
     let warning = watched["warning"].as_str().expect("there is a warning");
     assert!(warning.contains("can't be saved to /no such directory/state"), "{warning}");
+}
+
+#[test]
+fn a_started_daemon_only_keeps_the_variables_that_it_needs() {
+    let dir = ToolDir::new();
+    let mut start = watchy(dir.path());
+    start.env("GIT_DIR", "/somewhere/.git").env("UNKNOWN_TO_WATCHY", "1");
+    start.env("LC_TIME", "C").env("https_proxy", "http://localhost:1");
+    start.env("XDG_CONFIG_HOME", dir.path().join("config"));
+    start.env("SSH_AUTH_SOCK", dir.path().join("agent"));
+    start.env("JJ_CONFIG", dir.path().join("jj.toml"));
+    output(start.arg("start"));
+    let environment = format!("/proc/{}/environ", daemon_pid(dir.path()));
+    let environment = fs::read(environment).expect("the daemon runs");
+    let names = environment.split(|byte| *byte == 0).filter_map(|variable| {
+        str::from_utf8(variable.split(|byte| *byte == b'=').next()?).ok()
+    });
+    let names: BTreeSet<&str> = names.collect();
+    for kept in [
+        "PATH",
+        "HOME",
+        "USER",
+        "LC_TIME",
+        "https_proxy",
+        "XDG_CONFIG_HOME",
+        "SSH_AUTH_SOCK",
+        "JJ_CONFIG",
+    ] {
+        assert!(names.contains(kept), "{kept}: {names:?}");
+    }
+    for dropped in ["GIT_DIR", "UNKNOWN_TO_WATCHY", "WATCHMAN_CONFIG_FILE"] {
+        assert!(!names.contains(dropped), "{dropped}: {names:?}");
+    }
 }

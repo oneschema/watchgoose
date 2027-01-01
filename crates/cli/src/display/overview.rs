@@ -2,13 +2,11 @@
 
 use super::{
     command_line::Arg,
-    daemon_status::{
-        with_verdicts, write_how_to_resume_triggers, write_roots, write_stopped_headline,
-        write_summary,
-    },
+    daemon_status::{with_verdicts, write_roots, write_summary},
     human,
-    page::{Lead, Options, Page},
+    page::{Lead, Options, Page, Text},
     root_status::{size_and_age, write_headline, write_root_status},
+    theme::Level,
 };
 #[cfg(test)]
 use schemars::JsonSchema;
@@ -38,9 +36,13 @@ pub fn write_overview(
     match overview {
         Overview::Daemon(None) => {
             let mut page = Page::new(out, options);
-            write_stopped_headline(&mut page)?;
-            suggest(&mut page, "To watch this directory", "watch")?;
-            write_how_to_resume_triggers(&mut page, 2)?;
+            let styles = page.styles();
+            let headline = Text::new()
+                .words(styles.heading, "watchy")
+                .words(styles.note, "isn't running");
+            page.line(page.marked(0, Level::Note), &headline)?;
+            let start = options.shell.start();
+            page.action(2, &format!("To start it, run `{start}`."))?;
         }
         Overview::Root(root) => match &root.state {
             RootState::Watched(watched) => {

@@ -1,4 +1,0 @@
-[34;1m•[0m [1mwatchy[0m [34;1misn't running[0m
-  Nothing answers at /run/user/1000/watchy/sock.
-  [36;1m→[0m [36mwatchy watch[0m starts the daemon when it needs it.
-  [36;1m→[0m Saved triggers need a running daemon. To resume them now, run [36mwatchy start[0m.

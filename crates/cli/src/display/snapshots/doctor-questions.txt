@@ -1,14 +1,4 @@
 
-○ Version of the daemon
-  → Watchy will restart the daemon, which keeps all watches.
-
-
-
-○ Version of the daemon
-  → Watchy will restart the daemon, which keeps all watches.
-
-
-
 ○ Limit on inotify watches
   → Watchy will raise `fs.inotify.max_user_watches` to 1,048,576, now and after
     each reboot.

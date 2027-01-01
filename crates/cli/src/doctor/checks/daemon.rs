@@ -45,7 +45,7 @@ impl Facts {
             {
                 Problem::TriggersNeedDaemon.into()
             }
-            Daemon::NotRunning => Fine::NotRunning.into(),
+            Daemon::NotRunning => Problem::NotRunning.into(),
             Daemon::NotListening(owner) => Problem::NotListening(*owner).into(),
             Daemon::Silent { why, process } => {
                 Problem::Silent { why: why.clone(), process: *process }.into()
@@ -146,9 +146,6 @@ impl Facts {
             Ok(Err(error)) => return Problem::InvalidSettings(error.clone()).into(),
             Err(why) => return Finding::Unknown(why.clone()),
         };
-        if let Ok(Err(why)) = &self.site_spawner {
-            return Problem::CantStart(why.clone()).into();
-        }
         if let Ok(Some(lost)) = &self.lost_restriction {
             return Problem::LostRestriction(lost.clone()).into();
         }
@@ -166,9 +163,6 @@ impl Facts {
                 let restart = Restart::with_other_config_file(self);
                 Problem::OtherSettingsFile { used, ours, restart }.into()
             };
-        }
-        if let Err(why) = &self.site_spawner {
-            return Finding::Unknown(why.clone());
         }
         if let Err(why) = &self.lost_restriction {
             return Finding::Unknown(why.clone());

@@ -13,7 +13,6 @@ use std::{
     fs::{self, Permissions},
     os::unix::fs::PermissionsExt,
 };
-use watchy_types::hello::InstanceId;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fix {
@@ -36,7 +35,6 @@ impl Fix {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
-    RestartDaemon(InstanceId),
     MakePrivate(PathBuf),
     RaiseLimit(Sysctl),
 }
@@ -45,16 +43,12 @@ impl Change {
     pub fn commands(&self) -> Vec<CommandLine> {
         match self {
             Self::RaiseLimit(sysctl) => sysctl.commands().into(),
-            Self::RestartDaemon(_) | Self::MakePrivate(_) => Vec::new(),
+            Self::MakePrivate(_) => Vec::new(),
         }
     }
 
-    pub fn apply<F>(&self, system_root: &Path, way: Way, restart: F) -> Result<(), String>
-    where
-        F: FnOnce(&InstanceId) -> Result<(), String>,
-    {
+    pub fn apply(&self, system_root: &Path, way: Way) -> Result<(), String> {
         match self {
-            Self::RestartDaemon(daemon) => restart(daemon),
             Self::MakePrivate(directory) => make_private(directory),
             Self::RaiseLimit(sysctl) => sysctl.apply(system_root, way),
         }
@@ -64,9 +58,6 @@ impl Change {
 impl fmt::Display for Change {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::RestartDaemon(_) => {
-                f.write_str("restart the daemon, which keeps all watches")
-            }
             Self::MakePrivate(path) => {
                 write!(f, "take away the permissions of others for {}", path.display())
             }

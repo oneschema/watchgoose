@@ -12,7 +12,7 @@ use std::{
     net::Shutdown,
     os::unix::{
         ffi::OsStrExt,
-        fs::{MetadataExt, PermissionsExt},
+        fs::{MetadataExt, PermissionsExt, symlink},
         net::UnixStream,
     },
     path::Path,
@@ -26,17 +26,15 @@ use tempfile::TempDir;
 fn a_log_that_is_a_pipe_needs_a_reader() {
     let dir = ToolDir::new();
     let pipe = named_pipe();
-    let start = || {
-        let mut command = command(dir.path());
-        command.arg(format!("--logfile={}", pipe.display())).arg("version");
-        command.output().expect("command ran")
-    };
+    let log = create_state_dir(dir.path()).join("log");
+    symlink(&*pipe, &log).expect("symlink created");
+    let start = || watchy(dir.path()).arg("start").output().expect("command ran");
     let failed = start();
     let stderr = String::from_utf8_lossy(&failed.stderr);
     assert!(!failed.status.success(), "{stderr}");
     let expected = format!(
         "can't open the log file {}: nobody reads this named pipe",
-        pipe.display()
+        log.display()
     );
     assert!(stderr.contains(&expected), "{stderr}");
 
@@ -63,22 +61,23 @@ fn a_test_that_is_ended_takes_its_daemon_along() {
 
 #[test]
 fn a_daemon_that_cant_start_is_reported_at_once() {
-    for log_level in ["--log-level=0", "--log-level=1"] {
+    let with_level = ["--log-level=0", "--log-level=1"]
+        .map(|level| ["daemon", level, "--logfile=/nonexistent/log"]);
+    for args in [&["start"][..], &with_level[0], &with_level[1]] {
         let dir = ToolDir::new();
+        let log = create_state_dir(dir.path()).join("log");
+        symlink("/nonexistent/log", &log).expect("symlink created");
         let started = Instant::now();
-        let output = command(dir.path())
-            .args([log_level, "--logfile=/nonexistent/log", "version"])
-            .output()
-            .expect("command ran");
+        let output = watchy(dir.path()).args(args).output().expect("command ran");
         // <llm-prose>
         // `watchy` retries for 20 seconds after a transient startup failure, and a log
         // file that can't be opened isn't one.
         // </llm-prose>
         assert!(started.elapsed() < Duration::from_secs(20));
-        assert!(!output.status.success(), "{log_level}: {}", output.status);
+        assert!(!output.status.success(), "{args:?}: {}", output.status);
         let stderr = String::from_utf8(output.stderr).expect("the output is UTF-8");
-        let count = stderr.matches("/nonexistent/log").count();
-        assert_eq!(count, 1, "{log_level}: {stderr}");
+        let count = stderr.matches("can't open the log file").count();
+        assert_eq!(count, 1, "{args:?}: {stderr}");
     }
 }
 
@@ -94,21 +93,20 @@ fn each_stop_signal_ends_the_daemon_cleanly() {
 }
 
 #[test]
-fn a_client_waits_until_the_last_daemon_has_released_its_lock() {
-    let dir = ToolDir::new();
-    output(command(dir.path()).arg("version"));
+fn start_waits_until_the_last_daemon_has_released_its_lock() {
+    let dir = ToolDir::started();
     output(command(dir.path()).arg("shutdown-server"));
     let log = state_dir(dir.path()).join("log");
     let lock = File::open(socket(dir.path()).with_added_extension("lock"));
     let lock = lock.expect("the daemon created this file");
     lock.lock().expect("the lock can be taken");
     thread::scope(|scope| {
-        let client = scope.spawn(|| output(command(dir.path()).arg("version")));
+        let start = scope.spawn(|| output(watchy(dir.path()).arg("start")));
         wait_until(RECEIVE_TIMEOUT, "the new daemon finds the lock", || {
             fs::read_to_string(&log).expect("log read").contains("another daemon")
         });
         lock.unlock().expect("the lock can be released");
-        client.join().expect("the client gets an answer");
+        start.join().expect("the new daemon starts");
     });
 }
 
@@ -230,7 +228,7 @@ fn deep_trigger_in_bser(root: &Path, name: &str, depth: usize) -> Vec<u8> {
 fn a_daemon_that_was_killed_is_replaced() {
     let dir = ToolDir(Daemon::start().kill());
     assert!(socket(dir.path()).exists(), "a killed daemon leaves its socket behind");
-    output(command(dir.path()).arg("version"));
+    output(watchy(dir.path()).arg("start"));
 }
 
 fn own_files(dir: &Path) -> (u64, Vec<u8>) {
@@ -251,7 +249,7 @@ fn a_daemon_leaves_the_files_of_the_next_one_alone() {
     let dir = first.dir.path().to_owned();
     fs::remove_dir_all(state_dir(&dir)).expect("directory deleted");
 
-    output(command(&dir).arg("version"));
+    output(watchy(&dir).arg("start"));
     let mut next = Client::connect(&socket(&dir));
     watch(&mut next, &roots[1]);
     let before = own_files(&dir);
@@ -291,21 +289,26 @@ fn a_daemon_whose_directory_was_deleted_ends_by_itself() {
     let pid = Pid::from_child(&first.child);
     kill_process(pid, Signal::STOP).expect("signal sent");
     fs::remove_dir_all(state_dir(&dir)).expect("directory deleted");
-    output(command(&dir).arg("version"));
+    output(watchy(&dir).arg("start"));
     let mut next = Client::connect(&socket(&dir));
     watch(&mut next, &root);
     set_trigger(&mut next, &root, &trigger, "created");
     let before = own_files(&dir);
     kill_process(pid, Signal::CONT).expect("signal sent");
-    let has_ended = || first.child.try_wait().expect("the daemon is a child").is_some();
-    wait_until(RECEIVE_TIMEOUT, "the first daemon ends", has_ended);
+    let mut status = None;
+    wait_until(RECEIVE_TIMEOUT, "the first daemon ends", || {
+        status = first.child.try_wait().expect("the daemon is a child");
+        status.is_some()
+    });
+    let code = status.and_then(|status| status.code());
+    assert_eq!(code, Some(1), "a service manager starts it again");
     assert_eq!(own_files(&dir), before);
     let log = fs::read_to_string(log).expect("the log is there");
     let lock = state_dir(&dir).join("sock.lock");
     let expected = format!("{} was replaced with another file", lock.display());
     assert!(log.contains(&expected), "{log}");
 
-    let _dir = ToolDir(first.stop());
+    let _dir = ToolDir(first.kill());
     fs::write(root.join("a.c"), "").expect("file written");
     wait_until(RECEIVE_TIMEOUT, "the trigger runs", || ran.exists());
     next.send(&json!(["shutdown-server"]));
@@ -517,13 +520,13 @@ fn the_global_log_level_applies_to_the_log_file() {
 
 #[test]
 fn an_explicit_encoding_applies_to_the_version_too() {
-    let dir = TempDir::new().expect("directory created");
-    let args = ["--no-spawn", "--pretty", "--output-encoding=json", "version"];
-    let answer = output(command(dir.path()).args(args)).stdout;
+    let daemon = Daemon::start();
+    let args = ["--pretty", "--output-encoding=json", "version"];
+    let answer = output(daemon.tool().args(args)).stdout;
     let answer: Value = serde_json::from_slice(&answer).expect("answer is JSON");
     assert!(answer["version"].is_string(), "{answer}");
 
-    let answer = output(command(dir.path()).args(["--no-spawn", "--pretty", "version"]));
+    let answer = output(daemon.tool().args(["--pretty", "version"]));
     let answer = String::from_utf8(answer.stdout).expect("answer is UTF-8");
     assert!(answer.starts_with("version: "), "{answer}");
 }

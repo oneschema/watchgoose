@@ -1645,10 +1645,7 @@
     "StartAnswer": {
       "properties": {
         "is_new": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": "boolean"
         },
         "socket": {
           "$ref": "#/$defs/PathBytes"

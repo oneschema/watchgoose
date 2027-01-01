@@ -38,8 +38,8 @@ use tokio::{
 };
 use watchy::{
     Changes, ConnectError, EndReason, Errno, ErrnoKind, Error, IgnoreRule, IgnoreSource,
-    IgnoredPart, Query, RelPath, StartDaemon, SyncMode, Wait, WaitOutcome, WatchedRoot,
-    Watchy, mounts::mount_points_below, wire::Wire,
+    IgnoredPart, Query, RelPath, SyncMode, Wait, WaitOutcome, WatchedRoot, Watchy,
+    mounts::mount_points_below, wire::Wire,
 };
 use watchy_sys::stat_path;
 use watchy_types::{
@@ -1054,7 +1054,7 @@ async fn a_directory_that_comes_and_goes_is_gone_or_watched() {
 }
 
 // <llm-prose>
-// `Watchy::connect_with` checks the daemon itself, so even when it runs `watchy`, it
+// `Watchy::connect` checks the daemon itself, so even when it runs `watchy`, it
 // returns its own error rather than the text of `watchy`'s check.
 // </llm-prose>
 #[test]
@@ -1063,13 +1063,11 @@ fn connecting_through_the_program_gives_the_same_errors() {
     if env::var_os(FINDS_THE_PROGRAM).is_some() {
         let runtime = Builder::new_current_thread().enable_all().build();
         let runtime = runtime.expect("it starts");
-        for start in [StartDaemon::Never, StartDaemon::IfNeeded] {
-            let error = runtime.block_on(Watchy::connect_with(start));
-            let error = error.expect_err("the daemon is elsewhere");
-            let Error::CantConnect(ConnectError::OtherFileSystem { .. }) = &error else {
-                panic!("{error:?}")
-            };
-        }
+        let error = runtime.block_on(Watchy::connect());
+        let error = error.expect_err("the daemon is elsewhere");
+        let Error::CantConnect(ConnectError::OtherFileSystem { .. }) = &error else {
+            panic!("{error:?}")
+        };
         return;
     }
     let tool = ToolDir::new();
@@ -1135,12 +1133,12 @@ fn program_in_path(dir: &Path) -> TempDir {
 const FINDS_THE_PROGRAM: &str = "WATCHY_TEST_FINDS_THE_PROGRAM";
 
 #[test]
-fn connecting_finds_and_starts_the_daemon() {
+fn connecting_finds_the_daemon_but_never_starts_it() {
     if env::var_os(FINDS_THE_PROGRAM).is_some() {
         return connect_through_the_program();
     }
     let empty = TempDir::new().expect("directory created");
-    let name = "connect::connecting_finds_and_starts_the_daemon";
+    let name = "connect::connecting_finds_the_daemon_but_never_starts_it";
     run_again(name, empty.path());
 
     let tool = ToolDir::new();
@@ -1193,22 +1191,32 @@ async fn drop_connect(pid_file: &Path) {
 async fn connect_through_the_program() {
     let bin = env::var_os(FINDS_THE_PROGRAM).expect("the outer test sets it");
     let is_installed = Path::new(&bin).join("watchy").exists();
-    let error = Watchy::connect_with(StartDaemon::Never).await.expect_err("nothing runs");
+    let error = Watchy::connect().await.expect_err("nothing runs");
     if !is_installed {
-        for error in [error, Watchy::connect().await.expect_err("nothing starts it")] {
-            let Error::CantConnect(ConnectError::NoProgram { .. }) = &error else {
-                panic!("{error:?}")
-            };
-        }
+        let Error::CantConnect(ConnectError::NoProgram { .. }) = &error else {
+            panic!("{error:?}")
+        };
         return;
     }
-    let Error::CantConnect(ConnectError::NotRunning { .. }) = &error else {
+    let Error::CantConnect(ConnectError::NotRunning { socket }) = &error else {
         panic!("{error:?}")
     };
+    let expected = format!(
+        "watchy isn't running on {}. Run `watchy start` (with `--socket` if that isn't its default \
+         socket), then try again",
+        socket.display()
+    );
+    assert!(error.to_string().contains(&expected), "{error}");
+    assert!(!socket.exists(), "nothing was started");
+    let state_dir = socket.parent().expect("the socket is in a directory");
+    let files = fs::read_dir(state_dir).expect("directory read").count();
+    assert_eq!(files, 0, "nothing tried to start");
+
+    output(Command::new("watchy").arg("start"));
     let root = temp_root();
-    let started = Watchy::connect().await.expect("the daemon starts");
+    let [started, found] = [Watchy::connect().await, Watchy::connect().await]
+        .map(|watchy| watchy.expect("it runs now"));
     let started = started.watch(&root).await.expect("root watched");
-    let found = Watchy::connect_with(StartDaemon::Never).await.expect("it runs now");
     let found = found.watch(&root).await.expect("root watched");
     let clock = started.clock().await.expect("query answered");
     let delta = found.since(clock).await.expect("query answered");

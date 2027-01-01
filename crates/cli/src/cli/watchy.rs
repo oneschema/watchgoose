@@ -49,7 +49,8 @@ const STYLES: clap::builder::Styles = clap::builder::Styles::styled()
 
 const AFTER_HELP: &str = "\
 Without a command, `watchy` shows a short status of the current directory
-or, if it isn't watched, of the daemon. This doesn't start the daemon.
+or, if it isn't watched, of the daemon. Only `watchy start` and
+`watchy daemon` start the daemon.
 Human-readable output can change in any release, so scripts should use `--json`.
 New fields can appear in the JSON, so ignore those that you don't know.
 
@@ -113,8 +114,12 @@ struct Globals {
 impl Globals {
     fn output(&self) -> Output {
         let format = if self.json { Format::Json } else { Format::Text };
-        let socket = self.socket.as_deref().and_then(absolute_socket);
-        Output { format, color: self.color, socket }
+        Output {
+            format,
+            color: self.color,
+            socket: self.socket.as_deref().and_then(absolute_path),
+            config_file: self.config_file.as_deref().and_then(absolute_path),
+        }
     }
 
     fn location(self) -> Result<Location, String> {
@@ -135,7 +140,7 @@ impl Globals {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Watch a directory, and start the daemon if it isn't running
+    /// Watch a directory
     Watch {
         /// The directory (default: the current directory)
         #[arg(value_name = "DIR", default_value = ".", hide_default_value = true)]
@@ -158,7 +163,7 @@ enum Command {
     /// Stop the daemon, and wait until it has ended
     Stop,
 
-    /// Print the path of the daemon's socket, without starting the daemon
+    /// Print the path of the daemon's socket
     Socket,
 
     /// Show the daemon, its limits and everything that it watches
@@ -274,8 +279,8 @@ where
     run(&Tool::new(globals.location()?, output.clone())?)
 }
 
-fn absolute_socket<P: AsRef<Path>>(socket: P) -> Option<PathBytes> {
-    absolute(socket.as_ref()).ok().as_deref().map(conversions::path)
+fn absolute_path<P: AsRef<Path>>(path: P) -> Option<PathBytes> {
+    absolute(path.as_ref()).ok().as_deref().map(conversions::path)
 }
 
 fn color_in(args: &[OsString]) -> ColorChoice {
@@ -305,13 +310,18 @@ fn output_for(args: &[OsString]) -> Output {
     let format =
         if options.any(|arg| arg == "--json") { Format::Json } else { Format::Text };
     let socket = SOCKET_OPTIONS.iter().find_map(|name| values_of(name, args).next());
-    Output { format, color: color_in(args), socket: socket.and_then(absolute_socket) }
+    let config_file = values_of("--config-file", args).next();
+    Output {
+        format,
+        color: color_in(args),
+        socket: socket.and_then(absolute_path),
+        config_file: config_file.and_then(absolute_path),
+    }
 }
 
 fn report_mistake(error: &clap::Error, args: &[OsString]) -> ExitCode {
     let output = output_for(args);
-    let shell = Shell { socket: output.socket.as_ref(), home: None };
-    let failure = describe_mistake(error, args, shell);
+    let failure = describe_mistake(error, args, output.shell(None));
     output.fail(&failure)
 }
 

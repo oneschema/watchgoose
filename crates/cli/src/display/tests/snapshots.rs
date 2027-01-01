@@ -23,7 +23,7 @@ use crate::display::{
         StartAnswer, StopAnswer, UnwatchAnswer, WatchAnswer, write_start, write_stop,
         write_unwatch, write_watch,
     },
-    daemon_status::{write_daemon_status, write_list, write_stopped_daemon},
+    daemon_status::{write_daemon_status, write_list},
     overview::{Overview, write_overview},
     page::{Columns, Options, WriteText},
     path_status::write_path_status,
@@ -115,7 +115,6 @@ fn daemon_empty() {
     let development =
         DaemonStatus { program_modified: modified, ..daemon_without_files() };
     check("daemon-empty", WIDTH, DAEMON, &[daemon_without_files(), development]);
-    check("daemon-stopped", WIDTH, write_stopped_daemon, &[socket()]);
 }
 
 #[test]
@@ -155,8 +154,7 @@ fn watch() {
 
 #[test]
 fn start_and_stop() {
-    let started =
-        [Some(true), Some(false)].map(|is_new| StartAnswer { socket: socket(), is_new });
+    let started = [true, false].map(|is_new| StartAnswer { socket: socket(), is_new });
     check("start", WIDTH, write_start, &started);
     let stopped = [true, false].map(|was_running| StopAnswer { was_running });
     check("stop", WIDTH, write_stop, &stopped);

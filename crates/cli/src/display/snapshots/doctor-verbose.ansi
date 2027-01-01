@@ -14,9 +14,13 @@
 [32;1m✓[0m Project settings (~/dev/omicron): valid
 
 
-[32;1m✓[0m [32;1mThese checks found no problems[0m · [2m11 checks[0m
+[34;1m•[0m [34;1m1 note[0m · [2m11 checks[0m
 
-[32;1m✓[0m Daemon: not running, and starts when a program needs it
+[34;1m•[0m [1mDaemon[0m
+  The daemon is stopped, and only starts when you start it.
+  [36;1m→[0m To start it now, run:
+      [36mwatchy start[0m
+
 [32;1m✓[0m Other daemons: none
 [32;1m✓[0m Directory for the daemon's files: only you can use it
 [32;1m✓[0m Saved watches: 1 directory

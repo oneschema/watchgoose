@@ -4,7 +4,7 @@ use super::{Command, PathArgument, check_count, run};
 use crate::{
     error::CommandError,
     logging::Threshold,
-    session::{Mode, Reply, Session, response},
+    session::{Reply, Session, response},
     value::Value,
 };
 use tracing::{debug, error};
@@ -18,7 +18,7 @@ pub(super) const COMMANDS: &[Command] = &[
 
 async fn get_log(session: &mut Session, args: &[Value]) -> Result<Reply, CommandError> {
     check_count(args, 1)?;
-    Ok(response([("log", Value::path(session.host.log.as_path()))]).into())
+    Ok(response([("log", Value::path(session.host.log_target.as_path()))]).into())
 }
 
 async fn log(_: &mut Session, args: &[Value]) -> Result<Reply, CommandError> {
@@ -47,10 +47,7 @@ async fn global_log_level(
 ) -> Result<Reply, CommandError> {
     check_count(args, 2)?;
     let threshold = parse_level(&args[1], "global-log-level")?;
-    match &session.host.mode {
-        Mode::Daemon { log, .. } => log.set_stderr_threshold(threshold).await,
-        Mode::CommandLine => {}
-    }
+    session.host.log.set_stderr_threshold(threshold).await;
     Ok(response([("log_level", args[1].clone())]).into())
 }
 

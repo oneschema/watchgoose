@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{Command, PathArgument, run};
+use super::{Command, PathArgument, check_count, run};
 use crate::{
     build::VERSION,
     error::CommandError,
     expr::TERMS,
     fields::ALL_FIELDS,
-    session::{Mode, Reply, Session, response},
+    session::{Reply, Session, response},
     system::{ADDRESS_FIELD, WATCHER, vantage_fields},
     value::{Value, add_warning},
 };
@@ -14,11 +14,9 @@ use tracing::info;
 use watchy_types::units::ProcessId;
 
 pub(super) const COMMANDS: &[Command] = &[
-    Command::anyone("version", PathArgument::None, run!(version)).or_command_line(),
-    Command::anyone("list-capabilities", PathArgument::None, run!(list_capabilities))
-        .or_command_line(),
-    Command::anyone("get-sockname", PathArgument::None, run!(get_sockname))
-        .or_command_line(),
+    Command::anyone("version", PathArgument::None, run!(version)),
+    Command::anyone("list-capabilities", PathArgument::None, run!(list_capabilities)),
+    Command::anyone("get-sockname", PathArgument::None, run!(get_sockname)),
     Command::owner("get-pid", PathArgument::None, run!(get_pid)),
     Command::owner("shutdown-server", PathArgument::None, run!(shutdown_server)),
 ];
@@ -38,7 +36,6 @@ const OTHER_CAPABILITIES: &[&str] = &[
     "wildmatch-multislash",
 ];
 pub const CONFIG_FIELD: &str = "watchy_config";
-pub const ONLY_IF_SAVED: &str = "only_if_saved";
 
 async fn version(_: &mut Session, args: &[Value]) -> Result<Reply, CommandError> {
     let build = Value::Text(format!("watchy {VERSION}"));
@@ -119,48 +116,14 @@ async fn shutdown_server(
     session: &mut Session,
     args: &[Value],
 ) -> Result<Reply, CommandError> {
-    let only_if_saved = parse_only_if_saved(args)?;
-    let registry = &session.host.registry;
-    match &session.host.mode {
-        Mode::Daemon { stop, .. } => {
-            if only_if_saved {
-                registry.stop_once_saved(stop.clone()).await?;
-            }
-            info!("shutdown-server was requested, exiting!");
-            // <llm-prose>
-            // This waits until the daemon has removed its socket, so once the client gets
-            // our answer, its next command can't reach this daemon.
-            // </llm-prose>
-            stop.send_and_wait().await;
-        }
-        Mode::CommandLine => {}
-    }
+    check_count(args, 1)?;
+    info!("shutdown-server was requested, exiting!");
+    // <llm-prose>
+    // This waits until the daemon has removed its socket, so once the client gets our
+    // answer, its next command can't reach this daemon.
+    // </llm-prose>
+    session.host.stop.send_and_wait().await;
     let mut answer = response([("shutdown-server", Value::Bool(true))]);
-    add_warning(&mut answer, registry.save_before_exit().await);
+    add_warning(&mut answer, session.host.registry.save_before_exit().await);
     Ok(answer.into())
-}
-
-// <llm-prose>
-/// Rejects unrecognized options so a client that misspells `only_if_saved` won't stop a
-/// daemon that can't save its watches.
-// </llm-prose>
-pub fn parse_only_if_saved(args: &[Value]) -> Result<bool, CommandError> {
-    let problem = match args {
-        [_] => return Ok(false),
-        [_, Value::Object(options)] => {
-            let unknown = options.keys().find(|name| *name != ONLY_IF_SAVED);
-            match (unknown, options.get(ONLY_IF_SAVED)) {
-                (Some(name), _) => format!("unknown option '{name}'"),
-                (None, Some(Value::Bool(only_if_saved))) => return Ok(*only_if_saved),
-                (None, Some(_)) => format!("'{ONLY_IF_SAVED}' must be true or false"),
-                (None, None) => "the object has no option".to_owned(),
-            }
-        }
-        [_, _] => "the options must be an object".to_owned(),
-        [] | [_, _, _, ..] => "too many arguments".to_owned(),
-    };
-    Err(CommandError::validation(format!(
-        "invalid options for 'shutdown-server': {problem}. Send {{\"{ONLY_IF_SAVED}\": true}}, \
-         {{\"{ONLY_IF_SAVED}\": false}} or no options"
-    )))
 }

@@ -50,7 +50,7 @@ impl FakeDaemon {
         let file = self.dir.path().join("input");
         fs::write(&file, input.to_string()).expect("input written");
         let mut tool = command(self.dir.path());
-        tool.args(["--no-spawn", "--no-local"]).args(args);
+        tool.args(args);
         tool.stdin(File::open(file).expect("the file is there"));
         let output = tool.output().expect("the tool runs");
         (output, self.requests.join().expect("no panic"))
@@ -76,7 +76,7 @@ fn a_daemon_that_sees_other_files_is_refused() {
     for expected in [
         "1:2 in the container podman-other",
         &format!("{}:{} ", root.dev(), root.ino()),
-        "watchy stop",
+        "stop it with `watchy stop`, and run `watchy start` outside",
         "--unix-listener-path",
     ] {
         assert!(stderr.contains(expected), "{expected}: {stderr}");
@@ -107,29 +107,6 @@ fn a_daemon_that_isnt_watchy_still_works_but_the_tool_warns() {
     let stderr = text(&output.stderr);
     assert!(stderr.contains("doesn't say which file system it sees"), "{stderr}");
     assert!(!stderr.contains("watchy stop"), "{stderr}");
-}
-
-// <llm-prose>
-// Like Watchman, `FakeDaemon` would accept `shutdown-server` even with unknown options.
-// </llm-prose>
-#[test]
-fn another_program_isnt_asked_to_stop_only_if_it_can_save() {
-    let request = json!(["shutdown-server", {"only_if_saved": true}]);
-    let daemon = FakeDaemon::start(json!({}));
-    let socket = socket(daemon.dir.path());
-    let (output, commands) = daemon.run_with_input(&["-j"], &request);
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    assert_eq!(commands, ["watchy-hello"]);
-    let answer: Value = serde_json::from_slice(&output.stdout).expect("it is JSON");
-    let error = answer["error"].as_str().expect("there is an error");
-    let expected = format!("listens on {} wasn't stopped", socket.display());
-    assert!(error.contains(&expected), "{error}");
-
-    let request = json!(["shutdown-server", {"only_if_saved": false}]);
-    let (output, commands) =
-        FakeDaemon::start(json!({})).run_with_input(&["-j"], &request);
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(commands, ["shutdown-server"]);
 }
 
 #[test]

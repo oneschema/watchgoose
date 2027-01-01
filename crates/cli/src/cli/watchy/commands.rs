@@ -5,10 +5,7 @@ use super::{
     output::{Failure, Format, Output, not_utf8},
 };
 use crate::{
-    cli::{
-        daemon::DaemonOptions,
-        launch::{Connection, Launcher, Location, SiteSpawner},
-    },
+    cli::launch::{LaunchError, Launcher, Location, Started},
     commands::watches::{IS_NEW, UNLESS_COVERED},
     conversation::{BSER, JSON},
     conversions,
@@ -47,18 +44,17 @@ pub struct Tool {
 
 impl Tool {
     pub fn new(location: Location, output: Output) -> Result<Self, Failure> {
-        let launcher = Launcher::new(
-            location,
-            DaemonOptions::default(),
-            SiteSpawner::AsConfigured,
-            output.warn(),
-        )?;
+        let launcher = Launcher::new(location, output.warn())?;
         Ok(Self { launcher, output })
     }
 
     pub fn overview(&self) -> Result<(), Failure> {
-        let Connection::Running(stream) = self.launcher.connect()? else {
-            return self.output.answer(&Overview::Daemon(None), write_overview);
+        let stream = match self.launcher.connect() {
+            Ok(stream) => stream,
+            Err(LaunchError::NotRunning { .. }) => {
+                return self.output.answer(&Overview::Daemon(None), write_overview);
+            }
+            Err(error) => return Err(error.into()),
         };
         self.launcher.check(&stream)?;
         let mut client = self.client(&stream);
@@ -82,7 +78,7 @@ impl Tool {
             return Err(Failure::Failed(message));
         }
         let path = conversions::path(&directory);
-        let (stream, _) = self.connect_or_start()?;
+        let stream = self.connect()?;
         let mut client = self.client(&stream);
         let options = Value::object([(UNLESS_COVERED, Value::Bool(true))]);
         let answer =
@@ -148,7 +144,12 @@ impl Tool {
         if self.output.format == Format::Json && str::from_utf8(&socket.0).is_err() {
             return Err(not_utf8());
         }
-        let (stream, is_new) = self.connect_or_start()?;
+        let Started { stream, is_new } = match self.launcher.connect() {
+            Ok(stream) => Started { stream, is_new: false },
+            Err(LaunchError::NotRunning { .. }) => self.launcher.start()?,
+            Err(error) => return Err(error.into()),
+        };
+        self.launcher.check(&stream)?;
         self.launcher.wait_until_ready(&stream)?;
         self.output.answer(&StartAnswer { socket, is_new }, write_start)
     }
@@ -157,7 +158,7 @@ impl Tool {
         // <llm-prose>
         // `watchy stop` must still stop daemons in other containers, so we skip `check`.
         // </llm-prose>
-        let was_running = self.launcher.stop(None)?;
+        let was_running = self.launcher.stop()?;
         self.output.answer(&StopAnswer { was_running }, write_stop)
     }
 
@@ -229,29 +230,10 @@ impl Tool {
         }
     }
 
-    fn connect_or_start(&self) -> Result<(ToolStream, Option<bool>), Failure> {
-        let (stream, is_new) = match self.launcher.connect()? {
-            Connection::Running(stream) => (stream, Some(false)),
-            Connection::NotRunning(_) => {
-                let started = self.launcher.start()?;
-                (started.stream, started.is_new)
-            }
-        };
-        self.launcher.check(&stream)?;
-        Ok((stream, is_new))
-    }
-
     fn connect(&self) -> Result<ToolStream, Failure> {
-        match self.launcher.connect()? {
-            Connection::Running(stream) => {
-                self.launcher.check(&stream)?;
-                Ok(stream)
-            }
-            Connection::NotRunning(_) => {
-                let socket = conversions::path(&self.launcher.paths.socket);
-                Err(Failure::NotRunning { socket })
-            }
-        }
+        let stream = self.launcher.connect()?;
+        self.launcher.check(&stream)?;
+        Ok(stream)
     }
 
     // <llm-prose>
@@ -267,7 +249,7 @@ impl Tool {
     }
 
     fn shell(&self) -> Shell<'_> {
-        Shell { socket: self.output.socket.as_ref(), home: None }
+        self.output.shell(None)
     }
 }
 

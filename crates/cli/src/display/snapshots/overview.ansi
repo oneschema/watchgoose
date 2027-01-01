@@ -1,6 +1,5 @@
 [34;1m•[0m [1mwatchy[0m [34;1misn't running[0m
-  [36;1m→[0m To watch this directory, run [36mwatchy watch[0m.
-  [36;1m→[0m Saved triggers need a running daemon. To resume them now, run [36mwatchy start[0m.
+  [36;1m→[0m To start it, run [36mwatchy start[0m.
   [36;1m→[0m For all commands, run [36mwatchy --help[0m.
 
 

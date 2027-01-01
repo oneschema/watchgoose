@@ -1,14 +1,4 @@
 
-[36;1m○[0m [1mVersion of the daemon[0m
-  [36;1m→[0m Watchy will restart the daemon, which keeps all watches.
-
-
-
-[36;1m○[0m [1mVersion of the daemon[0m
-  [36;1m→[0m Watchy will restart the daemon, which keeps all watches.
-
-
-
 [36;1m○[0m [1mLimit on inotify watches[0m
   [36;1m→[0m Watchy will raise [36mfs.inotify.max_user_watches[0m to 1,048,576, now and after
     each reboot.

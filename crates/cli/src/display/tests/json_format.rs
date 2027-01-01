@@ -144,7 +144,7 @@ fn golden_answers_only_get_additions() {
         ]),
         json!(["watchy list", ListAnswer { roots: vec![listed] }]),
         json!(["watchy socket", SocketAnswer { socket: socket() }]),
-        json!(["watchy start", StartAnswer { socket: socket(), is_new: Some(true) }]),
+        json!(["watchy start", StartAnswer { socket: socket(), is_new: true }]),
         json!(["watchy stop", StopAnswer { was_running: false }]),
         json!([
             "watchy unwatch",

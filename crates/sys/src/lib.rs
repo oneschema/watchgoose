@@ -52,6 +52,8 @@ mod requests;
 mod root;
 #[cfg(not(target_os = "linux"))]
 mod same_mounts;
+#[cfg(unix)]
+pub mod socket;
 #[cfg(target_os = "macos")]
 mod wake;
 #[cfg(unix)]

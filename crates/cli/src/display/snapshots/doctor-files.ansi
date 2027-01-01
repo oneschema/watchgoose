@@ -44,7 +44,7 @@
   The watches and triggers can't be saved to /home/user/state: No space left on
   device (os error 28). They work, but if the daemon restarts, the latest
   changes to them are lost. The daemon keeps trying to save them.
-  So [36mwatchy doctor --fix[0m doesn't restart the daemon.
+  If the daemon ends now, your latest changes to them are lost.
   [36;1m→[0m If the disk is full or the file can't be written, correct that first. If
     another program changed the file, restart the daemon, which then uses the
     watches and triggers in the file.
@@ -63,7 +63,7 @@
   The watches and triggers can't be saved to /home/user/state: another program
   has changed it. They work, but if the daemon restarts, the latest changes to
   them are lost. Restart the daemon to use the watches that are in the file.
-  So [36mwatchy doctor --fix[0m doesn't restart the daemon.
+  If the daemon ends now, your latest changes to them are lost.
   [36;1m→[0m If the disk is full or the file can't be written, correct that first. If
     another program changed the file, restart the daemon, which then uses the
     watches and triggers in the file.
@@ -91,9 +91,10 @@
 [33;1m▲[0m [1mYour settings[0m
   ~/.config/watchy/config.toml has changed since the daemon started.
   The daemon only reads its settings when it starts.
-  [36;1m→[0m Watchy can restart the daemon, which keeps all watches.
-
-[36;1m→[0m To fix this, run [36mwatchy doctor --fix[0m.
+  [36;1m→[0m To fix this, restart the daemon. If a service manager runs it, restart it
+    there. Otherwise, run:
+      [36mwatchy stop[0m
+      [36mwatchy start[0m
 
 
 [33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m

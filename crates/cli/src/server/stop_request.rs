@@ -17,16 +17,12 @@ impl StopRequest {
         (Self { requests }, received)
     }
 
-    pub fn send(&self) {
+    pub async fn send_and_wait(&self) {
         // <llm-prose>
         // A failure means only that another stop request is already waiting or the daemon
         // has already closed the socket.
         // </llm-prose>
         let _ = self.requests.try_send(());
-    }
-
-    pub async fn send_and_wait(&self) {
-        self.send();
         self.requests.closed().await;
     }
 }

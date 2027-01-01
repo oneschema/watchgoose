@@ -5,13 +5,22 @@ use std::{
     io,
     os::{fd::AsFd, unix::net::UnixStream},
     path::Path,
+    thread,
+    time::Instant,
 };
+use watchy_sys::socket::{PATIENCE, RETRY, is_busy};
 
 pub type Stream = tokio::net::UnixStream;
 pub type ToolStream = UnixStream;
 
 pub fn connect(address: &Path) -> io::Result<ToolStream> {
-    UnixStream::connect(address)
+    let give_up = Instant::now() + PATIENCE;
+    loop {
+        match UnixStream::connect(address) {
+            Err(error) if is_busy(&error, address, give_up) => thread::sleep(RETRY),
+            opened => return opened,
+        }
+    }
 }
 
 // <llm-prose>

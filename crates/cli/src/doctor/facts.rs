@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use watchy_types::{
     config::{DaemonConfig, IgnoreSource, RootConfig, Setting, SettingSource},
     daemon_status::DaemonStatus,
-    hello::{Incompatible, InstanceId},
+    hello::Incompatible,
     paths::PathBytes,
     root_status::{RootState, RootStatus, TreeState},
     stat::Timestamp,
@@ -34,11 +34,6 @@ pub struct Facts {
     pub inotify: Option<Inotify>,
     pub programs: Known<Programs>,
     pub config: Known<Result<DaemonConfig, String>>,
-    // <llm-prose>
-    /// The inner error explains why the program named by `start-daemon-with` can't start
-    /// a daemon.
-    // </llm-prose>
-    pub site_spawner: Known<Result<(), String>>,
     pub lost_restriction: Known<Option<String>>,
     pub roots: Vec<Root>,
 }
@@ -106,12 +101,12 @@ impl Daemon {
     /// Returns true only when we know for sure that the daemon uses our state file.
     ///
     /// We know that only if the daemon has the exact arguments we would pass, which is
-    /// what `is_restartable` records. A daemon started in another way, for example by
+    /// what `has_our_args` records. A daemon started in another way, for example by
     /// systemd, can use our state file too, but this function returns false for any other
     /// daemon because it can use another state file or have none.
     // </llm-prose>
     pub fn has_our_state_file(&self) -> bool {
-        self.process().is_restartable
+        self.process().has_our_args
     }
 
     pub fn process(&self) -> DaemonProcess {
@@ -133,9 +128,8 @@ impl Daemon {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DaemonProcess {
     pub id: Option<ProcessId>,
-    pub instance_id: Option<InstanceId>,
     pub was_replaced: bool,
-    pub is_restartable: bool,
+    pub has_our_args: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

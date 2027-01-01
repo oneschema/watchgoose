@@ -108,8 +108,6 @@ pub async fn facts(examination: &Examination) -> Facts {
     };
     let lost_restriction =
         old_files.map(|files| files.iter().find_map(|file| file.lost_restriction(&user)));
-    let site_spawner = within(limits.files, move || user.check_site_spawner());
-    let site_spawner = site_spawner.await;
     let config = config
         .clone()
         .map(|config| config.map(|config| daemon_config(&config, AcceptedStrings::Any)));
@@ -123,7 +121,6 @@ pub async fn facts(examination: &Examination) -> Facts {
         inotify,
         programs: programs.flatten(),
         config,
-        site_spawner,
         lost_restriction,
         roots,
     }
@@ -188,7 +185,7 @@ fn ask_running_daemon(
             return Ok(Daemon::SeesOtherFiles);
         }
     }
-    let mut process = look_at_process(stream, &examination.spawn_args);
+    let process = look_at_process(stream, &examination.daemon_args);
 
     let answer = conversation.exchange(&request("watchy-hello", &[]), BSER)?;
     if let Some(error) = answer.get("error").and_then(Value::as_str) {
@@ -205,7 +202,6 @@ fn ask_running_daemon(
             Incompatible::UnreadableAnswer { program_version, daemon_version: None };
         return Ok(Daemon::Incompatible { error, process, program_modified: None });
     };
-    process.instance_id = Some(hello.instance_id.clone());
     match Incompatible::pick_version(PROGRAM_VERSION, &hello) {
         Ok(version) => {
             ask_for_status(&mut conversation, examination, version, hello, process)
@@ -264,13 +260,13 @@ fn ask_for_status(
 /// A PID reported by the daemon could be from another PID namespace.
 // </llm-prose>
 #[cfg(target_os = "linux")]
-fn look_at_process(stream: &ToolStream, spawn_args: &[OsString]) -> DaemonProcess {
+fn look_at_process(stream: &ToolStream, daemon_args: &[OsString]) -> DaemonProcess {
     let peer = peer_of(stream).ok().and_then(|peer| peer.pid);
-    peer.map_or_else(DaemonProcess::default, |id| DaemonProcess::look(id, spawn_args))
+    peer.map_or_else(DaemonProcess::default, |id| DaemonProcess::look(id, daemon_args))
 }
 
 #[cfg(not(target_os = "linux"))]
-fn look_at_process(_stream: &ToolStream, _spawn_args: &[OsString]) -> DaemonProcess {
+fn look_at_process(_stream: &ToolStream, _daemon_args: &[OsString]) -> DaemonProcess {
     DaemonProcess::default()
 }
 
@@ -432,7 +428,7 @@ mod tests {
             paths: options.find().expect("the paths are valid"),
             config: Err("it hangs".to_owned()),
             names_socket: false,
-            spawn_args: Vec::new(),
+            daemon_args: Vec::new(),
             limits,
         };
         let runtime = small_runtime();
@@ -452,7 +448,6 @@ mod tests {
             inotify,
             programs,
             config: _,
-            site_spawner,
             lost_restriction,
             roots,
         } = facts;
@@ -467,7 +462,6 @@ mod tests {
             ("watches", watches.is_ok()),
             ("instances", instances.is_ok()),
             ("programs", programs.is_ok()),
-            ("site_spawner", site_spawner.is_ok()),
             ("lost_restriction", lost_restriction.is_ok()),
             ("opened", opened.is_ok()),
             ("project", project.is_ok()),

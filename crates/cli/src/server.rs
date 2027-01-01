@@ -20,7 +20,7 @@ use crate::{
     peer::ClientId,
     registry::{NewerState, ReadStateFile, Registry},
     runtime::{self, Workers, blocking, sleep_until_time},
-    session::{DaemonStart, Host, Mode, WATCHMAN_VERSION},
+    session::{DaemonStart, Host, WATCHMAN_VERSION},
     system::{
         ListenError, Listener, StopSignal, StopSignals, Stream, lock_path, peer_of,
         prepare_signals,
@@ -152,11 +152,17 @@ impl Server {
         let (stop, stop_requests) = StopRequest::new();
         let log = Log::start(&runtime, log_level);
         let (clients, status_requests) = ClientList::new();
-        let mode =
-            Mode::Daemon { stop, log: log.clone(), clients, start: DaemonStart::now() };
         let service = Service {
             listener,
-            host: Host { environment, registry, log: paths.log, mode },
+            host: Host {
+                environment,
+                registry,
+                log: log.clone(),
+                log_target: paths.log,
+                stop,
+                clients,
+                start: DaemonStart::now(),
+            },
             clients: JoinSet::new(),
             statuses: Vec::new(),
             status_requests,
@@ -187,7 +193,7 @@ impl Server {
     // <llm-prose>
     /// Calling this from a Tokio task panics in `block_on`.
     // </llm-prose>
-    pub fn run(mut self) {
+    pub fn run(mut self) -> Result<(), String> {
         let _span = info_span!("listener", label = "listener").entered();
         let pid = ProcessId::current();
         info!("Watchy {WATCHMAN_VERSION} starting up as process {pid}");
@@ -219,21 +225,22 @@ impl Server {
                     ) => never,
                 }
             };
-            let signal = select! {
-                signal = self.signals.receive() => Some(signal),
-                _ = self.stop_requests.recv() => None,
+            let (signal, result) = select! {
+                signal = self.signals.receive() => (Some(signal), Ok(())),
+                _ = self.stop_requests.recv() => (None, Ok(())),
                 lost = own_files.wait_for_loss(start, limits.own_files) => {
                     error!(
                         "{lost}. New clients can't reach this daemon any more, or another \
                          daemon can use its files, so it exits"
                     );
-                    None
+                    (None, Err("the daemon has lost its socket or its lock".to_owned()))
                 }
                 never = serve => match never {},
                 never = warn_about_lost_requests() => match never {},
             };
             self.shut_down(signal).await;
-        });
+            result
+        })
     }
 
     // <llm-prose>
@@ -468,7 +475,7 @@ mod tests {
         dir: TempDir,
         socket: PathBuf,
         rounds: Arc<AtomicU64>,
-        thread: JoinHandle<()>,
+        thread: JoinHandle<Result<(), String>>,
     }
 
     impl TestServer {
@@ -521,7 +528,8 @@ mod tests {
 
         fn stop(self) {
             self.connect().send(&["shutdown-server"]);
-            self.thread.join().expect("the daemon doesn't panic");
+            let result = self.thread.join().expect("the daemon doesn't panic");
+            assert_eq!(result, Ok(()));
         }
     }
 
@@ -729,6 +737,7 @@ mod tests {
         }
         let answer = slow.receive();
         assert!(answer.contains(&command) && answer.ends_with('\n'));
-        server.thread.join().expect("the daemon doesn't panic");
+        let result = server.thread.join().expect("the daemon doesn't panic");
+        assert_eq!(result, Ok(()));
     }
 }

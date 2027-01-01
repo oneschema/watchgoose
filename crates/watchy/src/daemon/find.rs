@@ -6,52 +6,23 @@ use std::{path::PathBuf, process::Stdio};
 use tokio::process::Command;
 use watchy_types::paths::PathBytes;
 
-// <llm-prose>
-/// Whether [`Watchy::connect_with`](crate::Watchy::connect_with) starts a daemon if
-/// none is running.
-// </llm-prose>
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum StartDaemon {
-    // <llm-prose>
-    /// Start a daemon if none is running.
-    // </llm-prose>
-    #[default]
-    IfNeeded,
-    // <llm-prose>
-    /// Fail with [`ConnectError::NotRunning`] if none is running.
-    // </llm-prose>
-    Never,
-}
-
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-#[derive(Clone, Copy, Debug)]
-pub(super) enum FindSocket {
-    Only,
-    AndStartDaemon,
-}
-
-impl FindSocket {
-    pub(super) async fn run(self) -> Result<PathBuf, ConnectError> {
-        let mut command = Command::new("watchy");
-        #[cfg(windows)]
-        command.creation_flags(CREATE_NO_WINDOW);
-        let name = match self {
-            Self::Only => "socket",
-            Self::AndStartDaemon => "start",
-        };
-        command.args([name, "--json"]).stdin(Stdio::null()).kill_on_drop(true);
-        let output = command.output().await;
-        let output = output
-            .map_err(|error| ConnectError::NoProgram { reason: error.to_string() })?;
-        if output.status.success() {
-            socket_in(&output.stdout)
-        } else {
-            Err(reason_in(&output.stderr))
-        }
-        .map_err(|reason| ConnectError::ProgramFailed { reason })
+pub(super) async fn find_socket() -> Result<PathBuf, ConnectError> {
+    let mut command = Command::new("watchy");
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    command.args(["socket", "--json"]).stdin(Stdio::null()).kill_on_drop(true);
+    let output = command.output().await;
+    let output =
+        output.map_err(|error| ConnectError::NoProgram { reason: error.to_string() })?;
+    if output.status.success() {
+        socket_in(&output.stdout)
+    } else {
+        Err(reason_in(&output.stderr))
     }
+    .map_err(|reason| ConnectError::ProgramFailed { reason })
 }
 
 #[derive(Deserialize)]
@@ -94,8 +65,7 @@ mod tests {
             assert!(unreadable.contains("can't be read"), "{unreadable}");
         }
 
-        let stderr = "{\"warning\":\"careful\"}\nstarting\n{\"error\":\"from systemctl\"}\n\
-                      {\"error\":\"no daemon\"}\n";
+        let stderr = "{\"warning\":\"careful\"}\nstarting\n{\"error\":\"no daemon\"}\n";
         assert_eq!(reason_in(stderr.as_bytes()), "no daemon");
         assert_eq!(reason_in(b"error: no such command\n"), "error: no such command");
     }

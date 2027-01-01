@@ -64,6 +64,22 @@ fn a_second_daemon_with_the_same_files_exits() {
     assert!(message.contains(&expected), "{message}");
 }
 
+#[test]
+fn start_runs_a_daemon_in_the_background() {
+    let dir = ToolDir::new();
+    let run = |name: &str| -> Value {
+        let mut command = watchy(dir.path());
+        let answer = Outcome::of_success(command.args(["--json", name]));
+        serde_json::from_str(&answer).expect("the answer is JSON")
+    };
+    let started = |is_new: bool| json!({"socket": socket(dir.path()), "is_new": is_new});
+    assert_eq!(run("start"), started(true));
+    let pid = daemon_pid(dir.path());
+    assert_eq!(run("start"), started(false));
+    assert_eq!(daemon_pid(dir.path()), pid, "it is the same daemon");
+    assert_eq!(run("stop"), json!({"was_running": true}));
+}
+
 // <llm-prose>
 // With 30,000 files open, the pipes `output` creates get high handle numbers, which the
 // tool inherits. If the daemon inherited them too, `output` would wait until the daemon
@@ -75,8 +91,7 @@ fn the_daemon_doesnt_inherit_a_pipe_with_a_high_number() {
     let files: Vec<_> = (0..30_000).map(open).collect();
     let (pipe, _writer) = io::pipe().expect("pipe created");
     assert!(pipe.as_raw_handle().addr() > 100_000, "{pipe:?}");
-    let dir = ToolDir::new();
-    daemon_pid(dir.path());
+    ToolDir::started();
     drop(files);
 }
 
@@ -84,27 +99,11 @@ fn the_daemon_doesnt_inherit_a_pipe_with_a_high_number() {
 fn a_daemon_that_cant_start_is_reported() {
     let dir = ToolDir::new();
     let log = r"Z:\no such directory\log";
-    let output = command(dir.path()).args(["--logfile", log, "version"]).output();
+    let output = watchy(dir.path()).args(["daemon", "--logfile", log]).output();
     let output = output.expect("the tool runs");
     assert!(!output.status.success(), "{output:?}");
     let message = String::from_utf8(output.stderr).expect("the output is UTF-8");
     assert_eq!(message.matches(log).count(), 1, "{message}");
-}
-
-// <llm-prose>
-// The batch file doesn't wait for the daemon, but `output` in `daemon_pid` waits until
-// the daemon closes the output inherited from the batch file.
-// </llm-prose>
-#[test]
-fn a_program_of_the_user_can_start_the_daemon() {
-    let dir = ToolDir::new();
-    let script = dir.path().join("start.cmd");
-    let line = format!("@start \"\" /b \"{BINARY}\" --foreground %*\r\n");
-    fs::write(&script, line).expect("file written");
-    let setting = format!("start-daemon-with = '{}'", script.display());
-    write_config(dir.path(), &setting);
-    let pid = daemon_pid(dir.path());
-    assert_eq!(daemon_pid(dir.path()), pid, "the daemon is still there");
 }
 
 #[test]

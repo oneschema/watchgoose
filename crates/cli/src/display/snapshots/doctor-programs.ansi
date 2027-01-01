@@ -25,8 +25,8 @@
 [33;1m▲[0m [1mThe command[0m [36mwatchman[0m
   The first [36mwatchman[0m in your [36mPATH[0m, /usr/bin/watchman, is another build of watchy
   than this program.
-  Programs such as [36mjj[0m start the daemon with that build, and this program with
-  its own.
+  Programs such as [36mjj[0m use that build, which may not fit the daemon that this
+  program starts.
   [36;1m→[0m If you don't want this, make [36mwatchman[0m a symlink to the [36mwatchy[0m that you use.
     Don't use Git's [36mfsmonitor-watchman[0m sample hook with watchy, because
     [36mgit status[0m can miss changes.
@@ -56,6 +56,11 @@
   are different builds.
   The daemon that one of them starts doesn't fit the other.
   [36;1m→[0m If you don't want this, keep only one of them.
+
+[34;1m•[0m [1mDaemon[0m
+  The daemon is stopped, and only starts when you start it.
+  [36;1m→[0m To start it now, run:
+      [36mwatchy start[0m
 
 
 [34;1m•[0m [34;1m1 note[0m · [2m12 checks[0m

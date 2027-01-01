@@ -58,9 +58,10 @@
   daemon is watchy 0.1.0 (development build, program file modified 2026-12-28
   15:20:00), and this program is watchy 0.1.0.
   Commands such as [36mwatchy list[0m don't work with this daemon.
-  [36;1m→[0m Watchy can restart the daemon, which keeps all watches.
-
-[36;1m→[0m To fix this, run [36mwatchy doctor --fix[0m.
+  [36;1m→[0m To fix this, restart the daemon. If a service manager runs it, restart it
+    there. Otherwise, run:
+      [36mwatchy stop[0m
+      [36mwatchy start[0m
 
 
 [31;1m✗[0m [31;1m1 problem[0m · [2m12 checks[0m
@@ -72,7 +73,7 @@
   Commands such as [36mwatchy list[0m don't work with this daemon.
   [36;1m→[0m Watchy can't tell whether the daemon or this program is newer. If it's the
     daemon, use its program in place of this one. If it's this program, restart
-    the daemon:
+    the daemon. If a service manager runs it, restart it there. Otherwise, run:
       [36mwatchy stop[0m
       [36mwatchy start[0m
 
@@ -85,7 +86,7 @@
   program file modified 2026-12-29 16:20:00).
   [36;1m→[0m Watchy can't tell whether the daemon or this program is newer. If it's the
     daemon, use its program in place of this one. If it's this program, restart
-    the daemon:
+    the daemon. If a service manager runs it, restart it there. Otherwise, run:
       [36mwatchy stop[0m
       [36mwatchy start[0m
 
@@ -96,8 +97,10 @@
   The daemon's program was replaced after the daemon had started.
   What has changed in the newer version doesn't apply until the daemon runs it
   too.
-  [36;1m→[0m To fix this, restart the daemon in the way that it was started, for example
-    with your service manager.
+  [36;1m→[0m To fix this, restart the daemon. If a service manager runs it, restart it
+    there. Otherwise, run:
+      [36mwatchy stop[0m
+      [36mwatchy start[0m
 
 
 [33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m
@@ -105,9 +108,10 @@
 [33;1m▲[0m [1mVersion of the daemon[0m
   The daemon is watchy 0.0.9, and this program is watchy 0.1.0.
   What has changed in the newer version isn't in both of them yet.
-  [36;1m→[0m Watchy can restart the daemon, which keeps all watches.
-
-[36;1m→[0m To fix this, run [36mwatchy doctor --fix[0m.
+  [36;1m→[0m To fix this, restart the daemon. If a service manager runs it, restart it
+    there. Otherwise, run:
+      [36mwatchy stop[0m
+      [36mwatchy start[0m
 
 
 [33;1m▲[0m [33;1m1 warning[0m · [2m12 checks[0m

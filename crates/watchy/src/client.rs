@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #[cfg(feature = "daemon")]
-use crate::daemon::{DaemonRoot, DaemonWatchy, StartDaemon};
+use crate::daemon::{DaemonRoot, DaemonWatchy};
 use crate::{
     clock::Clock,
     error::Error,
@@ -70,7 +70,11 @@ impl Watchy {
     }
 
     // <llm-prose>
-    /// Connects to watchy's daemon, starting it first if it isn't running.
+    /// Connects to watchy's daemon.
+    ///
+    /// This never starts the daemon. If it isn't running, `connect` fails with
+    /// [`ConnectError::NotRunning`]. Users start it with `watchy start`, or a service
+    /// manager runs `watchy daemon`.
     ///
     /// Watches created with [`watch`] then run in the daemon, and programs watching the
     /// same directory share one watch.
@@ -93,7 +97,7 @@ impl Watchy {
     /// These calls won't return, so wrap them in `tokio::time::timeout` if your program
     /// can't wait:
     ///
-    /// - `connect` and its variants
+    /// - `connect` and `connect_to`
     /// - `watch`
     /// - `clock`, `since`, and `look_again`
     /// - a query, sync, or wait without a timeout
@@ -146,25 +150,16 @@ impl Watchy {
     /// [`PathState::matches_file`]: crate::PathState::matches_file
     /// [`Error::CantConnect`]: crate::Error::CantConnect
     /// [`ConnectError`]: crate::ConnectError
+    /// [`ConnectError::NotRunning`]: crate::ConnectError::NotRunning
     // </llm-prose>
     #[cfg(feature = "daemon")]
     pub async fn connect() -> Result<Self, Error> {
-        Self::connect_with(StartDaemon::IfNeeded).await
-    }
-
-    // <llm-prose>
-    /// Like `connect`, except `start` controls whether to start the daemon if it isn't
-    /// running.
-    // </llm-prose>
-    #[cfg(feature = "daemon")]
-    pub async fn connect_with(start: StartDaemon) -> Result<Self, Error> {
-        let watchy = DaemonWatchy::connect(start).await?;
-        Ok(Self(WatchyBackend::Daemon(watchy)))
+        Ok(Self(WatchyBackend::Daemon(DaemonWatchy::connect().await?)))
     }
 
     // <llm-prose>
     /// Like `connect`, but connects directly to the daemon listening on `socket`, without
-    /// running `watchy` or starting a daemon.
+    /// running `watchy`.
     // </llm-prose>
     #[cfg(feature = "daemon")]
     pub async fn connect_to<P: AsRef<Path>>(socket: P) -> Result<Self, Error> {

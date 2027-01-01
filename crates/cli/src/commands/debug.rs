@@ -8,7 +8,7 @@ use crate::{
     peer::Client,
     registry::{IfNotWatched, ListedRoot},
     root::no_watcher_info,
-    session::{Mode, Reply, Session, response},
+    session::{Reply, Session, response},
     system::bytes_of,
     utf8::LeftOut,
     value::{Object, Value, add_warning, count},
@@ -152,10 +152,7 @@ async fn debug_status(session: &mut Session, _: &[Value]) -> Result<Reply, Comma
             left_out.roots += 1;
         }
     }
-    let clients = match &session.host.mode {
-        Mode::Daemon { clients, .. } => clients.get().await,
-        Mode::CommandLine => Vec::new(),
-    };
+    let clients = session.host.clients.get().await;
     let mut answer = response([
         ("roots", Value::Array(roots)),
         ("clients", Value::Array(clients)),

@@ -118,16 +118,18 @@ have no such setting.'''
 [[test]]
 when = "always"
 tests = '.*\.test_nice\..*\.test_failing_to_start_when_nice'
-message = '''^b'' != b'{"buildinfo":"watchy '''
+message = '''^b'' != b["']\{"error":"watchy isn.*t running'''
 reason = '''
-It expects that the daemon refuses to start with a low priority. Ours starts, and logs a warning.'''
+It expects that a command starts the daemon, and that the daemon refuses to start with a low
+priority. Our commands never start the daemon, and it only logs a warning about its priority.'''
 
 [[test]]
-when = "not run"
+when = "always"
 tests = '.*\.test_nice\..*\.test_failing_to_start_when_nice_foreground'
+message = "^Regex didn't match: 'refusing to start' not found in "
 reason = '''
-It starts the daemon in the foreground with a low priority, and expects it to refuse. Ours keeps
-running, so the test would wait for its timeout. Our own test `a_low_priority_is_only_a_warning`
+It passes a command together with `--foreground`, which we refuse, and expects that the daemon
+doesn't start with a low priority. Ours starts. Our own test `a_low_priority_is_only_a_warning`
 checks what the daemon does.'''
 
 [[test]]
@@ -141,10 +143,10 @@ file of our own.'''
 [[test]]
 when = "always"
 tests = '.*\.test_site_spawn\..*\.test_failingSpawner'
-message = '''^b'' != b'{"buildinfo":"watchy '''
+message = '''^b'' != b["']\{"error":"watchy isn.*t running'''
 reason = '''
-It uses the global setting `spawn_watchman_service`. Ours is `start-daemon-with`, in a file of
-our own.'''
+It uses the global setting `spawn_watchman_service`, and expects the command to start the daemon
+with it. Our commands never start the daemon.'''
 
 [[test]]
 when = "always"

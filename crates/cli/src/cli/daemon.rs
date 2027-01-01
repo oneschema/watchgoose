@@ -150,8 +150,8 @@ pub fn run_daemon(
         match ready.write_all(READY).and_then(|()| ready.flush()) {
             Ok(()) => {}
             // <llm-prose>
-            // The tool exited early (for example, a dropped `Watchy::connect` future),
-            // but the daemon stays up for the next attempt.
+            // Whoever ran `watchy start` stopped it early, but the daemon stays up for the
+            // next attempt.
             // </llm-prose>
             Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}
             Err(error) => {
@@ -176,9 +176,9 @@ pub fn run_daemon(
             server.directory_limit()
         );
     }
-    server.run();
+    let result = server.run();
     log_output.finish(FINISH_TIMEOUT);
-    Ok(())
+    result
 }
 
 #[derive(Clone, Copy, Debug)]

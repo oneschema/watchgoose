@@ -13,7 +13,7 @@ use std::{
 
 #[test]
 fn a_directory_is_watched_once() {
-    let dir = ToolDir::new();
+    let dir = ToolDir::started();
     let root = temp_root();
     fs::create_dir_all(root.join("src")).expect("directories created");
     fs::create_dir_all(root.join("target/out")).expect("directories created");
@@ -23,7 +23,7 @@ fn a_directory_is_watched_once() {
     let expected = |path: &Path, root: &Path, is_new: bool| json!({"path": path, "root": root, "is_new": is_new});
     let src = root.join("src");
     let ignored = root.join("target/out");
-    assert_eq!(watch(&root), expected(&root, &root, true), "this starts the daemon too");
+    assert_eq!(watch(&root), expected(&root, &root, true));
     assert_eq!(watch(&root), expected(&root, &root, false));
     assert_eq!(watch(&src), expected(&src, &root, false));
     assert_eq!(watch(&ignored), expected(&ignored, &ignored, true));
@@ -127,7 +127,7 @@ fn a_directory_that_is_watched_already_can_still_be_unsaved() {
 
 #[test]
 fn a_directory_with_ignored_contents_gets_a_watch_of_its_own() {
-    let dir = ToolDir::new();
+    let dir = ToolDir::started();
     let root = temp_root();
     for name in [".git/refs", ".jj"] {
         fs::create_dir_all(root.join(name)).expect("directories created");
@@ -161,7 +161,7 @@ fn unwatch_says_how_many_triggers_it_deleted() {
 
 #[test]
 fn the_current_directory_is_the_default() {
-    let dir = ToolDir::new();
+    let dir = ToolDir::started();
     let root = temp_root();
     let run = |args: &[&str]| -> Value {
         let mut command = watchy(dir.path());

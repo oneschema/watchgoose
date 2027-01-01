@@ -70,10 +70,11 @@
 //!
 //! - [`Watchy::new`] watches inside your own process and needs nothing else installed.
 //! - `Watchy::connect` talks to watchy's daemon, and needs the `watchy` binary from
-//!   `watchy-cli` to find the daemon's socket (even when the daemon is already running)
-//!   and to start it if it isn't. Programs watching the same tree share a single watch,
-//!   so the tree is read only once, and the watch outlives short-lived processes such as
-//!   a command-line tool. `watch_file` and `watch_entries` still run in your own process.
+//!   `watchy-cli` to find the daemon's socket. It never starts the daemon. Users do that
+//!   with `watchy start`, or a service manager runs `watchy daemon`. Programs watching the
+//!   same tree share a single watch, so the tree is read only once, and the watch outlives
+//!   short-lived processes such as a command-line tool. `watch_file` and `watch_entries`
+//!   still run in your own process.
 //!
 //! Otherwise your code stays the same, aside from the few differences noted on
 //! `Watchy::connect`.
@@ -314,8 +315,6 @@ pub mod wire;
 pub use client::{WatchedRoot, Watchy};
 pub use clock::{Clock, InvalidClock};
 pub use connect_error::ConnectError;
-#[cfg(feature = "daemon")]
-pub use daemon::StartDaemon;
 pub use error::{EndReason, Error};
 pub use file::{FileObservation, FileSubscription, WatchedFile};
 pub use filter::Filter;

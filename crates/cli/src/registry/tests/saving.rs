@@ -6,7 +6,6 @@ use crate::{
     registry::testing::{block_pool, small_runtime, trigger_spec},
     value::object,
 };
-use std::slice;
 use tokio::sync::oneshot::error::TryRecvError;
 
 fn has_save_warning(registry: &Registry) -> bool {
@@ -165,10 +164,6 @@ fn a_save_that_hangs_doesnt_keep_the_registry() {
     runtime.block_on(async {
         registry.inspect(|actor| actor.saver.note_change()).await;
         assert_eq!(registry.save_before_exit().await.as_deref(), Some(SAVE_IS_SLOW));
-        let (stop, mut requests) = StopRequest::new();
-        let stopping = registry.stop_once_saved(stop).await;
-        assert_eq!(stopping, Err(CommandError::failed(NOT_SAVED_YET)));
-        requests.try_recv().expect_err("the daemon goes on");
         registry.shut_down().await;
     });
     assert!(saved.is_saved(), "the file is as it was");
@@ -176,20 +171,18 @@ fn a_save_that_hangs_doesnt_keep_the_registry() {
 }
 
 #[test]
-fn nothing_changes_after_the_decision_to_stop() {
+fn nothing_changes_after_the_registry_has_shut_down() {
     let saved = SavedWatch::new();
     let registry = load(&saved.state_file);
     let root = block(registry.resolve(&saved.root, IfNotWatched::Fail));
     let root = root.expect("the root is watched");
     let other = saved.root.with_file_name("other");
     fs::create_dir(&other).expect("directory created");
-    let (stop, mut requests) = StopRequest::new();
-    assert_eq!(block(registry.stop_once_saved(stop)), Ok(()));
+    block(registry.shut_down());
 
     let exiting = CommandError::from(DaemonExiting);
     let name = TriggerName::new("t").expect("it is short");
     assert_eq!(block(registry.remove_trigger(&root, &name)), Err(exiting.clone()));
-    requests.try_recv().expect("the daemon is asked to stop");
     let spec = trigger_spec(&root, "u", "true");
     assert_eq!(block(registry.set_trigger(&root, spec)), Err(exiting));
     block(registry.resolve(&other, IfNotWatched::Watch)).expect_err("it is too late");
@@ -197,69 +190,10 @@ fn nothing_changes_after_the_decision_to_stop() {
     assert_eq!(block(registry.end_watch(&root, reason)), Err(DaemonExiting));
     assert_eq!(block(registry.forget_watch(&saved.root, reason)), Err(DaemonExiting));
     assert_eq!(block(registry.end_all(reason)), Err(DaemonExiting));
-    assert_eq!(watched_paths(&registry), slice::from_ref(&saved.root));
-
-    block(registry.shut_down());
     assert_eq!(block(registry.paths()), Err(DaemonExiting));
     assert_eq!(block(registry.trigger_definitions(&root)), Err(DaemonExiting));
     assert_eq!(block(registry.wait_for_save()), Err(DaemonExiting));
     assert!(saved.is_saved(), "{:?}", read_state(&saved.state_file));
-}
-
-#[test]
-fn a_change_before_the_decision_to_stop_is_saved_first() {
-    for is_caller_there in [true, false] {
-        let runtime = small_runtime();
-        let saved = SavedWatch::new();
-        fs::remove_file(&saved.state_file).expect("file removed");
-        let registry = start_registry(
-            Arc::default(),
-            Some(saved.state_file.clone()),
-            Limits::default(),
-            runtime.handle().clone(),
-        );
-        let actor = runtime.block_on(registry.open(&saved.root, Arc::default()));
-        let actor = Box::new(actor.expect("the root can be watched"));
-        let watch = actor.root().key();
-        let release = block_pool(&runtime);
-        let send = |message| registry.messages.send(message).expect("it is running");
-        let (stop, mut requests) = StopRequest::new();
-        let (reply, decision) = oneshot::channel();
-        send(Message::StopOnceSaved(StopOnceSaved { stop, reply }));
-        let decision = is_caller_there.then_some(decision);
-        // <llm-prose>
-        // Once `paths()` answers, the first save has started without the watch.
-        // </llm-prose>
-        runtime.block_on(registry.paths()).expect("it is running");
-        let (reply, added) = oneshot::channel();
-        send(Message::Add { actor, reply });
-        runtime.block_on(registry.paths()).expect("it is running");
-        drop(release);
-        runtime.block_on(async {
-            added.await.expect("the watch is added");
-            if let Some(decision) = decision {
-                assert_eq!(decision.await, Ok(Ok(())));
-            }
-        });
-        let watched = state(vec![state_entry(&saved.root, Vec::new())]);
-        assert!(read_state(&saved.state_file).is_same_as(&watched));
-        let (reply, ended) = oneshot::channel();
-        let end = "the test ends it".into();
-        send(Message::EndWatch { watch, end, reply });
-        let is_refused = runtime.block_on(ended).is_err();
-        assert_eq!(is_refused, is_caller_there, "without a caller, the daemon goes on");
-        assert_eq!(requests.try_recv().is_ok(), is_caller_there);
-        runtime.block_on(registry.shut_down());
-    }
-}
-
-#[test]
-fn a_daemon_that_never_saves_isnt_stopped() {
-    let registry = registry_with_config(UserConfig::default());
-    let (stop, mut requests) = StopRequest::new();
-    let error = block(registry.stop_once_saved(stop)).expect_err("nothing is saved");
-    assert!(error.to_string().contains("doesn't save"), "{error}");
-    requests.try_recv().expect_err("the daemon goes on");
 }
 
 #[test]

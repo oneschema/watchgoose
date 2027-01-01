@@ -111,9 +111,7 @@ impl FixAnswer {
             Fix::Automatic(change) => {
                 let (by, who) = match change {
                     Change::RaiseLimit(_) => ("administrator", "An administrator"),
-                    Change::RestartDaemon(_) | Change::MakePrivate(_) => {
-                        ("watchy", "Watchy")
-                    }
+                    Change::MakePrivate(_) => ("watchy", "Watchy"),
                 };
                 (by, format!("{who} can {change}."), change.commands())
             }

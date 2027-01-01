@@ -28,7 +28,7 @@ use crate::{
         problem::{Builds, LimitUse, Problem, Reader},
         programs::{Program, ProgramKind, Programs},
         report::{Check, Finding, Fine, FixOutcome, FixReport, FixResult, Report, Topic},
-        restart::{ManualRestart, Restart},
+        restart::Restart,
     },
     registry::{NewerState, SavedPath, SavedPaths},
     sysctl::{InotifyLimit, Way},
@@ -38,7 +38,7 @@ use std::{path::PathBuf, slice::from_ref};
 use watchy_types::{
     config::{DaemonConfig, IgnoreRule, IgnoreSource, IgnoredPart},
     daemon_status::DaemonStatus,
-    hello::{Incompatible, InstanceId},
+    hello::Incompatible,
     root_status::{RootState, RootStatus},
     stat::Timestamp,
     units::{Millis, ProcessId},
@@ -46,9 +46,8 @@ use watchy_types::{
 
 const STARTED_BY_WATCHY: DaemonProcess = DaemonProcess {
     id: Some(ProcessId(41_327)),
-    instance_id: Some(InstanceId(String::new())),
     was_replaced: false,
-    is_restartable: true,
+    has_our_args: true,
 };
 
 const MODIFIED: Timestamp = Timestamp { secs: 1_798_590_000, nanos: 0 };
@@ -118,7 +117,6 @@ fn with_roots(roots: Vec<RootStatus>) -> Facts {
             watchy: program(this, ProgramKind::ThisProgram),
             watchman: program("/home/user/.local/bin/watchman", ProgramKind::ThisProgram),
         }),
-        site_spawner: Ok(Ok(())),
         lost_restriction: Ok(None),
         roots: roots.iter().map(root).collect(),
     }
@@ -154,15 +152,18 @@ fn problems(facts: &Facts) -> Vec<Problem> {
 
 fn changes(facts: &Facts) -> Vec<Change> {
     let clock = clock();
-    let reader = Reader { shell: Shell { socket: None, home: None }, clock: &clock };
+    let reader = Reader {
+        shell: Shell { socket: None, config_file: None, home: None },
+        clock: &clock,
+    };
     facts.check().checks.iter().filter_map(|check| check.change(reader)).collect()
 }
 
 #[test]
 fn all_is_well() {
     let facts = [healthy(), stopped()];
-    for facts in &facts {
-        assert_eq!(problems(facts), []);
+    for (facts, expected) in facts.iter().zip([vec![], vec![Problem::NotRunning]]) {
+        assert_eq!(problems(facts), expected);
         assert!(facts.check().is_all_well(), "{:?}", facts.check());
     }
     check("doctor-healthy", WIDTH, write_report, &reports(&facts));
@@ -188,7 +189,7 @@ fn saved_watches_that_didnt_return() {
     };
     let mut other_file = saved_only(true, invalid);
     if let Daemon::Running { process, .. } = &mut other_file.daemon {
-        process.is_restartable = false;
+        process.has_our_args = false;
     }
     let facts = [
         saved_only(true, invalid),
@@ -207,7 +208,7 @@ fn saved_watches_that_didnt_return() {
 fn saved_triggers_need_a_daemon() {
     let mut facts = saved_only(true, |_| {});
     facts.daemon = Daemon::NotRunning;
-    assert!(facts.check().is_all_well(), "a stopped daemon can be what the user wants");
+    assert!(!facts.check().is_all_well(), "the triggers don't run");
     check("doctor-stopped-triggers", WIDTH, write_report, &reports(from_ref(&facts)));
 }
 
@@ -233,7 +234,7 @@ fn the_daemon() {
         status: Box::new(daemon(Vec::new())),
         process: DaemonProcess {
             was_replaced: true,
-            is_restartable: false,
+            has_our_args: false,
             ..STARTED_BY_WATCHY
         },
         save_warning: None,
@@ -272,20 +273,12 @@ fn the_daemon() {
     check("doctor-daemon", WIDTH, write_report, &reports(&facts));
 }
 
-fn safe_restart() -> Restart {
-    let restart = Restart::new(&healthy());
-    let Restart::Safe(instance) = &restart else { panic!("it's safe: {restart:?}") };
-    let DaemonProcess { instance_id, .. } = STARTED_BY_WATCHY;
-    assert_eq!(Some(instance), instance_id.as_ref());
-    restart
-}
-
 #[test]
-fn only_an_older_daemon_is_restarted() {
-    let found = |version: &str, was_replaced, is_restartable| {
+fn only_an_older_daemon_should_be_restarted() {
+    let found = |version: &str, was_replaced| {
         let status =
             DaemonStatus { daemon_version: version.to_owned(), ..daemon(Vec::new()) };
-        let process = DaemonProcess { was_replaced, is_restartable, ..STARTED_BY_WATCHY };
+        let process = DaemonProcess { was_replaced, ..STARTED_BY_WATCHY };
         let daemon =
             Daemon::Running { status: Box::new(status), process, save_warning: None };
         problems(&changed(|facts| facts.daemon = daemon))
@@ -293,24 +286,11 @@ fn only_an_older_daemon_is_restarted() {
     let other = |version: &str, restart| {
         [Problem::OtherVersion { daemon: version.to_owned(), program: "0.1.0", restart }]
     };
-    assert_eq!(found("0.1.0", false, true), []);
-    assert_eq!(found("0.1.0", true, true), [Problem::ProgramReplaced(safe_restart())]);
-    assert_eq!(found("0.0.9", false, true), other("0.0.9", safe_restart()));
-    assert_eq!(found("0.10.0", false, true), other("0.10.0", Restart::OlderProgram));
-    assert_eq!(
-        found("1.0.0-dev", false, true),
-        other("1.0.0-dev", Restart::UnknownOrder(ManualRestart::WithWatchy))
-    );
-
-    let manual = || Restart::Manual(ManualRestart::AsStarted);
-    assert_eq!(found("0.1.0", false, false), []);
-    assert_eq!(found("0.1.0", true, false), [Problem::ProgramReplaced(manual())]);
-    assert_eq!(found("0.0.9", false, false), other("0.0.9", manual()));
-    assert_eq!(found("0.10.0", false, false), other("0.10.0", Restart::OlderProgram));
-    assert_eq!(
-        found("1.0.0-dev", false, false),
-        other("1.0.0-dev", Restart::UnknownOrder(ManualRestart::AsStarted))
-    );
+    assert_eq!(found("0.1.0", false), []);
+    assert_eq!(found("0.1.0", true), [Problem::ProgramReplaced(Restart::Possible)]);
+    assert_eq!(found("0.0.9", false), other("0.0.9", Restart::Possible));
+    assert_eq!(found("0.10.0", false), other("0.10.0", Restart::OlderProgram));
+    assert_eq!(found("1.0.0-dev", false), other("1.0.0-dev", Restart::UnknownOrder));
 }
 
 #[test]
@@ -330,10 +310,10 @@ fn new_settings_restart_a_development_build_only_with_the_same_build() {
     let file = healthy().config.expect("known").expect("valid").file;
     let settings_changed =
         |restart| Problem::SettingsChanged { file: file.clone(), restart };
-    let unknown = Restart::UnknownOrder(ManualRestart::WithWatchy);
+    let unknown = Restart::UnknownOrder;
     let other = Timestamp { secs: MODIFIED.secs - 60, nanos: 0 };
     for version in ["0.3.0", "0.3.0-dev"] {
-        let safe = [settings_changed(safe_restart())];
+        let safe = [settings_changed(Restart::Possible)];
         assert_eq!(found(version, None, None), safe, "{version}");
         assert_eq!(found(version, Some(MODIFIED), Some(MODIFIED)), safe, "{version}");
         let other_build = found(version, Some(other), Some(MODIFIED));
@@ -355,7 +335,7 @@ fn every_reason_to_restart_is_checked_in_the_same_way() {
             change(facts);
         })
     };
-    let obstacles: [Obstacle; 6] = [
+    let obstacles: [Obstacle; 4] = [
         (
             |facts| {
                 facts.saved_watches = Ok(SavedPaths::Newer(NewerState {
@@ -366,22 +346,10 @@ fn every_reason_to_restart_is_checked_in_the_same_way() {
             Restart::WatchesOfNewerVersion,
         ),
         (
-            |facts| facts.site_spawner = Ok(Err("it's gone".to_owned())),
-            Restart::CantStart("it's gone".to_owned()),
-        ),
-        (
             |facts| facts.config = Ok(Err("a mistake".to_owned())),
             Restart::InvalidSettings,
         ),
         (|facts| facts.program_version = "0.0.8", Restart::OlderProgram),
-        (
-            |facts| {
-                if let Daemon::Running { process, .. } = &mut facts.daemon {
-                    process.instance_id = None;
-                }
-            },
-            Restart::Manual(ManualRestart::WithWatchy),
-        ),
         (
             |facts| {
                 if let Daemon::Running { save_warning, .. } = &mut facts.daemon {
@@ -393,16 +361,10 @@ fn every_reason_to_restart_is_checked_in_the_same_way() {
     ];
     for version in ["0.0.9", "0.1.0"] {
         let facts = with(version, |_| {});
-        let Restart::Safe(safe) = safe_restart() else { panic!("it's safe") };
-        let offered = changes(&facts);
-        assert!(!offered.is_empty(), "{version}");
-        for change in offered {
-            assert_eq!(change, Change::RestartDaemon(safe.clone()));
-        }
+        assert_eq!(Restart::new(&facts), Restart::Possible, "{version}");
         for (obstruct, expected) in &obstacles {
             let facts = with(version, *obstruct);
             assert_eq!(Restart::new(&facts), *expected);
-            assert_eq!(changes(&facts), [], "{version} {expected:?}");
         }
     }
 }
@@ -420,7 +382,7 @@ fn other_development_build() -> Incompatible {
 
 #[test]
 fn no_advice_to_restart_leaves_out_an_obstacle() {
-    let unknown = Restart::UnknownOrder(ManualRestart::WithWatchy);
+    let unknown = Restart::UnknownOrder;
     let reasons: [Reason; 3] = [
         (
             change_build,
@@ -467,19 +429,9 @@ fn no_advice_to_restart_leaves_out_an_obstacle() {
             let found = problems(facts);
             let expected = problem(restart);
             assert!(found.contains(&expected), "{expected:?} is in {found:?}");
-            assert_eq!(changes(facts), []);
         };
         let mut facts = changed(reason);
         check(&facts, expected);
-        // <llm-prose>
-        // We use the outer `Err` (checking the program named by `start-daemon-with`
-        // didn't finish) instead of `Ok(Err(..))` (we found a problem with that program).
-        // With `Ok(Err(..))`, `check_settings` returns `Problem::CantStart` before
-        // comparing the settings, so `Problem::SettingsChanged` or
-        // `Problem::OtherSettingsFile` wouldn't be reported.
-        // </llm-prose>
-        facts.site_spawner = Err("it hangs".to_owned());
-        check(&facts, Restart::CantStart("it hangs".to_owned()));
         facts.saved_watches = Ok(SavedPaths::Newer(NewerState {
             path: "/state".into(),
             found: "format 2".to_owned(),
@@ -500,16 +452,8 @@ fn what_stands_in_the_way_of_a_restart() {
             change(facts);
         })
     };
-    let facts = [
-        blocked(|facts| facts.config = Ok(Err("in config.toml, line 1".to_owned()))),
-        blocked(|facts| {
-            facts.site_spawner = Ok(Err(
-                "`start-daemon-with` in /home/user/.config/watchy/config.toml names /x, which \
-                 isn't a program that you can run"
-                    .to_owned(),
-            ));
-        }),
-    ];
+    let facts =
+        [blocked(|facts| facts.config = Ok(Err("in config.toml, line 1".to_owned())))];
     check("doctor-blocked-restart", WIDTH, write_report, &reports(&facts));
 }
 
@@ -576,11 +520,11 @@ fn files_and_settings() {
 
 #[test]
 fn a_missing_state_file_is_only_fine_if_there_is_nothing_to_save() {
-    let with = |roots, is_restartable| {
+    let with = |roots, has_our_args| {
         let mut facts = with_roots(roots);
         facts.saved_watches = Ok(SavedPaths::NoFile);
         if let Daemon::Running { process, .. } = &mut facts.daemon {
-            process.is_restartable = is_restartable;
+            process.has_our_args = has_our_args;
         }
         facts
     };
@@ -632,7 +576,7 @@ fn a_limit_is_nearly_used_up_from_four_fifths_on() {
 fn new_watch_limit(facts: &Facts) -> Option<u64> {
     changes(facts).into_iter().find_map(|change| match change {
         Change::RaiseLimit(sysctl) => Some(sysctl.value),
-        Change::RestartDaemon(_) | Change::MakePrivate(_) => None,
+        Change::MakePrivate(_) => None,
     })
 }
 
@@ -773,16 +717,11 @@ fn what_cant_be_checked_is_never_fine() {
 
 #[test]
 fn settings_arent_fine_if_a_look_at_them_didnt_finish() {
-    let looks: [fn(&mut Facts); 2] = [
-        |facts| facts.lost_restriction = Err("it hangs".to_owned()),
-        |facts| facts.site_spawner = Err("it hangs".to_owned()),
-    ];
-    for look in looks {
-        let checks = changed(look).check().checks;
-        let settings = checks.iter().find(|check| check.topic == Topic::Settings);
-        let finding = settings.map(|check| &check.finding);
-        assert_eq!(finding, Some(&Finding::Unknown("it hangs".to_owned())));
-    }
+    let facts = changed(|facts| facts.lost_restriction = Err("it hangs".to_owned()));
+    let checks = facts.check().checks;
+    let settings = checks.iter().find(|check| check.topic == Topic::Settings);
+    let finding = settings.map(|check| &check.finding);
+    assert_eq!(finding, Some(&Finding::Unknown("it hangs".to_owned())));
 }
 
 #[test]
@@ -801,7 +740,7 @@ fn many_troubles() {
 
     let home = bytes(HOME);
     let clock = clock();
-    let shell = Shell { socket: None, home: Some(&home) };
+    let shell = Shell { socket: None, config_file: None, home: Some(&home) };
     let reader = Reader { shell, clock: &clock };
     let checks = report.checks.iter();
     let fixable = checks.filter_map(|check| Some((check, check.change(reader)?)));
@@ -817,19 +756,12 @@ fn many_troubles() {
     let outcomes = [
         FixOutcome::Fixed,
         FixOutcome::NoEffect,
-        FixOutcome::Failed("the daemon is still running after 60 seconds".to_owned()),
+        FixOutcome::Failed("the limit is set to 2,000,000 by now".to_owned()),
         FixOutcome::Declined,
         FixOutcome::LeftToAdministrator,
     ];
     let results = outcomes.into_iter().flat_map(|outcome| {
-        let checks = match outcome {
-            FixOutcome::LeftToAdministrator => &fixable[1..],
-            FixOutcome::Fixed
-            | FixOutcome::NoEffect
-            | FixOutcome::Failed(_)
-            | FixOutcome::Declined => &fixable[..],
-        };
-        checks.iter().map(move |(check, change)| FixResult {
+        fixable.iter().map(move |(check, change)| FixResult {
             check: (*check).clone(),
             change: change.clone(),
             outcome: outcome.clone(),

@@ -16,7 +16,7 @@ use crate::{
     protocol,
     query::Freshness,
     root::SyncError,
-    session::{Mode, Reply, Session},
+    session::{Reply, Session},
     status, system,
     value::Value,
 };
@@ -39,7 +39,6 @@ pub struct Command {
     pub name: &'static str,
     pub run: Handler,
     permission: Permission,
-    availability: Availability,
     path_argument: PathArgument,
     pub protocol: Protocol,
 }
@@ -50,7 +49,6 @@ impl Command {
             name,
             run,
             permission: Permission::Owner,
-            availability: Availability::Daemon,
             path_argument: path,
             protocol: Protocol::Watchman,
         }
@@ -62,10 +60,6 @@ impl Command {
 
     const fn native(name: &'static str, run: Handler) -> Self {
         Self { protocol: Protocol::Native, ..Self::owner(name, PathArgument::None, run) }
-    }
-
-    const fn or_command_line(self) -> Self {
-        Self { availability: Availability::DaemonOrCommandLine, ..self }
     }
 
     const fn status(name: &'static str, path: PathArgument, run: Handler) -> Self {
@@ -91,13 +85,6 @@ impl Command {
 
     pub fn find(name: &str) -> Option<&'static Self> {
         Self::all().find(|command| command.name == name)
-    }
-
-    pub fn is_versioned(&self) -> bool {
-        match self.protocol {
-            Protocol::Status | Protocol::Native => true,
-            Protocol::Watchman => false,
-        }
     }
 
     pub fn has_path(&self) -> bool {
@@ -126,18 +113,6 @@ impl Command {
         })?;
         let command = Self::find(name)
             .ok_or_else(|| CommandError::validation(format!("unknown command {name}")))?;
-        match (&session.host.mode, command.availability) {
-            (Mode::CommandLine, Availability::Daemon) => {
-                return Err(CommandError::validation(format!(
-                    "command {name} not available in this mode"
-                )));
-            }
-            (Mode::CommandLine, Availability::DaemonOrCommandLine)
-            | (
-                Mode::Daemon { .. },
-                Availability::Daemon | Availability::DaemonOrCommandLine,
-            ) => {}
-        }
         match (session.peer.client, command.permission) {
             (Client::OtherUser, Permission::Owner) => Err(CommandError::failed(format!(
                 "you must be the process owner to execute '{name}'"
@@ -154,12 +129,6 @@ impl Command {
 enum Permission {
     Owner,
     Anyone,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Availability {
-    Daemon,
-    DaemonOrCommandLine,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

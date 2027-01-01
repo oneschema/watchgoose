@@ -1,4 +1,9 @@
 ✓ These checks found no problems · 12 checks
 
 
-✓ These checks found no problems · 11 checks
+• 1 note · 11 checks
+
+• Daemon
+  The daemon is stopped, and only starts when you start it.
+  → To start it now, run:
+      watchy start

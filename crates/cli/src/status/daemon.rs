@@ -12,7 +12,7 @@ use crate::{
     heap,
     paths::LogTarget,
     protocol,
-    session::{Mode, Reply, Session},
+    session::{Reply, Session},
     system::bytes_of,
     utf8::LeftOut,
     value::{Value, add_warning},
@@ -23,10 +23,7 @@ pub async fn daemon_status(
     session: &mut Session,
     _: &[Value],
 ) -> Result<Reply, CommandError> {
-    let start = match &session.host.mode {
-        Mode::Daemon { start, .. } => start.clone(),
-        Mode::CommandLine => return Err(CommandError::not_a_daemon()),
-    };
+    let start = &session.host.start;
     let environment = &session.host.environment;
     let registry = &session.host.registry;
     let accepted = session.caller.accepted;
@@ -50,7 +47,7 @@ pub async fn daemon_status(
         uptime_ms: start.at.elapsed().into(),
         memory: heap::process_memory(),
         socket: conversions::accepted_path(&environment.socket, accepted),
-        log: match &session.host.log {
+        log: match &session.host.log_target {
             LogTarget::Stderr => daemon_status::LogTarget::Stderr,
             LogTarget::File(path) => {
                 daemon_status::LogTarget::File(conversions::accepted_path(path, accepted))

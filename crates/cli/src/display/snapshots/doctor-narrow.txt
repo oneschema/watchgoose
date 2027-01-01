@@ -21,8 +21,11 @@
   program is watchy 0.1.0.
   What has changed in the newer version
   isn't in both of them yet.
-  → Watchy can restart the daemon, which
-    keeps all watches.
+  → To fix this, restart the daemon. If
+    a service manager runs it, restart
+    it there. Otherwise, run:
+      watchy stop
+      watchy start
 
 ▲ Unreadable parts
   Watchy can't read 1 path in
@@ -36,5 +39,5 @@
     reported. To see examples, run:
       watchy root-status ~/dev/illumos-gate
 
-→ To fix 2 of these 3, run
+→ To fix 1 of these 3, run
   `watchy doctor --fix`.

@@ -5,11 +5,7 @@
 //! without effect is hard to notice.
 // </llm-prose>
 
-use crate::{
-    filename::ClientPath,
-    old_config::OldSetting,
-    system::{config_home, is_program},
-};
+use crate::{filename::ClientPath, old_config::OldSetting, system::config_home};
 use std::{
     collections::BTreeSet,
     fs, io,
@@ -27,7 +23,7 @@ struct Setting {
     read: fn(&mut UserConfig, &DeValue<'_>) -> Option<()>,
 }
 
-const SETTINGS: [Setting; 7] = [
+const SETTINGS: [Setting; 6] = [
     Setting {
         name: "only-watch-directories-with",
         expected: "a list with at least one file name",
@@ -89,16 +85,6 @@ const SETTINGS: [Setting; 7] = [
             Some(())
         },
     },
-    Setting {
-        name: "start-daemon-with",
-        expected: "the absolute path of a program",
-        example: r#""/usr/local/bin/start-watchy""#,
-        read: |config, value| {
-            let program = PathBuf::from(value.as_str()?);
-            config.start_daemon_with = Some(program).filter(|path| path.is_absolute());
-            config.start_daemon_with.as_ref().map(drop)
-        },
-    },
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,7 +98,6 @@ pub struct UserConfig {
     pub idle_timeout: Option<Duration>,
     pub always_crawl: bool,
     pub max_open_directories: Option<usize>,
-    pub start_daemon_with: Option<PathBuf>,
 }
 
 impl Default for UserConfig {
@@ -127,7 +112,6 @@ impl Default for UserConfig {
             idle_timeout: Some(Duration::from_secs(5 * 24 * 60 * 60)),
             always_crawl: false,
             max_open_directories: None,
-            start_daemon_with: None,
         }
     }
 }
@@ -208,21 +192,6 @@ impl UserConfig {
         )
     }
 
-    // <llm-prose>
-    /// Parsing allows a missing `start-daemon-with` program because that can change at
-    /// any time. Call this before stopping a daemon that has to be restarted.
-    // </llm-prose>
-    pub fn check_site_spawner(&self) -> Result<(), String> {
-        match &self.start_daemon_with {
-            Some(program) if !is_program(program) => Err(format!(
-                "`start-daemon-with` in {} names {}, which isn't a program that you can run",
-                self.display_path(),
-                program.display()
-            )),
-            Some(_) | None => Ok(()),
-        }
-    }
-
     pub fn describe_source(&self) -> String {
         match &self.path {
             Some(path) if self.exists => {
@@ -295,6 +264,7 @@ fn describe_unknown(name: &str) -> String {
         }
         Some(
             old @ (OldSetting::OnlyMarkers
+            | OldSetting::StartsDaemon { .. }
             | OldSetting::OnlyInProjects { .. }
             | OldSetting::Gone { .. }),
         ) => {
@@ -350,7 +320,6 @@ mod tests {
             idle-timeout = "never"
             always-crawl = true
             max-open-directories = 1_000
-            start-daemon-with = "/bin/start"
         "#;
         let path = |path: &str| RelPath::new(path.as_bytes()).expect("path is valid");
         let expected = UserConfig {
@@ -363,7 +332,6 @@ mod tests {
             idle_timeout: None,
             always_crawl: true,
             max_open_directories: Some(1000),
-            start_daemon_with: Some("/bin/start".into()),
         };
         assert_eq!(expected.describe_source(), "the settings are from /c.toml");
         assert_eq!(parse(text), Ok(expected));
@@ -407,6 +375,10 @@ mod tests {
             ("root_restrict_files", "Use `only-watch-directories-with`\n"),
             ("gc_age_seconds", "only works in the .watchmanconfig of a project\n"),
             ("sock-access", "doesn't exist any more\n"),
+            (
+                "start-daemon-with",
+                "Remove it, and let a service manager run `watchy daemon` instead\n",
+            ),
         ] {
             let error = error(&format!("{old} = 1"));
             assert!(error.contains(expected), "{error}");
@@ -436,7 +408,6 @@ mod tests {
             "always-crawl = 'true'",
             "max-open-directories = -1",
             "max-open-directories = '5'",
-            "start-daemon-with = 'start'",
         ] {
             let error = error(text);
             assert!(error.contains(", for example `"), "{error}");

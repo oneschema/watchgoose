@@ -5,9 +5,11 @@ use super::*;
 use crate::{clock::Clock, query::Query, value::Value};
 use crate::{
     environment::Limits,
+    logging::{Log, Threshold},
     paths::LogTarget,
     runtime::{self, Workers},
-    session::{Host, Mode},
+    server::{ClientList, StopRequest},
+    session::{DaemonStart, Host},
     system::raise_file_limit,
 };
 #[cfg(target_os = "linux")]
@@ -380,10 +382,17 @@ impl TestRoot {
         Self { registry, root, _dir: dir }
     }
 
-    pub(crate) fn host(&self, mode: Mode) -> Host {
+    pub(crate) fn host(&self) -> Host {
         let registry = self.registry.clone();
-        let environment = registry.environment.clone();
-        Host { environment, registry, log: LogTarget::Stderr, mode }
+        Host {
+            environment: registry.environment.clone(),
+            registry,
+            log: Log::start(&runtime(), Threshold::Off),
+            log_target: LogTarget::Stderr,
+            stop: StopRequest::new().0,
+            clients: ClientList::new().0,
+            start: DaemonStart::now(),
+        }
     }
 
     pub(crate) fn end_if_idle(&self, now: Instant) -> IdleAnswer {

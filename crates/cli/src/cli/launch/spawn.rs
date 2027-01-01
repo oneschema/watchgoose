@@ -2,13 +2,12 @@
 
 use super::{FIRST_RETRY, Location, SPAWN_TIMEOUT};
 use crate::{
-    cli::daemon::DaemonOptions,
     paths::{LogTarget, Paths},
     system::spawn_in_background,
 };
 use std::{
     env,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io::{self, Read},
     path::Path,
     process::{Child, Command, ExitStatus, Stdio},
@@ -21,70 +20,99 @@ const KILL_TIMEOUT: Duration = Duration::from_secs(1);
 pub const READY: &[u8] = b"ready\n";
 pub const LOCKED: &[u8] = b"locked\n";
 
-const SPAWNED: [&str; 2] = ["--foreground", "--spawned"];
+const KEPT_VARIABLES: [&str; 19] = [
+    "ALL_PROXY",
+    "CONTAINER_ID",
+    "HOME",
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "LANG",
+    "LANGUAGE",
+    "LOGNAME",
+    "NO_PROXY",
+    "PATH",
+    "SHELL",
+    "SSH_AUTH_SOCK",
+    "TMPDIR",
+    "TZ",
+    "USER",
+    "all_proxy",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+];
+// <llm-prose>
+/// These say which Git and jj settings to use, unlike the variables that point Git at a
+/// repository, so the daemon needs them for its own calls of Git and jj.
+// </llm-prose>
+pub const SCM_CONFIG_VARIABLES: [&str; 4] =
+    ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_SYSTEM", "JJ_CONFIG"];
+const KEPT_PREFIXES: [&str; 2] = ["LC_", "XDG_"];
+const KEPT_ON_WINDOWS: [&str; 17] = [
+    "APPDATA",
+    "COMSPEC",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "LOCALAPPDATA",
+    "PATHEXT",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "SYSTEMDRIVE",
+    "SYSTEMROOT",
+    "TEMP",
+    "TMP",
+    "USERDOMAIN",
+    "USERNAME",
+    "USERPROFILE",
+    "WINDIR",
+];
+
+// <llm-prose>
+/// The daemon outlives the shell or Git hook that starts it, so it must not get variables
+/// that are only meant for them, such as `GIT_DIR`.
+// </llm-prose>
+fn is_kept(variable: &OsStr) -> bool {
+    let Some(name) = variable.to_str() else { return false };
+    let is = |name: &str, kept: &str| {
+        if cfg!(windows) { name.eq_ignore_ascii_case(kept) } else { name == kept }
+    };
+    let starts_with =
+        |prefix: &str| name.get(..prefix.len()).is_some_and(|start| is(start, prefix));
+    let on_windows: &[&str] = if cfg!(windows) { &KEPT_ON_WINDOWS } else { &[] };
+    let mut kept = KEPT_VARIABLES.iter().chain(&SCM_CONFIG_VARIABLES).chain(on_windows);
+    kept.any(|kept| is(name, kept))
+        || KEPT_PREFIXES.iter().any(|prefix| starts_with(prefix))
+}
 
 pub fn daemon_args(
     location: &Location,
     paths: &Paths,
-    options: &DaemonOptions,
     config_file: Option<&Path>,
 ) -> Vec<OsString> {
-    // <llm-prose>
-    // `paths` already includes the file options, and tests that set
-    // `test_own_files_period` start the daemon themselves.
-    // </llm-prose>
-    let DaemonOptions {
-        logfile: _,
-        log_level,
-        pidfile: _,
-        statefile: _,
-        no_save_state,
-        test_own_files_period: _,
-    } = options;
     let option = |name: &str, path: &Path| {
         let mut option = OsString::from(format!("--{name}="));
         option.push(path);
         option
     };
-    let Paths { socket, state_file, log, pid_file, .. } = paths;
-    let mut daemon_args = vec![
-        option("unix-listener-path", socket),
-        option("logfile", log.as_path()),
-        option("statefile", state_file),
-        OsString::from(format!("--log-level={}", log_level.number())),
+    let mut args = vec![
+        OsString::from("--foreground"),
+        OsString::from("--spawned"),
+        option("unix-listener-path", &paths.socket),
+        option("logfile", paths.log.as_path()),
+        option("statefile", &paths.state_file),
     ];
     if let Some(dir) = &location.test_state_dir {
-        daemon_args.push(option("test-state-dir", dir));
-    }
-    if let Some(pid_file) = pid_file {
-        daemon_args.push(option("pidfile", pid_file));
-    }
-    if *no_save_state {
-        daemon_args.push("--no-save-state".into());
+        args.push(option("test-state-dir", dir));
     }
     if let Some(config_file) = config_file {
-        daemon_args.push(option("config-file", config_file));
+        args.push(option("config-file", config_file));
     }
-    daemon_args
-}
-
-pub fn spawn_args(
-    location: &Location,
-    paths: &Paths,
-    options: &DaemonOptions,
-    config_file: Option<&Path>,
-) -> Vec<OsString> {
-    let mut args = SPAWNED.map(OsString::from).to_vec();
-    args.extend(daemon_args(location, paths, options, config_file));
     args
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Spawned {
-    // <llm-prose>
-    /// With `start-daemon-with`, this means only that the program succeeded, so a daemon
-    /// may not be listening yet.
-    // </llm-prose>
     Started,
     Locked(String),
     Failed(String),
@@ -104,8 +132,9 @@ pub fn spawn_daemon(
     };
     let mut command = Command::new(program);
     command
-        .args(SPAWNED)
         .args(daemon_args)
+        .env_clear()
+        .envs(env::vars_os().filter(|(variable, _)| is_kept(variable)))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

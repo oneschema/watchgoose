@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{
-    commands::Tool,
-    output::{Failure, Format, Output},
-};
+use super::output::{Failure, Format, Output};
 use crate::{
     cli::{
         daemon::DaemonOptions,
-        launch::{Location, load_config, spawn::spawn_args},
+        launch::{Location, load_config, spawn::daemon_args},
     },
     display::{
-        command_line::Shell,
         doctor::{
             Question, write_fixes, write_question, write_report, write_verbose_report,
         },
@@ -100,12 +96,11 @@ struct Doctor<'a> {
 
 impl Doctor<'_> {
     fn examine(&self) -> Result<Report, Failure> {
-        let options = DaemonOptions::default();
         let paths = within(self.limits.files, {
             let location = self.location.clone();
-            let options = options.clone();
             move || {
-                Ok::<_, String>((location.find_paths(&options)?, location.config_file()?))
+                let paths = location.find_paths(&DaemonOptions::default())?;
+                Ok::<_, String>((paths, location.config_file()?))
             }
         });
         let (paths, config_file) = self
@@ -119,12 +114,7 @@ impl Doctor<'_> {
         let examination = Examination {
             system_root: self.system_root.clone(),
             limits: self.limits,
-            spawn_args: spawn_args(
-                &self.location,
-                &paths,
-                &options,
-                config_file.as_deref(),
-            ),
+            daemon_args: daemon_args(&self.location, &paths, config_file.as_deref()),
             paths,
             config: self.runtime.block_on(config),
             names_socket: self.location.socket.is_some(),
@@ -133,9 +123,7 @@ impl Doctor<'_> {
     }
 
     fn reader(&self) -> Reader<'_> {
-        let shell =
-            Shell { socket: self.output.socket.as_ref(), home: self.home.as_ref() };
-        Reader { shell, clock: &self.clock }
+        Reader { shell: self.output.shell(self.home.as_ref()), clock: &self.clock }
     }
 
     fn show(&self, report: &Report) -> Result<(), Failure> {
@@ -163,8 +151,8 @@ impl Doctor<'_> {
             results.push(FixResult { check: check.clone(), change, outcome });
         }
         // <llm-prose>
-        // A failed fix can still have changed something, for example by stopping the
-        // daemon without starting it again.
+        // A failed fix can still have changed something, for example the file in
+        // `/etc/sysctl.d`, but not the limit itself.
         // </llm-prose>
         let is_changed = results.iter().any(|result| match result.outcome {
             FixOutcome::Fixed | FixOutcome::Failed(_) => true,
@@ -201,7 +189,7 @@ impl Doctor<'_> {
             Change::RaiseLimit(sysctl) if !sysctl.is_permitted(&self.system_root) => {
                 (Way::WithSudo, FixOutcome::LeftToAdministrator)
             }
-            Change::RaiseLimit(_) | Change::RestartDaemon(_) | Change::MakePrivate(_) => {
+            Change::RaiseLimit(_) | Change::MakePrivate(_) => {
                 (Way::Directly, FixOutcome::Declined)
             }
         };
@@ -214,11 +202,7 @@ impl Doctor<'_> {
         if !agrees_to_all && !ask()? {
             return Ok(refused);
         }
-        let applied = change.apply(&self.system_root, way, |instance| {
-            let tool = Tool::new(self.location.clone(), self.output.clone());
-            let restarted = tool.and_then(|tool| Ok(tool.launcher.restart(instance)?));
-            restarted.map_err(|failure| failure.message())
-        });
+        let applied = change.apply(&self.system_root, way);
         Ok(applied.map_or_else(FixOutcome::Failed, |()| FixOutcome::Fixed))
     }
 }

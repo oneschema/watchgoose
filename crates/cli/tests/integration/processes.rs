@@ -261,10 +261,10 @@ fn a_daemon_that_exits_stops_all_commands_at_once() {
 // </llm-prose>
 #[test]
 fn a_command_can_print_after_the_tool_that_started_the_daemon_has_exited() {
-    let dir = ToolDir::new();
+    let dir = ToolDir::started();
     let root = temp_root();
     fs::write(root.join("file"), "").expect("file written");
-    output(command(dir.path()).args(["--logfile=-", "watch"]).arg(&*root));
+    output(command(dir.path()).arg("watch").arg(&*root));
     let mut client = Client::connect(&socket(dir.path()));
     let runs = CommandRuns::new();
     let script = "echo hi; echo hi >&2; echo done > \"$0\"";

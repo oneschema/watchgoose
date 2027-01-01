@@ -14,9 +14,13 @@
 ✓ Project settings (~/dev/omicron): valid
 
 
-✓ These checks found no problems · 11 checks
+• 1 note · 11 checks
 
-✓ Daemon: not running, and starts when a program needs it
+• Daemon
+  The daemon is stopped, and only starts when you start it.
+  → To start it now, run:
+      watchy start
+
 ✓ Other daemons: none
 ✓ Directory for the daemon's files: only you can use it
 ✓ Saved watches: 1 directory

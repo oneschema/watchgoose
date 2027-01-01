@@ -146,7 +146,6 @@ impl From<Problem> for Finding {
 pub enum Fine {
     Running(ProcessId),
     RunningIncompatible,
-    NotRunning,
     SameVersion(String),
     NoDirectory,
     PrivateDirectory,
@@ -169,7 +168,6 @@ impl Fine {
         let text = match self {
             Self::Running(process) => return format!("running as process {process}"),
             Self::RunningIncompatible => "running",
-            Self::NotRunning => "not running, and starts when a program needs it",
             Self::SameVersion(version) => return format!("{version}, like this program"),
             Self::NoDirectory => {
                 "it doesn't exist, and watchy hasn't checked whether it can create it"

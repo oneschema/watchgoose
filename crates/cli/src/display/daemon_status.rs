@@ -21,40 +21,6 @@ use watchy_types::{
 
 const NARROWEST_TABLE: Columns = Columns(72);
 
-pub fn write_stopped_daemon(
-    out: &mut dyn fmt::Write,
-    socket: &PathBytes,
-    options: &Options<'_>,
-) -> fmt::Result {
-    let mut page = Page::new(out, options);
-    write_stopped_headline(&mut page)?;
-    let socket = Text::new()
-        .plain("Nothing answers at")
-        .word(Style::new(), page.path(socket))
-        .attached(Style::new(), ".");
-    page.line(Lead::indent(2), &socket)?;
-    let watch = page.watchy(&[Arg::Is("watch")]);
-    page.action(2, &format!("`{watch}` starts the daemon when it needs it."))?;
-    write_how_to_resume_triggers(&mut page, 2)
-}
-
-pub fn write_stopped_headline(page: &mut Page<'_>) -> fmt::Result {
-    let styles = page.styles();
-    let headline =
-        Text::new().words(styles.heading, "watchy").words(styles.note, "isn't running");
-    page.line(page.marked(0, Level::Note), &headline)
-}
-
-pub fn write_how_to_resume_triggers(page: &mut Page<'_>, indent: usize) -> fmt::Result {
-    let start = page.watchy(&[Arg::Is("start")]);
-    page.action(
-        indent,
-        &format!(
-            "Saved triggers need a running daemon. To resume them now, run `{start}`."
-        ),
-    )
-}
-
 pub fn write_daemon_status(
     out: &mut dyn fmt::Write,
     daemon: &DaemonStatus,

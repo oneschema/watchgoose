@@ -40,6 +40,7 @@ pub struct Shell<'a> {
     /// different daemon.
     // </llm-prose>
     pub socket: Option<&'a PathBytes>,
+    pub config_file: Option<&'a PathBytes>,
     pub home: Option<&'a PathBytes>,
 }
 
@@ -72,7 +73,19 @@ impl Shell<'_> {
     }
 
     pub fn restart(self) -> [CommandLine; 2] {
-        ["stop", "start"].map(|name| self.watchy(&[Arg::Is(name)]))
+        [self.watchy(&[Arg::Is("stop")]), self.start()]
+    }
+
+    // <llm-prose>
+    /// Use this instead of `watchy(&[Arg::Is("start")])`, which would leave out
+    /// `config_file`.
+    // </llm-prose>
+    pub fn start(self) -> CommandLine {
+        let mut args = vec![Arg::Is("start")];
+        if let Some(config_file) = self.config_file {
+            args.extend([Arg::Is("--config-file"), Arg::Path(config_file)]);
+        }
+        self.watchy(&args)
     }
 
     fn quote(self, path: &PathBytes) -> String {
@@ -158,7 +171,7 @@ mod tests {
     #[cfg(unix)]
     use std::process::Command;
 
-    const PLAIN: Shell<'_> = Shell { socket: None, home: None };
+    const PLAIN: Shell<'_> = Shell { socket: None, config_file: None, home: None };
 
     fn path(path: &[u8]) -> PathBytes {
         PathBytes(path.to_vec())
@@ -172,7 +185,7 @@ mod tests {
     #[test]
     fn a_shell_reads_the_path_that_is_meant() {
         let home = path(b"/home/me");
-        let shell = Shell { socket: None, home: Some(&home) };
+        let shell = Shell { socket: None, config_file: None, home: Some(&home) };
         for name in
             ["/home/me/dev", "/home/me/My Project", "/a'b", "/$(x);&|*?[a]\"\\", "/über"]
         {
@@ -196,7 +209,7 @@ mod tests {
     #[test]
     fn a_path_works_in_cmd_and_powershell() {
         let home = path(br"C:\Users\me");
-        let shell = Shell { socket: None, home: Some(&home) };
+        let shell = Shell { socket: None, config_file: None, home: Some(&home) };
         for (name, expected) in [
             (&br"C:\src"[..], r"C:\src"),
             (br"C:\Users\me\dev", r"C:\Users\me\dev"),
@@ -215,10 +228,15 @@ mod tests {
     #[test]
     fn the_socket_is_part_of_the_command() {
         let socket = path(b"/tmp/my sock");
-        let shell = Shell { socket: Some(&socket), home: None };
+        let shell = Shell { socket: Some(&socket), config_file: None, home: None };
         assert_eq!(
             shell.watchy(&[Arg::Is("stop")]).0,
             "watchy --socket '/tmp/my sock' stop"
+        );
+        let config_file = path(b"/my/config.toml");
+        assert_eq!(
+            Shell { config_file: Some(&config_file), ..shell }.start().0,
+            "watchy --socket '/tmp/my sock' start --config-file /my/config.toml"
         );
         assert_eq!(
             shell.watchman(&[Arg::Is("version")]).0,

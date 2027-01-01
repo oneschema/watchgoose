@@ -44,6 +44,7 @@ pub type SettingsFile = Option<ConfigFile>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
+    NotRunning,
     TriggersNeedDaemon,
     NotListening(Option<ProcessId>),
     Silent { why: String, process: Option<ProcessId> },
@@ -63,7 +64,6 @@ pub enum Problem {
     WatchesOfNewerVersion(NewerState),
     DamagedWatches(String),
     InvalidSettings(String),
-    CantStart(String),
     LostRestriction(String),
     SettingsChanged { file: SettingsFile, restart: Restart },
     OtherSettingsFile { used: SettingsFile, ours: SettingsFile, restart: Restart },
@@ -81,14 +81,15 @@ pub enum Problem {
 impl Problem {
     pub fn severity(&self) -> Severity {
         match self {
-            Self::TriggersNeedDaemon
+            Self::NotRunning
             | Self::OtherBuild { .. }
             | Self::OtherDaemon(_)
             | Self::LimitWasRaised { .. }
             | Self::NoWatchman
             | Self::RealWatchman(_)
             | Self::UnknownProgram { .. } => Severity::Note,
-            Self::OtherVersion { .. }
+            Self::TriggersNeedDaemon
+            | Self::OtherVersion { .. }
             | Self::ProgramReplaced(_)
             | Self::OthersCanRead(_)
             | Self::StateFileGone
@@ -110,7 +111,6 @@ impl Problem {
             | Self::WatchesOfNewerVersion(_)
             | Self::DamagedWatches(_)
             | Self::InvalidSettings(_)
-            | Self::CantStart(_)
             | Self::LimitReached(_) => Severity::Problem,
             Self::Directory { path: _, problem } => problem.severity(),
         }
@@ -118,9 +118,13 @@ impl Problem {
 
     pub fn describe(&self, reader: Reader<'_>) -> Description {
         let (what, meaning) = match self {
+            Self::NotRunning => (
+                "The daemon is stopped, and only starts when you start it.".to_owned(),
+                NO_ANSWERS,
+            ),
             Self::TriggersNeedDaemon => (
-                "The daemon is stopped. Saved triggers won't run until it starts.".to_owned(),
-                "They don't hear about changes until then.",
+                "The daemon is stopped, so your saved triggers don't run.".to_owned(),
+                "They miss what changes until you start it.",
             ),
             Self::NotListening(process) => (
                 format!(
@@ -203,7 +207,7 @@ impl Problem {
             ),
             Self::CantSave(warning) => (
                 format!("{warning}."),
-                "So `watchy doctor --fix` doesn't restart the daemon.",
+                "If the daemon ends now, your latest changes to them are lost.",
             ),
             Self::StateFileGone => (
                 "The file with your watches and triggers is gone.".to_owned(),
@@ -223,10 +227,6 @@ impl Problem {
             Self::InvalidSettings(error) => (
                 format!("Your settings can't be used: {error}."),
                 "A daemon that runs keeps its old settings, and a new one doesn't start.",
-            ),
-            Self::CantStart(why) => (
-                format!("{why}."),
-                "No daemon can start. If one is running, it can't be restarted.",
             ),
             Self::LostRestriction(lost) => (
                 format!("{lost}."),
@@ -282,8 +282,8 @@ impl Problem {
                      this program.",
                     reader.file(path)
                 ),
-                "Programs such as `jj` start the daemon with that build, and this program with \
-                 its own.",
+                "Programs such as `jj` use that build, which may not fit the daemon that this \
+                 program starts.",
             ),
             Self::OtherWatchy { first, this, is_daemon_running } => (
                 format!(
@@ -314,10 +314,9 @@ impl Problem {
     pub fn fix(&self, reader: Reader<'_>) -> Fix {
         let shell = reader.shell;
         match self {
-            Self::TriggersNeedDaemon => Fix::suggestion(
-                "To start it now, run:",
-                [shell.watchy(&[Arg::Is("start")])],
-            ),
+            Self::NotRunning | Self::TriggersNeedDaemon => {
+                Fix::suggestion("To start it now, run:", [shell.start()])
+            }
             Self::NotListening(process) | Self::Silent { why: _, process } => {
                 match process {
                     Some(process) if cfg!(unix) => Fix::suggestion(
@@ -392,9 +391,6 @@ impl Problem {
                  of a damaged list, with `.bad` added to its name.",
             ),
             Self::InvalidSettings(_) => Fix::advice("Correct the file."),
-            Self::CantStart(_) => {
-                Fix::advice("Correct the setting, or make the program executable.")
-            }
             Self::LostRestriction(_) => {
                 Fix::advice("Add the setting to your `config.toml`.")
             }

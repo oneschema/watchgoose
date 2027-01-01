@@ -164,11 +164,17 @@ fn a_client_that_only_stops_sending_gets_its_answer() {
 // the daemon didn't inherit the pipe.
 // </llm-prose>
 #[test]
-fn many_clients_that_start_at_once_share_one_daemon() {
+fn many_starts_at_once_share_one_daemon() {
     let dir = ToolDir::new();
     let pids: BTreeSet<u64> = thread::scope(|scope| {
-        let clients: Vec<_> =
-            (0..16).map(|_| scope.spawn(|| daemon_pid(dir.path()))).collect();
+        let clients: Vec<_> = (0..16)
+            .map(|_| {
+                scope.spawn(|| {
+                    output(watchy(dir.path()).arg("start"));
+                    daemon_pid(dir.path())
+                })
+            })
+            .collect();
         clients.into_iter().map(|c| c.join().expect("client finished")).collect()
     });
     assert_eq!(pids.len(), 1, "{pids:?}");
@@ -179,6 +185,7 @@ fn many_clients_that_start_at_once_share_one_daemon() {
     // </llm-prose>
     let root = temp_root();
     let clock = || {
+        output(watchy(dir.path()).arg("start"));
         output(command(dir.path()).arg("watch").arg(&*root));
         let answer = output(command(dir.path()).arg("clock").arg(&*root)).stdout;
         let answer: Value = serde_json::from_slice(&answer).expect("it is JSON");

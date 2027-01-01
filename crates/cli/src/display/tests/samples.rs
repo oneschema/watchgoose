@@ -166,7 +166,7 @@ pub fn options(width: Columns, home: Option<&PathBytes>) -> Options<'_> {
         styles: Styles::default(),
         symbols: Symbols::ASCII,
         width,
-        shell: Shell { socket: None, home },
+        shell: Shell { socket: None, config_file: None, home },
         clock: clock(),
         owner_names: owner_names(),
     }

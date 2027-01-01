@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{answer, parse};
+use super::{answer, parse, start_in_foreground};
 use crate::harness::{terminal::in_terminal, *};
 use serde_json::{Value, json};
-use std::{
-    fs::{self},
-    os::unix::fs::{PermissionsExt, symlink},
-    path::Path,
-    process::Command,
-};
+use std::{fs, os::unix::fs::symlink, path::Path, process::Command};
+use tempfile::TempDir;
 use watchy_types::daemon_status::DaemonStatus;
 
 fn installed() -> TempPath {
@@ -28,11 +24,11 @@ fn run_as(program: &Path, first_args: &[&str], dir: &Path) -> Command {
 #[test]
 fn a_symlink_called_watchman_is_watchman() {
     let bin = installed();
-    let dir = ToolDir::new();
+    let dir = ToolDir::started();
     let watchman = |args: &[&str]| {
         Outcome::of_success(run_as(&bin.join("watchman"), &[], dir.path()).args(args))
     };
-    assert_eq!(watchman(&[]), "", "it only starts the daemon");
+    assert_eq!(watchman(&[]), "", "it only connects");
     let answer: Value = parse(&watchman(&["get-sockname"]));
     assert_eq!(answer["sockname"], json!(socket(dir.path())), "{answer}");
     let version = Outcome::of_success(command(dir.path()).arg("--version"));
@@ -48,37 +44,55 @@ fn a_symlink_called_watchman_is_watchman() {
 #[test]
 fn a_daemon_starts_whatever_the_program_is_called() {
     let bin = installed();
-    for name in ["watchman", "watchman.exe", "watchy", "other"] {
+    let copy = |name: &str| {
         let program = bin.join(format!("only-{name}")).join(name);
         fs::create_dir(program.parent().expect("it has a parent")).expect("created");
         fs::copy(BINARY, &program).expect("program copied");
+        program
+    };
+    for name in ["watchman", "watchman.exe"] {
+        let dir = TempDir::new().expect("directory created");
+        let command = run_as(&copy(name), &[], dir.path());
+        Daemon::start_with(dir, command).stop();
+    }
+    for name in ["watchy", "other"] {
         let dir = ToolDir::new();
-        let first_args: &[&str] =
-            if name.starts_with("watchman") { &[] } else { &["watchman"] };
-        let mut command = run_as(&program, first_args, dir.path());
-        let answer: Value = parse(&Outcome::of_success(command.arg("get-sockname")));
-        assert_eq!(answer["sockname"], json!(socket(dir.path())), "{name}");
+        let mut command = run_as(&copy(name), &[], dir.path());
+        let answer: Value =
+            parse(&Outcome::of_success(command.args(["--json", "start"])));
+        let expected = json!({"socket": socket(dir.path()), "is_new": true});
+        assert_eq!(answer, expected, "{name}");
     }
 }
 
 #[test]
-fn a_program_that_starts_the_daemon_can_use_the_old_and_the_new_way() {
-    for start in ["--foreground \"$@\"", "\"$@\" --foreground", "daemon \"$@\""] {
+fn a_service_manager_can_use_the_old_and_the_new_way() {
+    for (first, last) in [
+        (Some("--foreground"), None),
+        (None, Some("--foreground")),
+        (Some("daemon"), None),
+    ] {
         let dir = ToolDir::new();
-        let program = dir.path().join("start");
-        let script = format!("#!/bin/sh\nexec '{BINARY}' {start} &\n");
-        fs::write(&program, script).expect("file written");
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o700))
-            .expect("mode set");
-        write_config(dir.path(), &format!("start-daemon-with = {}", json!(program)));
-        let started = answer(dir.path(), &["start"]);
-        let expected = json!({"socket": socket(dir.path()), "is_new": null});
-        assert_eq!(started, expected, "{start}");
-        answer(dir.path(), &["stop"]);
-        let answer = Outcome::of_success(command(dir.path()).arg("get-sockname"));
-        let answer: Value = parse(&answer);
-        assert_eq!(answer["sockname"], json!(socket(dir.path())), "{start}");
+        let mut command = run_as(Path::new(BINARY), first.as_slice(), dir.path());
+        let mut daemon = start_in_foreground(command.args(last), || {
+            let mut list = watchy(dir.path());
+            list.arg("list");
+            list
+        });
+        assert_eq!(answer(dir.path(), &["stop"]), json!({"was_running": true}));
+        let status = daemon.wait().expect("it is a child");
+        assert!(status.success(), "{first:?} {last:?}: {status}");
     }
+}
+
+#[test]
+fn a_daemon_in_the_foreground_takes_no_command() {
+    let dir = ToolDir::new();
+    for args in [&["--foreground", "version"][..], &["-f", "-j"]] {
+        let error = Outcome::of_failure(command(dir.path()).args(args), 1);
+        assert!(error.contains("so leave out the command"), "{args:?}: {error}");
+    }
+    assert!(!socket(dir.path()).exists());
 }
 
 #[test]

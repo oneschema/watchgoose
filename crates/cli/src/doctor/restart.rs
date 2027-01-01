@@ -1,33 +1,31 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
-    facts::{Daemon, DaemonProcess, Facts},
-    fix::{Change, Fix},
+    facts::{Daemon, Facts},
+    fix::Fix,
 };
 use crate::{display::command_line::Shell, registry::SavedPaths};
 use std::cmp::Ordering;
-use watchy_types::hello::{Incompatible, InstanceId};
+use watchy_types::hello::Incompatible;
 
 const UNKNOWN_ORDER: &str = "Watchy can't tell whether the daemon or this program is newer. If it's \
                              the daemon, use its program in place of this one. If it's this \
                              program,";
 
 // <llm-prose>
-/// Whether `--fix` can restart the daemon or what the user must do instead.
+/// How the user can restart the daemon, or what they must do first.
 ///
 /// All restart advice comes from this type so callers can't overlook obstacles to
 /// restarting.
 // </llm-prose>
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Restart {
-    Safe(InstanceId),
-    Manual(ManualRestart),
-    UnknownOrder(ManualRestart),
+    Possible,
+    UnknownOrder,
     WithOtherConfigFile,
     CantSave,
     WatchesOfNewerVersion,
     InvalidSettings,
-    CantStart(String),
     OlderProgram,
 }
 
@@ -40,22 +38,10 @@ impl Restart {
         if let Some(obstacle) = Self::find_obstacle(facts) {
             return obstacle;
         }
-        let process = facts.daemon.process();
-        let manual = if process.is_restartable {
-            ManualRestart::WithWatchy
-        } else {
-            ManualRestart::AsStarted
-        };
         match compare_versions(facts) {
-            Some(Ordering::Greater) => return Self::OlderProgram,
-            None if !process.was_replaced => return Self::UnknownOrder(manual),
-            Some(Ordering::Less | Ordering::Equal) | None => {}
-        }
-        match process {
-            DaemonProcess {
-                instance_id: Some(instance), is_restartable: true, ..
-            } => Self::Safe(instance),
-            DaemonProcess { .. } => Self::Manual(manual),
+            Some(Ordering::Greater) => Self::OlderProgram,
+            None if !facts.daemon.process().was_replaced => Self::UnknownOrder,
+            Some(Ordering::Less | Ordering::Equal) | None => Self::Possible,
         }
     }
 
@@ -73,19 +59,13 @@ impl Restart {
         if let Ok(Err(_)) = &facts.config {
             return Some(Self::InvalidSettings);
         }
-        match &facts.site_spawner {
-            Ok(Ok(())) => None,
-            Ok(Err(why)) | Err(why) => Some(Self::CantStart(why.clone())),
-        }
+        None
     }
 
     pub(super) fn fix(&self, shell: Shell<'_>) -> Fix {
         match self {
-            Self::Safe(instance) => {
-                Fix::Automatic(Change::RestartDaemon(instance.clone()))
-            }
-            Self::Manual(manual) => manual.fix("To fix this,", shell),
-            Self::UnknownOrder(manual) => manual.fix(UNKNOWN_ORDER, shell),
+            Self::Possible => restart("To fix this,", shell),
+            Self::UnknownOrder => restart(UNKNOWN_ORDER, shell),
             Self::WithOtherConfigFile => Fix::advice(
                 "If you don't want this, restart the daemon in the way that it was started, but \
                  with the right `--config-file`.",
@@ -103,10 +83,6 @@ impl Restart {
                 "No daemon can start with your settings. Correct them first, and then run \
                  `watchy doctor` again.",
             ),
-            Self::CantStart(why) => Fix::advice(format!(
-                "No daemon could start again: {why}. Correct that first, and then run `watchy \
-                 doctor` again."
-            )),
             Self::OlderProgram => {
                 Fix::advice("Update this program, or use the one that the daemon runs.")
             }
@@ -114,29 +90,14 @@ impl Restart {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ManualRestart {
-    WithWatchy,
-    // <llm-prose>
-    /// Using our commands on a daemon started another way could drop its options and lose
-    /// its watches.
-    // </llm-prose>
-    AsStarted,
-}
-
-impl ManualRestart {
-    fn fix(self, condition: &str, shell: Shell<'_>) -> Fix {
-        match self {
-            Self::WithWatchy => Fix::suggestion(
-                format!("{condition} restart the daemon:"),
-                shell.restart(),
-            ),
-            Self::AsStarted => Fix::advice(format!(
-                "{condition} restart the daemon in the way that it was started, for example with \
-                 your service manager."
-            )),
-        }
-    }
+fn restart(condition: &str, shell: Shell<'_>) -> Fix {
+    Fix::suggestion(
+        format!(
+            "{condition} restart the daemon. If a service manager runs it, restart it there. \
+             Otherwise, run:"
+        ),
+        shell.restart(),
+    )
 }
 
 // <llm-prose>

@@ -6,7 +6,7 @@ use crate::{
     commands::{Command, Protocol},
     error::CommandError,
     peer::Client,
-    session::{Mode, Reply, Session, response},
+    session::{Reply, Session, response},
     utf8::AcceptedStrings,
     value::Value,
 };
@@ -22,10 +22,7 @@ pub async fn hello(session: &mut Session, args: &[Value]) -> Result<Reply, Comma
     if args.len() > 1 {
         return Err(CommandError::validation("too many arguments for 'watchy-hello'"));
     }
-    let start = match &session.host.mode {
-        Mode::Daemon { start, .. } => start.clone(),
-        Mode::CommandLine => return Err(CommandError::not_a_daemon()),
-    };
+    let start = session.host.start.clone();
     let root = root_directory()
         .map_err(|error| CommandError::failed(format!("can't look at /: {error}")))?;
     typed(&HelloAnswer {
@@ -46,7 +43,6 @@ pub async fn hello(session: &mut Session, args: &[Value]) -> Result<Reply, Comma
 /// a duplicate `instance_id` doesn't identify one instance.
 // </llm-prose>
 pub fn refuse_if_replaced(request: &Value, session: &Session) -> Option<Reply> {
-    let Mode::Daemon { start, .. } = &session.host.mode else { return None };
     match session.peer.client {
         Client::Owner => {}
         Client::OtherUser => return None,
@@ -56,7 +52,7 @@ pub fn refuse_if_replaced(request: &Value, session: &Session) -> Option<Reply> {
     }
     let args = request.as_array()?;
     args.first()?.as_str().filter(|name| name.starts_with("watchy-"))?;
-    let InstanceId(ours) = &start.instance_id;
+    let InstanceId(ours) = &session.host.start.instance_id;
     let asked = args.get(1)?.as_object()?.get("instance_id")?.as_str()?;
     if asked == ours {
         return None;

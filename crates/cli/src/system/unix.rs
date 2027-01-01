@@ -18,7 +18,7 @@ mod terminal;
 
 pub use background::{
     exit_after, give_up_inherited_files, leave_terminal, open_log, open_null,
-    priority_problem, raise_file_limit, redirect_output, signal_of, spawn_in_background,
+    priority_problem, raise_file_limit, redirect_output, spawn_in_background,
     stop_sharing_handles,
 };
 pub use command::{

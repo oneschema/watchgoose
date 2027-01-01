@@ -1,21 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 
-mod site_spawner;
 pub mod spawn;
 
 use super::daemon::DaemonOptions;
 use crate::{
-    commands::server::{CONFIG_FIELD, ONLY_IF_SAVED},
+    commands::server::CONFIG_FIELD,
     conversation::{Conversation, JSON, request},
     conversions,
     display::{
-        command_line::{Arg, Shell},
+        command_line::{CommandLine, Shell},
         human::in_parentheses,
     },
     lock::{LockError, LockOwner},
     old_config::OldFile,
     paths::{DefaultFiles, LogTarget, PathOptions, Paths},
-    registry::NewerState,
     system::{
         StoppingProcess, ToolStream, Warn, canonicalize, check_vantage, connect,
         is_not_running, lock_path, open_and_lock, stop_sharing_handles,
@@ -23,7 +21,6 @@ use crate::{
     user_config::{self, UserConfig},
     value::Value,
 };
-use site_spawner::run_site_spawner;
 use spawn::{Spawned, daemon_args, spawn_daemon};
 use std::{
     fs, io,
@@ -34,7 +31,7 @@ use std::{
 };
 use thiserror::Error;
 use watchy_sys::absolute;
-use watchy_types::{hello::InstanceId, units::ProcessId};
+use watchy_types::units::ProcessId;
 
 const SPAWN_TIMEOUT: Duration = Duration::from_secs(20);
 const STOP_TIMEOUT: Duration = Duration::from_secs(60);
@@ -86,6 +83,8 @@ pub fn load_config(path: Option<&Path>) -> Result<Arc<UserConfig>, String> {
 
 #[derive(Debug, Error)]
 pub enum LaunchError {
+    #[error("watchy isn't running. Run `{start}`, then try again")]
+    NotRunning { start: CommandLine },
     #[error(
         "can't connect to the daemon on {}: {error}{}",
         socket.display(),
@@ -102,22 +101,10 @@ impl From<String> for LaunchError {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SiteSpawner {
-    AsConfigured,
-    Ignored,
-}
-
 #[derive(Debug)]
 pub struct Started {
     pub stream: ToolStream,
-    pub is_new: Option<bool>,
-}
-
-#[derive(Debug)]
-pub enum Connection {
-    Running(ToolStream),
-    NotRunning(io::Error),
+    pub is_new: bool,
 }
 
 #[derive(Debug)]
@@ -137,8 +124,6 @@ impl Stopping {
 
 pub struct Launcher {
     location: Location,
-    options: DaemonOptions,
-    site_spawner: SiteSpawner,
     warn: Warn,
     pub paths: Paths,
     config_file: Option<PathBuf>,
@@ -146,19 +131,14 @@ pub struct Launcher {
 }
 
 impl Launcher {
-    pub fn new(
-        location: Location,
-        options: DaemonOptions,
-        site_spawner: SiteSpawner,
-        warn: Warn,
-    ) -> Result<Self, String> {
+    pub fn new(location: Location, warn: Warn) -> Result<Self, String> {
         let config_file = location.config_file()?;
         let config = load_config(config_file.as_deref());
-        let paths = location.paths(&options)?;
-        Ok(Self { location, options, site_spawner, warn, paths, config_file, config })
+        let paths = location.paths(&DaemonOptions::default())?;
+        Ok(Self { location, warn, paths, config_file, config })
     }
 
-    pub fn connect(&self) -> Result<Connection, LaunchError> {
+    pub fn connect(&self) -> Result<ToolStream, LaunchError> {
         match connect(&self.paths.socket) {
             Ok(stream) => {
                 if let Err(error) = &self.config {
@@ -167,24 +147,31 @@ impl Launcher {
                          start until this is fixed:\n{error}"
                     ));
                 }
-                Ok(Connection::Running(stream))
+                Ok(stream)
             }
-            Err(error) if is_not_running(&error) => Ok(Connection::NotRunning(error)),
+            Err(error) if is_not_running(&error) => {
+                let socket = conversions::path(&self.paths.socket);
+                let config_file = self.config_file.as_deref().map(conversions::path);
+                let shell = Shell {
+                    socket: self.location.socket.is_some().then_some(&socket),
+                    config_file: config_file
+                        .as_ref()
+                        .filter(|_| self.location.config_file.is_some()),
+                    home: None,
+                };
+                Err(LaunchError::NotRunning { start: shell.start() })
+            }
             Err(error) => Err(self.cannot_connect(error, None)),
         }
     }
 
-    pub fn cannot_connect(
-        &self,
-        error: io::Error,
-        reason: Option<String>,
-    ) -> LaunchError {
+    fn cannot_connect(&self, error: io::Error, reason: Option<String>) -> LaunchError {
         LaunchError::CannotConnect { socket: self.paths.socket.clone(), error, reason }
     }
 
     // <llm-prose>
     /// A new daemon exits immediately if another holds the lock, which can happen while
-    /// another client is starting one or an old one is shutting down, so we retry.
+    /// another `watchy start` is starting one or an old one is shutting down, so we retry.
     // </llm-prose>
     pub fn start(&self) -> Result<Started, LaunchError> {
         let config = &**self.config.as_ref().map_err(Clone::clone)?;
@@ -203,38 +190,13 @@ impl Launcher {
         self.paths.create_dir().map_err(|error| error.to_string())?;
         let deadline = Instant::now() + SPAWN_TIMEOUT;
         let mut retry = FIRST_RETRY;
-        let site_spawner = match self.site_spawner {
-            SiteSpawner::AsConfigured => config.start_daemon_with.as_deref(),
-            SiteSpawner::Ignored => None,
-        };
-        let daemon_args = &daemon_args(
-            &self.location,
-            &self.paths,
-            &self.options,
-            self.config_file.as_deref(),
-        );
-        if let Some(spawner) = site_spawner {
-            // <llm-prose>
-            // We don't see errors from a daemon started by `start-daemon-with`, so we
-            // check here for a state file that this version can't read because a newer
-            // version of watchy wrote it.
-            // </llm-prose>
-            if !self.options.no_save_state {
-                NewerState::check(&self.paths.state_file)
-                    .map_err(|error| error.to_string())?;
-            }
-            run_site_spawner(spawner, daemon_args, deadline)?;
-        }
+        let daemon_args =
+            &daemon_args(&self.location, &self.paths, self.config_file.as_deref());
         loop {
-            let spawned = match site_spawner {
-                Some(_) => Spawned::Started,
-                None => spawn_daemon(daemon_args, &self.paths.log, deadline),
-            };
+            let spawned = spawn_daemon(daemon_args, &self.paths.log, deadline);
             let error = match connect(&self.paths.socket) {
                 Ok(stream) => {
-                    let is_new =
-                        site_spawner.is_none().then(|| spawned == Spawned::Started);
-                    return Ok(Started { stream, is_new });
+                    return Ok(Started { stream, is_new: spawned == Spawned::Started });
                 }
                 Err(error) => error,
             };
@@ -258,23 +220,10 @@ impl Launcher {
     }
 
     // <llm-prose>
-    /// Stops only `instance`, and only if it can save its watches for the next daemon.
-    /// The daemon checks that during shutdown because asking beforehand could fail or go
-    /// stale by the time it stops.
-    // </llm-prose>
-    pub fn restart(&self, instance: &InstanceId) -> Result<(), LaunchError> {
-        let config = self.config.as_ref().map_err(Clone::clone)?;
-        config.check_site_spawner()?;
-        NewerState::check(&self.paths.state_file).map_err(|error| error.to_string())?;
-        self.stop(Some(instance))?;
-        self.start().map(drop)
-    }
-
-    // <llm-prose>
     /// A daemon holding the lock without listening is starting or stopping, so we retry
     /// until we can tell it to stop or the lock is free.
     // </llm-prose>
-    pub fn stop(&self, restarted: Option<&InstanceId>) -> Result<bool, LaunchError> {
+    pub fn stop(&self) -> Result<bool, LaunchError> {
         let deadline = Instant::now() + STOP_TIMEOUT;
         let mut retry = FIRST_RETRY;
         let mut was_running = false;
@@ -284,7 +233,7 @@ impl Launcher {
                 match connect(&self.paths.socket) {
                     Ok(stream) => {
                         was_running = true;
-                        stopping = self.shut_down(&stream, restarted)?;
+                        stopping = self.shut_down(&stream)?;
                     }
                     Err(error) if is_not_running(&error) => {}
                     Err(error) => return Err(self.cannot_connect(error, None)),
@@ -322,11 +271,7 @@ impl Launcher {
     /// `Ok(None)` means the daemon didn't answer, most likely because it is already
     /// exiting.
     // </llm-prose>
-    fn shut_down(
-        &self,
-        stream: &ToolStream,
-        restarted: Option<&InstanceId>,
-    ) -> Result<Option<Stopping>, String> {
+    fn shut_down(&self, stream: &ToolStream) -> Result<Option<Stopping>, String> {
         let mut conversation = Conversation::new(stream);
         let Ok(answer) = conversation.exchange(&request("get-pid", &[]), JSON) else {
             return Ok(None);
@@ -338,13 +283,6 @@ impl Launcher {
             error.unwrap_or("the daemon didn't send its process ID").to_owned()
         })?;
         let process = ProcessId(process);
-        if let Some(wanted) = restarted
-            && conversation.instance_id(JSON)?.as_ref() != Some(wanted)
-        {
-            return Err(format!(
-                "another daemon is running now, as process {process}, so it wasn't stopped"
-            ));
-        }
         let stopping = Stopping {
             id: process,
             process: StoppingProcess::open(process)
@@ -356,9 +294,7 @@ impl Launcher {
                 })
                 .ok(),
         };
-        let only_if_saved = Value::object([(ONLY_IF_SAVED, Value::Bool(true))]);
-        let options = restarted.map(|_| only_if_saved);
-        let stop = request("shutdown-server", options.as_slice());
+        let stop = request("shutdown-server", &[]);
         let answer = conversation.exchange(&stop, JSON).unwrap_or(Value::Null);
         if let Some(error) = answer.get("error").and_then(Value::as_str) {
             return Err(error.to_owned());
@@ -426,15 +362,13 @@ fn warn_about_other_settings(used: &Path, ours: &Path, warn: Warn) {
         return;
     }
     let ours_as_word = conversions::path(ours);
-    let start = [Arg::Is("start"), Arg::Is("--config-file"), Arg::Path(&ours_as_word)];
-    let shell = Shell { socket: None, home: None };
+    let shell = Shell { socket: None, config_file: Some(&ours_as_word), home: None };
+    let [stop, start] = shell.restart();
     warn(&format!(
         "the daemon has its settings from {}, but for this command they are in {}. To use the \
-         second file, run `{}`, and then `{}`. If something else starts your daemon, such as \
+         second file, run `{stop}`, and then `{start}`. If something else starts your daemon, such as \
          systemd, add the option `--config-file` there",
         used.display(),
         ours.display(),
-        shell.watchy(&[Arg::Is("stop")]),
-        shell.watchy(&start),
     ));
 }

@@ -22,7 +22,6 @@ pub fn daemon_config(user: &UserConfig, accepted: AcceptedStrings) -> DaemonConf
         idle_timeout,
         always_crawl,
         max_open_directories,
-        start_daemon_with,
     } = user;
     DaemonConfig {
         file: path.as_deref().map(|path| ConfigFile {
@@ -52,11 +51,7 @@ pub fn daemon_config(user: &UserConfig, accepted: AcceptedStrings) -> DaemonConf
                 only_watch_directories_with.clone(),
             ),
             settle_ms: user_setting(user, "settle", (*settle).into()),
-            start_daemon_with: user_setting(
-                user,
-                "start-daemon-with",
-                start_daemon_with.as_deref().map(conversions::path),
-            ),
+            start_daemon_with: Setting { value: None, source: SettingSource::Default },
         },
     }
 }

@@ -106,7 +106,10 @@ impl<'a> DaemonClient<'a> {
         match incompatible.remedy() {
             Remedy::RestartDaemon => {
                 let [stop, start] = self.shell.restart();
-                format!("{incompatible}: run `{stop}`, and then `{start}`")
+                format!(
+                    "{incompatible}: run `{stop}`, and then `{start}`. If a service manager runs \
+                     your daemon, restart it there instead"
+                )
             }
             Remedy::UpdateProgram => incompatible.to_string(),
         }

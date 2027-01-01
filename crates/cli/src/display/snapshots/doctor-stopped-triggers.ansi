@@ -1,6 +1,7 @@
-[34;1m•[0m [34;1m1 note[0m · [2m11 checks[0m
+[33;1m▲[0m [33;1m1 warning[0m · [2m11 checks[0m
 
-[34;1m•[0m [1mDaemon[0m
-  The daemon is stopped. Saved triggers won't run until it starts.
+[33;1m▲[0m [1mDaemon[0m
+  The daemon is stopped, so your saved triggers don't run.
+  They miss what changes until you start it.
   [36;1m→[0m To start it now, run:
       [36mwatchy start[0m

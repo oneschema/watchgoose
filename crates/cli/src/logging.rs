@@ -109,14 +109,6 @@ impl Threshold {
             _ => None,
         }
     }
-
-    pub fn number(self) -> i32 {
-        match self {
-            Self::Off => 0,
-            Self::Errors => 1,
-            Self::Everything => 2,
-        }
-    }
 }
 
 #[derive(Clone, Debug)]

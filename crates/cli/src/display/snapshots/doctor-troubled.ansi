@@ -13,7 +13,10 @@
 [33;1m▲[0m [1mVersion of the daemon[0m
   The daemon is watchy 0.0.9, and this program is watchy 0.1.0.
   What has changed in the newer version isn't in both of them yet.
-  [36;1m→[0m Watchy can restart the daemon, which keeps all watches.
+  [36;1m→[0m To fix this, restart the daemon. If a service manager runs it, restart it
+    there. Otherwise, run:
+      [36mwatchy stop[0m
+      [36mwatchy start[0m
 
 [33;1m▲[0m [1mUnreadable parts[0m
   Watchy can't read 1 path in ~/dev/illumos-gate.
@@ -23,4 +26,4 @@
     changes in them are never reported. To see examples, run:
       [36mwatchy root-status ~/dev/illumos-gate[0m
 
-[36;1m→[0m To fix 2 of these 3, run [36mwatchy doctor --fix[0m.
+[36;1m→[0m To fix 1 of these 3, run [36mwatchy doctor --fix[0m.

@@ -16,6 +16,7 @@ mod id;
 mod repository;
 mod tree;
 
+pub use command::LOCAL_VARIABLES;
 pub use compare::{Comparer, Comparison, Differences};
 pub use error::ScmError;
 pub use id::{CommitId, InvalidRevision, Revision};

@@ -111,7 +111,6 @@ impl Session {
     pub async fn root_in_time(
         &self,
         args: &[Value],
-        if_not_watched: IfNotWatched,
         options: Option<&Value>,
     ) -> Result<RootInUse, CommandError> {
         let options = options.and_then(Value::as_object);
@@ -123,7 +122,7 @@ impl Session {
         let timeout = timeout.and_then(Value::as_unsigned).filter(|ms| *ms > 0);
         let timeout = timeout.map_or(DEFAULT_SYNC_TIMEOUT, Duration::from_millis);
         let left = timeout.saturating_sub(self.caller.asked.elapsed());
-        let root = time::timeout(left, self.root(args, if_not_watched)).await;
+        let root = time::timeout(left, self.root(args, IfNotWatched::Fail)).await;
         root.unwrap_or_else(|_| {
             let error = SyncError::TimedOut(timeout);
             Err(CommandError::query_exec(format!("synchronization failed: {error}")))
@@ -195,10 +194,7 @@ impl Session {
     }
 
     pub async fn set_log_threshold(&self, threshold: Threshold) {
-        let log = match &self.host.mode {
-            Mode::Daemon { log, .. } => log,
-            Mode::CommandLine => return,
-        };
+        let log = &self.host.log;
         match threshold {
             Threshold::Off => log.unsubscribe(self.id).await,
             Threshold::Errors | Threshold::Everything => {
@@ -261,10 +257,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        match &self.host.mode {
-            Mode::Daemon { log, .. } => log.forget(self.id),
-            Mode::CommandLine => {}
-        }
+        self.host.log.forget(self.id);
         // <llm-prose>
         // We clear our subscriptions before draining `self.states`, so they don't hear
         // those states end.
@@ -284,20 +277,17 @@ impl Drop for Session {
 pub struct Host {
     pub environment: Arc<Environment>,
     pub registry: Registry,
-    pub log: LogTarget,
-    pub mode: Mode,
+    pub log: Log,
+    pub log_target: LogTarget,
+    pub stop: StopRequest,
+    pub clients: ClientList,
+    pub start: DaemonStart,
 }
 
 #[derive(Debug)]
 pub struct Lease {
     pub root: RootInUse,
     pub version: ProtocolVersion,
-}
-
-#[derive(Clone, Debug)]
-pub enum Mode {
-    Daemon { stop: StopRequest, log: Log, clients: ClientList, start: DaemonStart },
-    CommandLine,
 }
 
 #[derive(Clone, Debug)]
@@ -330,10 +320,13 @@ impl Reply {
         }
     }
 
+    #[cfg(test)]
     pub fn into_messages(self) -> Vec<Object> {
         match self {
             Self::Messages(messages) => messages,
-            Self::Encoded(_) => panic!("only a daemon runs the native commands"),
+            Self::Encoded(_) => {
+                panic!("the answers of native commands are encoded already")
+            }
         }
     }
 }

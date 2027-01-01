@@ -22,6 +22,7 @@ use std::{
 };
 use thiserror::Error;
 use watchy::view::Tick;
+use watchy_scm::LOCAL_VARIABLES;
 
 impl TriggerSpec {
     pub(super) fn prepare(
@@ -108,6 +109,9 @@ impl TriggerSpec {
             .env("WATCHMAN_SOCK", socket)
             .env("WATCHMAN_TRIGGER", self.name.to_string())
             .env("WATCHMAN_CLOCK", clock.to_string());
+        for variable in LOCAL_VARIABLES {
+            command.env_remove(variable);
+        }
         // <llm-prose>
         // The daemon may have inherited `WATCHMAN_*` variables or `WATCHY_WARNING` (for
         // example, if a trigger's command started it), so we clear any of them that

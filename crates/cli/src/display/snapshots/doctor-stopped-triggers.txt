@@ -1,6 +1,7 @@
-• 1 note · 11 checks
+▲ 1 warning · 11 checks
 
-• Daemon
-  The daemon is stopped. Saved triggers won't run until it starts.
+▲ Daemon
+  The daemon is stopped, so your saved triggers don't run.
+  They miss what changes until you start it.
   → To start it now, run:
       watchy start

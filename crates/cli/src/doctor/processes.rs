@@ -14,7 +14,7 @@ use watchy_types::units::ProcessId;
 const DELETED: &str = " (deleted)";
 
 impl DaemonProcess {
-    pub fn look(id: ProcessId, spawn_args: &[OsString]) -> Self {
+    pub fn look(id: ProcessId, daemon_args: &[OsString]) -> Self {
         let process = Path::new("/proc").join(id.to_string());
         // <llm-prose>
         // Paths in another namespace, such as a container, mean something different here,
@@ -26,8 +26,8 @@ impl DaemonProcess {
         let program = fs::read_link(process.join("exe"));
         let was_replaced = program.is_ok_and(|program| is_deleted(&program));
         let args = args_of_daemon(&process);
-        let is_restartable = args.is_some_and(|args| args == spawn_args);
-        Self { id: Some(id), instance_id: None, was_replaced, is_restartable }
+        let has_our_args = args.is_some_and(|args| args == daemon_args);
+        Self { id: Some(id), was_replaced, has_our_args }
     }
 }
 

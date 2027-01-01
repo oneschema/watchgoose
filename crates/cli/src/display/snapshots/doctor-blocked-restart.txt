@@ -10,19 +10,3 @@
   build, program file modified 2026-12-29 16:20:00).
   → No daemon can start with your settings. Correct them first, and then run
     `watchy doctor` again.
-
-
-✗ 1 problem · 12 checks
-
-✗ Your settings
-  `start-daemon-with` in /home/user/.config/watchy/config.toml names /x, which
-  isn't a program that you can run.
-  No daemon can start. If one is running, it can't be restarted.
-  → Correct the setting, or make the program executable.
-
-• Version of the daemon
-  The daemon is watchy 0.1.0, and this program is watchy 0.1.0 (development
-  build, program file modified 2026-12-29 16:20:00).
-  → No daemon could start again: `start-daemon-with` in
-    /home/user/.config/watchy/config.toml names /x, which isn't a program that
-    you can run. Correct that first, and then run `watchy doctor` again.

@@ -9,6 +9,7 @@ use std::{
     io::{Read, Write},
     net::Shutdown,
     path::Path,
+    process::Output,
 };
 use watchy_types::{hello::HelloAnswer, version::ProtocolVersion};
 
@@ -294,11 +295,6 @@ fn a_request_with_a_key_twice_is_refused() {
             ),
             "unless_covered",
         ),
-        (
-            r#"["shutdown-server", {"only_if_saved": false, "only_if_saved": false}]"#
-                .to_owned(),
-            "only_if_saved",
-        ),
     ] {
         let answer = client.exchange_text(&format!("{request}\n"));
         let answer: Value = serde_json::from_str(&answer).expect("the answer is JSON");
@@ -337,14 +333,10 @@ fn a_request_with_two_instance_ids_isnt_for_another_instance() {
 #[test]
 fn the_tool_refuses_a_key_twice_before_it_does_anything() {
     let dir = ToolDir::new();
-    let input = dir.path().join("request");
     let json = br#"["watch", "/no such directory", {"a": 1, "a": 1}]"#.to_vec();
     let [v1, v2] = in_both_versions(&("watch", "/no such directory", Twice("a", 1)));
     for (request, start) in [(json, None), (v1, Some(V1_START)), (v2, Some(V2_START))] {
-        fs::write(&input, &request).expect("request written");
-        let input = File::open(&input).expect("the file is there");
-        let mut tool = command(dir.path());
-        let output = tool.arg("-j").stdin(input).output().expect("command ran");
+        let output = run_request(dir.path(), &[], &request);
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         if let Some(start) = start {
             assert_refused_in_bser(&output.stdout, start, "a");
@@ -359,12 +351,16 @@ fn the_tool_refuses_a_key_twice_before_it_does_anything() {
     }
 }
 
-fn run_json_command(dir: &Path, args: &[&str], request: &[u8]) -> (Option<i32>, Value) {
+fn run_request(dir: &Path, args: &[&str], request: &[u8]) -> Output {
     let input = dir.join("request");
     fs::write(&input, request).expect("request written");
     let input = File::open(&input).expect("the file is there");
     let output = command(dir).args(args).arg("-j").stdin(input).output();
-    let output = output.expect("command ran");
+    output.expect("command ran")
+}
+
+fn run_json_command(dir: &Path, args: &[&str], request: &[u8]) -> (Option<i32>, Value) {
+    let output = run_request(dir, args, request);
     let answer = serde_json::from_slice(&output.stdout);
     let answer = answer.unwrap_or_else(|error| panic!("{error}: {output:?}"));
     (output.status.code(), answer)
@@ -382,62 +378,61 @@ fn the_tool_checks_its_input_first_and_always_answers_in_the_same_form() {
     }
 }
 
+#[test]
+fn without_a_daemon_every_command_gets_the_same_answer() {
+    let dir = ToolDir::new();
+    let error = "watchy isn't running. Run `watchy start`, then try again";
+    let expected = json!({"version": "2026.12.14.00", "error": error});
+    let requests: [&[&str]; 10] = [
+        &["get-sockname"],
+        &["--no-spawn", "get-sockname"],
+        &["--no-spawn", "--no-local", "version"],
+        &["--no-site-spawner", "watch-list"],
+        &["-S", "query", "/", "{}"],
+        &["--persistent", "log-level", "debug"],
+        &["shutdown-server"],
+        &["daemon-status"],
+        &["no-such-command"],
+        &[],
+    ];
+    for args in requests {
+        let mut tool = command(dir.path());
+        let answer = Outcome::of(tool.args(args).env("WATCHMAN_NO_SPAWN", "1"));
+        assert_eq!((answer.code, &*answer.stderr), (Some(1), ""), "{args:?}");
+        let answer: Value = serde_json::from_str(&answer.stdout).expect("it is JSON");
+        assert_eq!(answer, expected, "{args:?}");
+    }
+    let (code, answer) = run_json_command(dir.path(), &[], br#"["get-sockname"]"#);
+    assert_eq!((code, answer), (Some(1), expected.clone()));
+
+    let [v1, v2] = in_both_versions(&["get-sockname"]);
+    for (request, start) in [(v1, V1_START), (v2, V2_START)] {
+        let output = run_request(dir.path(), &[], &request);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.starts_with(start), "{output:?}");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(text.contains(error) && !text.contains("sockname"), "{text:?}");
+        if start == V2_START {
+            let answer = serde_bser::from_slice::<Value>(&output.stdout);
+            assert_eq!(answer.expect("it is BSER"), expected);
+        }
+    }
+    assert!(!socket(dir.path()).exists(), "no daemon was started");
+}
+
 // --- shutdown-server ---
 
 #[test]
-fn only_the_known_forms_of_shutdown_server_stop_the_daemon() {
-    let mut daemon = Daemon::start();
-    let mut client = daemon.connect();
-    for (args, problem) in [
-        (json!([{}]), "the object has no option"),
-        (json!([{"only_if_save": true}]), "unknown option 'only_if_save'"),
-        (json!([{"only_if_saved": true, "now": true}]), "unknown option 'now'"),
-        (json!([{"only_if_saved": 1}]), "'only_if_saved' must be true or false"),
-        (json!([{"only_if_saved": null}]), "'only_if_saved' must be true or false"),
-        (json!([null]), "the options must be an object"),
-        (json!([[true]]), "the options must be an object"),
-        (json!(["only_if_saved"]), "the options must be an object"),
-        (json!([{"only_if_saved": true}, {}]), "too many arguments"),
-    ] {
-        let mut request = vec![json!("shutdown-server")];
-        request.extend(args.as_array().expect("it is a list").iter().cloned());
-        let answer = client.send(&json!(request));
-        let expected = format!(
-            "watchman::CommandValidationError: failed to validate command: invalid options \
-             for 'shutdown-server': {problem}. Send {{\"only_if_saved\": true}}, \
-             {{\"only_if_saved\": false}} or no options"
-        );
-        assert_eq!(error_in(&answer), expected, "{args}");
-    }
-    let answer = client.send(&json!(["version"]));
-    assert_eq!(answer.get("error"), None, "the daemon goes on: {answer}");
-
-    for request in [
-        json!(["shutdown-server"]),
-        json!(["shutdown-server", {"only_if_saved": false}]),
-        json!(["shutdown-server", {"only_if_saved": true}]),
-    ] {
-        let answer = daemon.connect().send(&request);
-        assert_eq!(answer["shutdown-server"], json!(true), "{answer}");
-        assert!(!socket(daemon.dir.path()).exists(), "{request}");
-        daemon = Daemon::start_in(daemon.stop());
-    }
-}
-
-#[test]
-fn the_tool_only_sends_the_known_forms_of_shutdown_server() {
-    let dir = ToolDir::new();
-    let request = br#"["shutdown-server", {"only_if_save": true}]"#;
-    let (code, answer) = run_json_command(dir.path(), &[], request);
-    assert_eq!(code, Some(1), "{answer}");
-    assert!(error_in(&answer).contains("unknown option 'only_if_save'"), "{answer}");
-    assert_eq!(answer["cli_validated"], json!(true));
-    assert!(!socket(dir.path()).exists(), "no daemon is started");
-
+fn shutdown_server_takes_no_arguments() {
     let daemon = Daemon::start();
-    let request = br#"["shutdown-server", {"only_if_saved": true}]"#;
-    let (code, answer) = run_json_command(daemon.dir.path(), &[], request);
-    assert_eq!(code, Some(0), "{answer}");
+    let mut client = daemon.connect();
+    for argument in [json!({}), json!({"only_if_saved": true}), json!(null)] {
+        let answer = client.send(&json!(["shutdown-server", argument]));
+        let expected = "wrong number of arguments to 'shutdown-server'";
+        assert_eq!(error_in(&answer), expected, "{argument}");
+    }
+    let answer = client.send(&json!(["shutdown-server"]));
     assert_eq!(answer["shutdown-server"], json!(true), "{answer}");
+    assert!(!socket(daemon.dir.path()).exists());
     daemon.stop();
 }

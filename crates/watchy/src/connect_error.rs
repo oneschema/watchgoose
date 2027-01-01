@@ -14,7 +14,7 @@ pub enum ConnectError {
     /// on `PATH`.
     // </llm-prose>
     #[error(
-        "can't run `watchy`, which finds and starts the daemon: {reason}; install it with \
+        "can't run `watchy`, which finds the daemon: {reason}; install it with \
          `cargo install --locked watchy-cli`, or add its directory to PATH"
     )]
     NoProgram { reason: String },
@@ -25,10 +25,13 @@ pub enum ConnectError {
     #[error("the program `watchy` failed: {reason}")]
     ProgramFailed { reason: String },
     // <llm-prose>
-    /// Nothing is listening on the socket. You normally see this only from `connect_to`
-    /// and `connect_with(StartDaemon::Never)`, because neither starts a daemon.
+    /// Nothing is listening on the socket.
     // </llm-prose>
-    #[error("no daemon is running on {}", socket.display())]
+    #[error(
+        "watchy isn't running on {}. Run `watchy start` (with `--socket` if that isn't its default \
+         socket), then try again",
+        socket.display()
+    )]
     NotRunning { socket: PathBuf },
     // <llm-prose>
     /// Watchy couldn't verify that the daemon belongs to you, for example because another
@@ -42,8 +45,8 @@ pub enum ConnectError {
     /// For example, they may share no protocol version or come from different development
     /// builds of watchy, in which case `reason` says what to update or restart. Another
     /// program can also be listening on the socket, and then `reason` contains its
-    /// answer. Run `watchy stop` to stop the daemon, and the next `connect` starts the
-    /// installed one.
+    /// answer. To replace the daemon with the installed one, run `watchy stop` and
+    /// then `watchy start`.
     // </llm-prose>
     #[error("can't use the daemon on {}: {reason}", socket.display())]
     Incompatible { socket: PathBuf, reason: String },

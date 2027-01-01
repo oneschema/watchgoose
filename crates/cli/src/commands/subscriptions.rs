@@ -33,7 +33,7 @@ async fn subscribe(session: &mut Session, args: &[Value]) -> Result<Reply, Comma
     if args.len() != 4 {
         return Err(CommandError::failed("wrong number of arguments for subscribe"));
     }
-    let root = session.root_in_time(args, IfNotWatched::Fail, args.get(3)).await?;
+    let root = session.root_in_time(args, args.get(3)).await?;
     let name = args[2].as_str().ok_or_else(|| {
         CommandError::failed("expected 2nd parameter to be subscription name")
     })?;
@@ -97,7 +97,7 @@ async fn flush_subscriptions(
     })?;
     let freshness = parse_freshness(timeout)
         .ok_or_else(|| CommandError::failed("'sync_timeout' must be an integer"))?;
-    let root = session.root_in_time(args, IfNotWatched::Fail, args.get(2)).await?;
+    let root = session.root_in_time(args, args.get(2)).await?;
     let names = names_to_flush(session, options, &root)?;
     let sync = root.sync(freshness, session.caller.asked).await.map_err(sync_failed)?;
     let mut answer = response([]);

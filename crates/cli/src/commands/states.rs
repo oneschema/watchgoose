@@ -5,7 +5,6 @@ use crate::{
     error::CommandError,
     names::StateName,
     query::Freshness,
-    registry::IfNotWatched,
     session::{Reply, Session, StateArgs, response},
     value::{Value, add_warning},
 };
@@ -22,7 +21,7 @@ async fn state_enter(
     session: &mut Session,
     args: &[Value],
 ) -> Result<Reply, CommandError> {
-    let root = session.root_in_time(args, IfNotWatched::Fail, args.get(2)).await?;
+    let root = session.root_in_time(args, args.get(2)).await?;
     let state = parse_state_args(args)?;
     let answer = response([
         ("root", Value::path(root.path())),
@@ -42,7 +41,7 @@ async fn state_leave(
     // </llm-prose>
     let root = match session.root_of_state(args, &state.name).await {
         Some(root) => root,
-        None => session.root_in_time(args, IfNotWatched::Fail, args.get(2)).await?,
+        None => session.root_in_time(args, args.get(2)).await?,
     };
     let mut answer = response([
         ("root", Value::path(root.path())),

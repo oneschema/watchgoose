@@ -103,15 +103,7 @@ pub struct NewerState {
 }
 
 impl NewerState {
-    // <llm-prose>
-    /// Returns `Ok(())` when the file is missing or damaged, because the daemon starts
-    /// then.
-    // </llm-prose>
-    pub fn check(path: &Path) -> Result<(), Self> {
-        fs::read(path).map_or(Ok(()), |bytes| Self::check_contents(path, &bytes))
-    }
-
-    fn check_contents(path: &Path, bytes: &[u8]) -> Result<(), Self> {
+    fn check(path: &Path, bytes: &[u8]) -> Result<(), Self> {
         let state = bser::read_file(bytes).ok();
         state.and_then(|state| Self::find(path, &state)).map_or(Ok(()), Err)
     }
@@ -196,7 +188,7 @@ impl ReadStateFile {
         let read = fs::read(&file.path);
         file.may_have_changed = false;
         if let Ok(bytes) = &read {
-            NewerState::check_contents(&file.path, bytes)?;
+            NewerState::check(&file.path, bytes)?;
         }
         Ok(Self { file, read })
     }
@@ -308,14 +300,6 @@ impl StateFile {
             self.last_seen = Some(encoded);
         }
         written.map_or_else(Written::Failed, |()| Written::Yes)
-    }
-
-    // <llm-prose>
-    /// Makes the next `write` fail if the file differs from how this daemon left it (a
-    /// missing file is allowed).
-    // </llm-prose>
-    pub(super) fn expect_changes(&mut self) {
-        self.may_have_changed = true;
     }
 
     fn check_unchanged(&mut self) -> io::Result<()> {
@@ -543,6 +527,10 @@ mod tests {
         7072657373696f6e0003020d03067375666669780d0301630203046e616d650d03056275696c64\
         0103020203047061746802030c2f686f6d652f757365722fff0203087472696767657273000300"];
 
+    fn check(path: &Path) -> Result<(), NewerState> {
+        NewerState::check(path, &fs::read(path).expect("file read"))
+    }
+
     #[test]
     fn the_newest_format_is_the_one_that_is_written() {
         let hex = golden_watches().encode();
@@ -560,7 +548,7 @@ mod tests {
             let dir = tempfile::tempdir().expect("directory created");
             let path = dir.path().join("state");
             fs::write(&path, bytes.collect::<Vec<_>>()).expect("file written");
-            assert_eq!(NewerState::check(&path), Ok(()));
+            assert_eq!(check(&path), Ok(()));
             let (file, read) = read(&path);
             assert_eq!(read, golden_watches());
             assert_eq!(file.contents, SavedContents::Known);
@@ -588,7 +576,7 @@ mod tests {
             state.extend(format.map(|format| (FORMAT_FIELD.to_owned(), format)));
             let contents = bser::encode(&Value::Object(state), ENCODING);
             fs::write(&path, &contents).expect("file written");
-            assert_eq!(NewerState::check(&path), expected);
+            assert_eq!(check(&path), expected);
             if expected.is_ok() {
                 continue;
             }
@@ -598,13 +586,7 @@ mod tests {
             assert!(temporary.exists(), "it can belong to a newer daemon");
         }
         fs::write(&path, "damaged").expect("file written");
-        assert_eq!(
-            NewerState::check(&path),
-            Ok(()),
-            "the daemon starts and keeps a copy"
-        );
-        fs::remove_file(&path).expect("file removed");
-        assert_eq!(NewerState::check(&path), Ok(()));
+        assert_eq!(check(&path), Ok(()), "the daemon starts and keeps a copy");
     }
 
     #[test]
