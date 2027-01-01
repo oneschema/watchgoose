@@ -18,7 +18,7 @@ use crate::{
 };
 use std::{
     collections::BTreeSet,
-    fs, iter,
+    fs,
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
@@ -142,11 +142,11 @@ impl TestSession {
     }
 
     pub(super) fn handle_events(&mut self) -> Vec<Object> {
-        let events = iter::from_fn(|| self.events.try_receive());
-        let events: Vec<_> = events.collect();
-        let messages =
-            events.into_iter().flat_map(|e| block(self.session.handle_event(e)));
-        messages.collect()
+        let mut messages = Vec::new();
+        while let Some(event) = self.events.try_receive() {
+            messages.extend(block(self.session.handle_event(event)));
+        }
+        messages
     }
 
     pub(super) fn answer(&mut self, request: Vec<Value>) -> Object {

@@ -399,6 +399,35 @@ fn a_subscription_hears_that_its_watch_has_ended() {
 }
 
 #[test]
+fn a_subscription_hears_of_states_before_the_end_of_its_watch() {
+    for drop in [&[][..], &["busy"]] {
+        let mut test = TestSession::new();
+        let files = Value::Array(vec![Value::text("type"), Value::text("f")]);
+        test.subscribe_to_fields(&["name", "content.sha1hex"], files, &[], drop)
+            .expect("the subscription is valid");
+        test.write_and_announce("a");
+        let id = test.enter("busy");
+        test.leave(id);
+        block(test.test_root.registry.end_watch(&test.root, "the test ends it"))
+            .expect("the registry is running");
+        // <llm-prose>
+        // The hash of this file needs another sync, which fails now.
+        // </llm-prose>
+        fs::write(test.root.path().join("a"), "longer").expect("file written");
+        let messages = test.handle_events();
+        let heard = messages.iter().filter(|message| !message.contains_key("files"));
+        let heard: Vec<_> = heard
+            .flat_map(|message| {
+                ["state-enter", "state-leave", "canceled"].map(|key| (key, message))
+            })
+            .filter(|(key, message)| message.contains_key(*key))
+            .map(|(key, _)| key)
+            .collect();
+        assert_eq!(heard, ["state-enter", "state-leave", "canceled"], "{messages:?}");
+    }
+}
+
+#[test]
 fn a_subscription_that_has_ended_doesnt_keep_the_root() {
     let mut test = TestSession::new();
     test.subscribe_to_files(&[], &[]);

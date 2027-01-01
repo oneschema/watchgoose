@@ -254,8 +254,17 @@ impl Session {
                 return self.cancel(&name, &reason).into_iter().collect();
             }
         };
+        // <llm-prose>
+        // If the watch has ended, `Cancelled` is still in our queue, and state changes can
+        // come before it. Ending the subscription now would lose them.
+        // </llm-prose>
+        let is_watch_over = subscription.root.end_reason().is_some();
         drop(subscription);
-        result.unwrap_or_else(|error| vec![self.end_subscription(&name, &error)])
+        match result {
+            Ok(messages) => messages,
+            Err(_) if is_watch_over => Vec::new(),
+            Err(error) => vec![self.end_subscription(&name, &error)],
+        }
     }
 }
 
@@ -498,7 +507,14 @@ impl Subscription {
         if drops {
             let is_dropping = self.is_asserted(Policy::Drop);
             if change.transition == Transition::Enter && !is_dropping {
-                messages.extend(self.start_dropping(change.tick, caller).await?);
+                match self.start_dropping(change.tick, caller).await {
+                    Ok(held) => messages.extend(held),
+                    // <llm-prose>
+                    // The client still hears of this state, and then of the watch's end.
+                    // </llm-prose>
+                    Err(_) if self.root.end_reason().is_some() => {}
+                    Err(error) => return Err(error),
+                }
             } else {
                 // <llm-prose>
                 // Either another dropping state is already asserted or this one is
