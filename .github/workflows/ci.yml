@@ -81,7 +81,7 @@ jobs:
       - name: Turn on the change journal on Windows
         if: runner.os == 'Windows'
         run: "fsutil usn createjournal m=33554432 a=8388608 D:"
-      - run: cargo nextest run --workspace --locked --no-fail-fast
+      - run: cargo nextest run --workspace --locked --profile ci
 
   msrv:
     name: Check with the oldest supported Rust

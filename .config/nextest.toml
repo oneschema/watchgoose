@@ -25,6 +25,9 @@ filter = 'test(/^(contract::)?deltas::.*concurrent/)'
 priority = -100
 threads-required = "num-test-threads"
 
+[profile.ci]
+fail-fast = false
+
 # <llm-prose>
 # Use `--profile long` when you raise WATCHGOOSE_TEST_SCALE or WATCHGOOSE_EXHAUSTIVE_DEPTH. Such
 # runs can take hours, and this profile never terminates a slow test.
