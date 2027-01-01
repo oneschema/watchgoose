@@ -84,6 +84,7 @@ nav:
           - Install watchgoose and watch a directory: start.md
           - Use watchgoose with jj: jj.md
           - Watch files from Rust: rust.md
+          - Comparison with other tools: comparison.md
     - Watchman:
           - "Can I replace Watchman?": watchman/index.md
           - Compatibility notes: watchman/compatibility-notes.md

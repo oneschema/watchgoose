@@ -66,6 +66,7 @@ features.
 
 ## Further reading
 
+- [Comparison with other tools](comparison.md)
 - [Troubleshooting](troubleshooting.md)
 - [Architecture and guarantees](guarantees.md)
 - [Known limits](guarantees.md#limits)

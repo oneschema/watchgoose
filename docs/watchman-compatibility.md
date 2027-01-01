@@ -1379,7 +1379,8 @@ and sets its fields as follows:
 Subscriptions receive these warnings too. If a path becomes unreadable or readable again and no
 file has changed from the client's perspective, watchgoose still sends a message with an empty
 `files` list. When a message arrives without a `warning`, everything can be read again. Watchman
-doesn't send messages with an empty `files` list.
+only sends messages with an empty `files` list when `is_fresh_instance` is `true` or when the merge
+base of a source control query has changed, not because a path became unreadable or readable again.
 
 ### Lost events (P5)
 
@@ -2210,8 +2211,9 @@ Other debug commands also return fewer fields than Watchman:
 - **Saved states.** Queries with `saved-state` fail. In Watchman, `saved-state` is used for queries
   relative to a source control commit.
 - **Mercurial and Sapling.** Queries that use `scm` in `since` require Git or jj.
-- **Triggers with `since` (including `scm`).** Watchgoose refuses any new trigger definition that
-  includes `since`.
+- **Triggers with `since` (including `scm`).** Watchman accepts `since` in a trigger definition but
+  ignores it. Instead, watchgoose refuses any new trigger definition that includes `since`, so the
+  mistake is visible.
 - **EdenFS.** Watchgoose accepts `scope_fresh_instance_threshold` and ignores it, because that
   option only applies to EdenFS.
 - **`bench` in queries.** This has no effect. In Watchman, it repeats a query to measure how fast
