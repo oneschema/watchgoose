@@ -34,10 +34,11 @@ const MIN_READ: usize = 64 * 1024;
 const SHORTEST_HEADER: usize = V2_PREFIX_LEN + 2;
 const NOT_RUNNING: [io::ErrorKind; 2] =
     [io::ErrorKind::NotFound, io::ErrorKind::ConnectionRefused];
-const GONE: [io::ErrorKind; 5] = [
+const GONE: [io::ErrorKind; 6] = [
     io::ErrorKind::NotFound,
     io::ErrorKind::ConnectionRefused,
     io::ErrorKind::ConnectionReset,
+    io::ErrorKind::NotConnected,
     io::ErrorKind::BrokenPipe,
     io::ErrorKind::UnexpectedEof,
 ];
@@ -301,4 +302,28 @@ pub(super) fn decode_answer<T: DeserializeOwned>(
 
 fn decode<T: DeserializeOwned>(message: &[u8]) -> Result<T, BadMessage> {
     serde_bser::from_slice(message).map_err(|error| BadMessage(describe(&error)))
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "illumos")))]
+mod tests {
+    use super::*;
+    use std::os::unix::net::UnixListener;
+    use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn a_connection_without_its_daemon_means_that_the_daemon_is_gone() {
+        let dir = tempdir().expect("directory created");
+        let socket = dir.path().join("socket");
+        let listener = UnixListener::bind(&socket).expect("socket bound");
+        let stream = Stream::connect(&socket).await.expect("daemon listens");
+        drop(listener);
+        let error = stream.peer_cred().expect_err("the daemon is gone");
+        let daemon = Daemon {
+            socket,
+            instance_id: InstanceId("gone".to_owned()),
+            protocol_version: ProtocolVersion::LATEST,
+        };
+        let failure = daemon.failure(&error);
+        let Failure::Gone { .. } = &failure else { panic!("{failure:?}") };
+    }
 }
