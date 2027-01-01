@@ -188,7 +188,8 @@ systems:
   late events.
 - **Conformance tests** make the same random changes to real files and to simulated ones, and check
   that the simulation doesn't report an event that the real operating system doesn't.
-- **Stress tests** modify a real directory tree on each operating system while queries run.
+- **Stress tests** modify a real directory tree on each operating system while queries run. Watchgoose
+  has been put through extensive stress testing on all supported platforms.
 - **Mutation tests** introduce bugs into watchgoose to confirm that the test suite finds them.
 - **Watchman's Python and Node.js test suites** run against the daemon, with expected failures
   listed in

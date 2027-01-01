@@ -6,10 +6,17 @@ description: "Differences from Watchman on hard links and the Windows change jou
 
 # Comparison with other tools
 
-Watchgoose is a file system watcher with a daemon that implements Watchman's protocol and a Rust
-library ([`gander`](rust.md)). The main author of watchgoose is [Rain](https://sunshowers.io), one
-of the original contributors to Watchman. Watchgoose aims for a much higher degree of
-[correctness](#correctness) than Watchman does.
+Watchgoose is a file system watcher with a daemon that implements Watchman's
+protocol and a Rust library ([`gander`](rust.md)). The main author of watchgoose
+is [Rain](https://sunshowers.io), one of the original contributors to Watchman.
+Rain made many improvements to Watchman in the 2013–14 era, developing a deep
+understanding of some of the [race
+conditions](https://en.wikipedia.org/wiki/Time-of-check_to_time-of-use) and bugs
+inherent to file system watching. Rain is now attempting to build a new file
+monitor with all the wisdom gained from Watchman, combined with the ability
+(granted by coding agents) to fully investigate every observed divergence and
+platform bug, and invest [extensively](guarantees.md#testing) in advanced forms
+of verification.
 
 Watchgoose's queries also check files whose changes the operating system is known to not report
 reliably, such as files with several hard links. Watchgoose has no release yet and is built from
@@ -29,6 +36,12 @@ source with Cargo ([Getting started](start.md)).
   with watchgoose or Watchman (see the [Node.js](#nodejs) section).
 
 ## Watchman { #watchman }
+
+Watchgoose would not exist without Watchman. Its core logic is very similar to
+Watchman's, and it faithfully reimplements Watchman's protocol (and passes its
+test suite). Watchgoose benefits from all the real-world use the Watchman
+protocol has seen across Meta and the industry over many years, and its author
+expresses deep gratitude to everyone who has worked on or built with Watchman.
 
 Both watchgoose and Watchman implement the Watchman protocol (JSON and both BSER versions). Both
 keep track of a directory tree to respond to queries about which files match a filter and what
