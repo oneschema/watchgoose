@@ -73,10 +73,15 @@ impl Content {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Sha1Hash([u8; 20]);
+pub struct Sha1Hash([u8; 20]);
 
 impl Sha1Hash {
-    fn to_hex(self) -> String {
+    #[cfg(windows)]
+    pub fn of(bytes: &[u8]) -> Self {
+        Self(Sha1::digest(bytes).into())
+    }
+
+    pub fn to_hex(self) -> String {
         let mut hex = String::with_capacity(2 * self.0.len());
         for byte in self.0 {
             write!(hex, "{byte:02x}").expect("writing to a string can't fail");

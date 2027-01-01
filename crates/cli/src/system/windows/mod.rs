@@ -6,6 +6,8 @@ mod errors;
 mod files;
 mod imp;
 mod inspect;
+mod job;
+mod lifetime;
 mod names;
 mod own_file;
 mod pipe;
@@ -31,6 +33,7 @@ pub use files::{
 };
 pub use imp::{ADDRESS_FIELD, WATCHER, check_vantage, peer_of, vantage_fields};
 pub use inspect::{directory_state, is_program, lock_owner};
+pub use lifetime::{SharedLifetime, leave_console_events_to_child};
 pub use names::{HAS_BACKSLASH_SEPARATORS, bytes_of, name_from, shown_path};
 pub use own_file::OwnFile;
 #[cfg(test)]

@@ -5,6 +5,7 @@
 //! stopped command gets no chance to clean up.
 // </llm-prose>
 
+use super::job::create_job;
 use crate::{error::CommandError, system::Exit};
 use std::{
     ffi::{OsStr, OsString},
@@ -16,7 +17,6 @@ use std::{
     },
     path::Path,
     process::{Command, ExitStatus},
-    ptr::null,
 };
 use tokio::{process::Child, time::Instant};
 use watchy_types::root_status::RunOutcome;
@@ -27,7 +27,7 @@ use windows_sys::Win32::{
             CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First,
             Thread32Next,
         },
-        JobObjects::{AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject},
+        JobObjects::{AssignProcessToJobObject, TerminateJobObject},
         Threading::{
             CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenThread, ResumeThread,
             THREAD_SUSPEND_RESUME,
@@ -269,26 +269,6 @@ impl RunningCommand {
         let _ = unsafe { TerminateJobObject(self.job.as_raw_handle(), 1) };
         None
     }
-}
-
-// <llm-prose>
-/// The job object doesn't terminate its processes when closed, so processes a command
-/// leaves behind keep running, as on Unix.
-// </llm-prose>
-fn create_job() -> io::Result<OwnedHandle> {
-    // <llm-prose>
-    // SAFETY: Both pointer arguments are optional and mean default permissions and no
-    // name.
-    // </llm-prose>
-    let job = unsafe { CreateJobObjectW(null(), null()) };
-    if job.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    // <llm-prose>
-    // SAFETY: `CreateJobObjectW` succeeded, so `job` is an open handle we exclusively own
-    // and that `CloseHandle` can close.
-    // </llm-prose>
-    Ok(unsafe { OwnedHandle::from_raw_handle(job) })
 }
 
 // <llm-prose>

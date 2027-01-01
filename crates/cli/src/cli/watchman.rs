@@ -27,7 +27,7 @@ use std::{
 };
 use tracing::info_span;
 
-const TOOL_LABEL: &str = "cli";
+pub const TOOL_LABEL: &str = "cli";
 
 const COMMON_COMMANDS: &str = "\
 Common commands:

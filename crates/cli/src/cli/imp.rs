@@ -17,6 +17,8 @@ pub fn main() -> ExitCode {
         [] => (OsStr::new("watchy"), &[][..]),
         [program, args @ ..] => (program.as_os_str(), args),
     };
+    #[cfg(windows)]
+    super::starter::run_if_starter(args);
     if is_watchman(program) {
         return watchman::main("watchman", args);
     }
@@ -28,7 +30,7 @@ pub fn main() -> ExitCode {
     }
 }
 
-fn is_watchman(program: &OsStr) -> bool {
+pub fn is_watchman(program: &OsStr) -> bool {
     let name = Path::new(program).file_name().unwrap_or(program);
     ["watchman", "watchman.exe"]
         .iter()

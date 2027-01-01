@@ -213,13 +213,15 @@ enum Command {
     /// move watchy, run `watchy uninstall` and then `watchy install`.
     ///
     /// Programs made for Watchman look for `watchman` in PATH. If the directory containing
-    /// `watchy` is in PATH, this command also creates `watchman` there, as a symlink to `watchy`.
-    /// It never replaces an existing file.
+    #[cfg_attr(
+        unix,
+        doc = "`watchy` is in PATH, this command also creates `watchman` there, as a symlink to `watchy`."
+    )]
     #[cfg_attr(
         windows,
-        doc = "",
-        doc = "To allow Windows to create symlinks, turn on Developer Mode in Settings."
+        doc = "`watchy` is in PATH, this command also creates `watchman.exe` there, which starts `watchy`."
     )]
+    /// It never replaces an existing file.
     Install(InstallOptions),
 
     /// Undo `watchy install`, but keep your settings, saved watches and triggers

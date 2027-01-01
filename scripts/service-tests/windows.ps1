@@ -114,46 +114,36 @@ $w=$odd; Expect 'install' 0 '"status":"installed"' --json install --no-watchman;
 Check 'it runs that program' ((Get-Process -Id (DaemonPid)).Path -eq $odd)
 Expect 'human-readable install' 0 'Its log is' install --no-watchman; "$((Run install --no-watchman).Out)" -replace '(?m)^','      '
 Expect 'uninstall' 0 'Stopped and removed the service' uninstall --no-watchman; NothingLeft 'after the last uninstall'
-'--- The symlink called watchman.exe'
+'--- watchman.exe'
 $w=$plain; $link="$Work\bin\watchman.exe"; $hash=(Get-FileHash $plain).Hash
-function LinkIsOurs { $item=Get-Item $link -ErrorAction SilentlyContinue; $null -ne $item -and $item.LinkType -eq 'SymbolicLink' -and $item.Target -eq $plain }
+$record="$Work\bin\watchman.watchy.json"
+function StarterIsOurs { (Test-Path $link) -and (Test-Path $record) -and ((Get-Content $record | ConvertFrom-Json).watchy -eq $plain) }
 function Version($name) { $out=(& watchman version 2>&1 | Out-String).Trim(); Check $name ($LASTEXITCODE -eq 0 -and $out -match '"version":\s*"') "exit ${LASTEXITCODE}: $out"; "      $($out -replace '\s+',' ')" }
 function Show { $r=Run @args; "      `$ watchy $args"; $r.Out -replace '(?m)^','      '; "      exit $($r.Code)" }
-$developer=(Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock -ErrorAction SilentlyContinue).AllowDevelopmentWithoutDevLicense -eq 1
-"      Developer Mode is $(if ($developer) { 'on' } else { 'off' })"
-if (-not $developer) {
-  Expect 'install fails without Developer Mode' 1 'turn on Developer Mode' install; Show install
-  Check 'there is no watchman.exe' (-not (Test-Path $link)); Check 'the service is installed anyway' ((HasTask) -and (IsService))
-  Expect 'uninstall' 0 '"status":"absent"' --json uninstall; NothingLeft 'after it'
-} else {
-  icacls "$Work\bin" /deny "*$($me.User.Value):(WD)" *> $null
-  $r=Run --json install; Check 'install fails where no symlink can be created' ($r.Code -eq 1 -and $r.Out.Contains('"reason":"cannot_create","status":"failed"')) "exit $($r.Code): $($r.Out)"; Show install
-  Check 'there is no watchman.exe' (-not (Test-Path $link)); Check 'the service is installed anyway' ((HasTask) -and (IsService))
-  icacls "$Work\bin" /remove:d "*$($me.User.Value)" *> $null
-  $d=DaemonPid; Expect 'install --no-service creates the symlink' 0 '"reason":null,"status":"installed"' --json install --no-service
-  Check 'it points to watchy.exe' (LinkIsOurs); Check "the daemon wasn't restarted" ((DaemonPid) -eq $d)
-  Expect 'uninstall deletes both' 0 '"reason":null,"status":"removed"' --json uninstall; NothingLeft 'after it'
-  $r=Run install; Check 'install creates the symlink' ($r.Code -eq 0 -and $r.Out.Contains('Created') -and $r.Out.Contains('watchman.exe') -and (LinkIsOurs)) "exit $($r.Code): $($r.Out)"; $r.Out -replace '(?m)^','      '
-  $found=(Get-Command watchman -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source; Check 'PATH finds it' ($found -eq $link) "$found"
-  Version '`watchman version` gets a response'
-  Expect 'a second install says that it is there already' 0 'There is already' install
-  Expect 'also as JSON' 0 '"reason":null,"status":"already_installed"' --json install
-  [void](Run stop); [void](Within 5 { (Ours).Count -eq 0 })
-  Move-Item $plain "$plain.old.exe"; [IO.File]::Copy($Watchy,$plain); [IO.File]::AppendAllText($plain,'another build')
-  [void](Run start); Version '`watchman version` gets a response after watchy.exe was replaced'
-  Expect 'the symlink is still ours' 0 '"reason":null,"status":"already_installed"' --json install
-  $w="$Work\bin\WATCHY.EXE"; Expect 'uninstall deletes the symlink, also with another case' 0 '"reason":null,"status":"removed"' --json uninstall --no-service; $w=$plain
-  Check 'only the symlink is gone' (-not (Test-Path $link) -and (Get-FileHash $plain).Hash -ne $hash)
-  Expect 'uninstall twice' 0 '"reason":null,"status":"absent"' --json uninstall; NothingLeft 'after that uninstall'
-  [IO.File]::Copy($plain,$link); $copy=(Get-FileHash $link).Hash
-  Expect 'install leaves another file' 0 '"reason":"not_ours","status":"skipped"' --json install
-  Expect 'with --no-service, that is a failure' 1 'exists already' install --no-service
-  Expect 'uninstall leaves another file, even a copy of watchy.exe' 0 '"reason":"not_ours","status":"skipped"' --json uninstall
-  Check 'that file is unchanged' ((Get-FileHash $link).Hash -eq $copy -and (Get-Item $link).LinkType -ne 'SymbolicLink')
-  Remove-Item $link; New-Item -ItemType SymbolicLink $link -Target $odd | Out-Null
-  Expect 'uninstall leaves a symlink to something else' 1 'was left in place' uninstall --no-service
-  Check 'that symlink is unchanged' ((Get-Item $link).Target -eq $odd)
-}
+icacls "$Work\bin" /deny "*$($me.User.Value):(WD)" *> $null
+$r=Run --json install; Check 'install fails where nothing can be created' ($r.Code -eq 1 -and $r.Out.Contains('"reason":"cannot_create","status":"failed"')) "exit $($r.Code): $($r.Out)"; Show install
+Check 'there is no watchman.exe' (-not (Test-Path $link)); Check 'the service is installed anyway' ((HasTask) -and (IsService))
+icacls "$Work\bin" /remove:d "*$($me.User.Value)" *> $null
+$d=DaemonPid; Expect 'install --no-service creates watchman.exe' 0 '"reason":null,"status":"installed"' --json install --no-service
+Check 'it is for watchy.exe' (StarterIsOurs); Check "the daemon wasn't restarted" ((DaemonPid) -eq $d)
+Expect 'uninstall deletes both' 0 '"reason":null,"status":"removed"' --json uninstall; NothingLeft 'after it'
+$r=Run install; Check 'install creates watchman.exe' ($r.Code -eq 0 -and $r.Out.Contains('Created') -and $r.Out.Contains('watchman.exe') -and (StarterIsOurs)) "exit $($r.Code): $($r.Out)"; $r.Out -replace '(?m)^','      '
+$found=(Get-Command watchman -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source; Check 'PATH finds it' ($found -eq $link) "$found"
+Version '`watchman version` gets a response'
+Expect 'a second install says that it is there already' 0 'There is already' install
+Expect 'also as JSON' 0 '"reason":null,"status":"already_installed"' --json install
+[void](Run stop); [void](Within 5 { (Ours).Count -eq 0 })
+Move-Item $plain "$plain.old.exe"; [IO.File]::Copy($Watchy,$plain); [IO.File]::AppendAllText($plain,'another build')
+[void](Run start); Version '`watchman version` gets a response after watchy.exe was replaced'
+Expect 'watchman.exe is still ours' 0 '"reason":null,"status":"already_installed"' --json install
+$w="$Work\bin\WATCHY.EXE"; Expect 'uninstall deletes watchman.exe, also with another case' 0 '"reason":null,"status":"removed"' --json uninstall --no-service; $w=$plain
+Check 'only watchman.exe is gone' (-not (Test-Path $link) -and -not (Test-Path $record) -and (Get-FileHash $plain).Hash -ne $hash)
+Expect 'uninstall twice' 0 '"reason":null,"status":"absent"' --json uninstall; NothingLeft 'after that uninstall'
+[IO.File]::Copy($plain,$link); $copy=(Get-FileHash $link).Hash
+Expect 'install leaves another file' 0 '"reason":"not_ours","status":"skipped"' --json install
+Expect 'with --no-service, that is a failure' 1 'exists already' install --no-service
+Expect 'uninstall leaves another file, even a copy of watchy.exe' 0 '"reason":"not_ours","status":"skipped"' --json uninstall
+Check 'that file is unchanged' ((Get-FileHash $link).Hash -eq $copy)
 } catch { "FAIL  the script itself: $_ $($_.ScriptStackTrace)"; $script:failures++ } finally {
   $w=$plain; if (Test-Path $file) { [void](Run uninstall --no-watchman) }; [void](Run stop)
   if (HasTask) { schtasks /delete /tn $task /f *> $null }

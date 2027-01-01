@@ -4,6 +4,8 @@ mod daemon;
 mod imp;
 pub mod launch;
 pub mod service;
+#[cfg(windows)]
+mod starter;
 mod watchman;
 mod watchy;
 

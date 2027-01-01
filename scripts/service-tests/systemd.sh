@@ -195,7 +195,7 @@ succeeds "uninstall" "Your settings, saved watches and triggers are unchanged." 
 nothing_left "after that"
 old_path=$PATH; PATH="$work/bin:$PATH"
 chmod 500 "$work/bin"
-refused "install where no symlink can be created" "as a symlink to" "$watchy" install
+refused "install where nothing can be created" "can't create" "$watchy" install
 refused "it says why" '"reason":"cannot_create","status":"failed"' "$watchy" --json install
 echo "      shown to people:"; "$watchy" install 2>&1 | sed 's/^/      /'
 chmod 700 "$work/bin"

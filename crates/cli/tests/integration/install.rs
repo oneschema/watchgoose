@@ -12,6 +12,11 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
+#[cfg(windows)]
+use std::{
+    io::{BufRead, BufReader, Read},
+    process::Stdio,
+};
 use tempfile::TempDir;
 
 struct Computer {
@@ -238,18 +243,18 @@ fn the_symlink_survives_an_update_through_another_symlink() {
 
 #[cfg(unix)]
 #[test]
-fn a_symlink_that_cant_be_created_is_a_failure() {
+fn a_file_that_cant_be_created_is_a_failure() {
     let computer = Computer::new();
     set_mode(&computer.path("bin"), 0o500);
     let error = computer.refused("install", &[], "cannot_create");
     set_mode(&computer.path("bin"), 0o700);
-    assert!(error.contains("as a symlink to"), "{error}");
+    assert!(error.contains("can't create"), "{error}");
     assert!(!computer.program("bin", "watchman").exists());
 }
 
 #[cfg(windows)]
 #[test]
-fn the_symlink_is_ours_however_the_path_is_written() {
+fn the_starter_is_ours_however_the_path_is_written() {
     let computer = Computer::new();
     let watchy = computer.program("bin", "watchy");
     let uppercase = watchy.with_file_name("WATCHY.EXE");
@@ -285,4 +290,47 @@ fn a_copy_isnt_ours() {
         assert!(!file.is_symlink());
         assert!(file.exists());
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn the_starter_passes_on_arguments_input_and_exit_code() {
+    let computer = Computer::new();
+    computer.assert_changes("install", &[], "installed");
+    let file = |name: &str| computer.program("bin", name);
+
+    let odd = [r#"a "quoted" one"#, r"ends with \", "", "ä%PATH%"];
+    let run = |program: &Path, first: &[&str]| {
+        let mut command = computer.command(program);
+        let outcome = Outcome::of(command.args(first).arg("--no-spawn").args(odd));
+        (outcome.code, outcome.stdout, outcome.stderr)
+    };
+    let direct = run(&file("watchy"), &["watchman"]);
+    assert_ne!(direct.0, Some(0));
+    assert_eq!(run(&file("watchman"), &[]), direct);
+
+    fs::remove_file(file("watchy")).expect("file removed");
+    let error = Outcome::of_failure(&mut computer.command(file("watchman")), 1);
+    assert!(error.contains("can't start") && error.contains("watchy install"), "{error}");
+}
+
+#[cfg(windows)]
+#[test]
+fn killing_the_starter_ends_watchy() {
+    let computer = Computer::new();
+    computer.assert_changes("install", &[], "installed");
+    let mut starter = computer.command(computer.program("bin", "watchman"));
+    use_directory(&mut starter, computer.dir.path());
+    starter.args(["--foreground", "--logfile=-"]).stderr(Stdio::piped());
+    let mut starter = starter.spawn().expect("the starter runs");
+    // <llm-prose>
+    // Only the daemon writes to this log, and it is closed once neither process is running.
+    // </llm-prose>
+    let mut log = BufReader::new(starter.stderr.take().expect("it is a pipe"));
+    let mut text = String::new();
+    log.read_line(&mut text).expect("the daemon has started");
+    assert!(!text.contains("can't start"), "{text}");
+    starter.kill().expect("the starter is killed");
+    log.read_to_string(&mut text).expect("the daemon ends too");
+    starter.wait().expect("the starter has ended");
 }

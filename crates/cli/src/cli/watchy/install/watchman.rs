@@ -1,24 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #[cfg(windows)]
-use crate::system::plain_path;
+use crate::cli::starter::{create, is_ours, remove};
 use crate::{
     display::answers::{PartStatus, SkipReason},
     doctor::programs::first_in_path,
     system::{canonicalize, is_missing, is_program},
 };
-#[cfg(unix)]
-use std::os::unix::fs::symlink;
-#[cfg(windows)]
-use std::os::windows::fs::{FileTypeExt, symlink_file as symlink};
 use std::{
-    env, fs, io,
+    env, fs,
     path::{Path, PathBuf},
 };
 #[cfg(unix)]
+use std::{fs::remove_file as remove, os::unix::fs::symlink as create};
+#[cfg(unix)]
 use watchy_sys::absolute;
-#[cfg(windows)]
-use windows_sys::Win32::Foundation::ERROR_PRIVILEGE_NOT_HELD;
 
 const OTHER_DIR: &str = if cfg!(windows) {
     "choose another directory in PATH with `--watchman-dir`"
@@ -64,30 +60,20 @@ impl<'a> Watchman<'a> {
     pub fn install(&self) -> Result<PartStatus, Problem> {
         self.check_directory()?;
         let shown = self.file.display();
-        let status = match symlink(&self.watchy, &self.file) {
-            Ok(()) => PartStatus::Installed,
-            Err(_) if is_symlink_to(&self.watchy, &self.file) => {
-                PartStatus::AlreadyInstalled
-            }
-            // <llm-prose>
-            // We don't match on the error's kind, because Windows reports an existing
-            // directory as "access denied".
-            // </llm-prose>
-            Err(_) if fs::symlink_metadata(&self.file).is_ok() => {
-                let why = format!(
-                    "{shown} exists already, and stays as it is. Delete it if you don't need it, \
-                     or {OTHER_DIR}"
-                );
-                return Err((SkipReason::NotOurs, why));
-            }
-            Err(error) => {
-                let why = format!(
-                    "can't create {shown} as a symlink to {}: {error}. {}",
-                    self.watchy.display(),
-                    how_to_allow_symlink(&error)
-                );
-                return Err((SkipReason::CannotCreate, why));
-            }
+        let status = if is_ours(&self.watchy, &self.file) {
+            PartStatus::AlreadyInstalled
+        } else if fs::symlink_metadata(&self.file).is_ok() {
+            let why = format!(
+                "{shown} exists already, and stays as it is. Delete it if you don't need it, or \
+                 {OTHER_DIR}"
+            );
+            return Err((SkipReason::NotOurs, why));
+        } else {
+            create(&self.watchy, &self.file).map_err(|error| {
+                let why = format!("can't create {shown}: {error}. Instead, {OTHER_DIR}");
+                (SkipReason::CannotCreate, why)
+            })?;
+            PartStatus::Installed
         };
         if first_in_path("watchman").is_some_and(|first| is_same(&first, &self.file)) {
             return Ok(status);
@@ -104,15 +90,15 @@ impl<'a> Watchman<'a> {
         if fs::symlink_metadata(&self.file).is_err_and(|error| is_missing(&error)) {
             return Ok(PartStatus::Absent);
         }
-        if !is_symlink_to(&self.watchy, &self.file) {
+        if !is_ours(&self.watchy, &self.file) {
             let why = format!(
-                "{shown} was left in place because it isn't a symlink to {}. If you don't need \
-                 it, delete it yourself",
+                "{shown} was left in place because `watchy install` didn't create it for {}. If \
+                 you don't need it, delete it yourself",
                 self.watchy.display()
             );
             return Err((SkipReason::NotOurs, why));
         }
-        fs::remove_file(&self.file).map(|()| PartStatus::Removed).map_err(|error| {
+        remove(&self.file).map(|()| PartStatus::Removed).map_err(|error| {
             (SkipReason::CannotDelete, format!("can't delete {shown}: {error}"))
         })
     }
@@ -197,55 +183,6 @@ fn is_same(a: &Path, b: &Path) -> bool {
 }
 
 #[cfg(unix)]
-fn how_to_allow_symlink(_: &io::Error) -> String {
-    format!("Instead, {OTHER_DIR}")
-}
-
-#[cfg(windows)]
-fn how_to_allow_symlink(error: &io::Error) -> String {
-    if error.raw_os_error() == Some(ERROR_PRIVILEGE_NOT_HELD.cast_signed()) {
-        return "To allow symlinks, turn on Developer Mode in Settings, and run this command again"
-            .to_owned();
-    }
-    format!(
-        "Some drives don't support symlinks, and some directories can only be changed by \
-         administrators. In both cases, {OTHER_DIR}"
-    )
-}
-
-#[cfg(unix)]
-fn is_symlink_to(watchy: &Path, file: &Path) -> bool {
+fn is_ours(watchy: &Path, file: &Path) -> bool {
     fs::read_link(file).is_ok_and(|target| target == watchy)
-}
-
-// <llm-prose>
-/// The path of this program has the case and prefix that the shell used to start it, so
-/// they can differ between `watchy install` and `watchy uninstall`.
-// </llm-prose>
-#[cfg(windows)]
-fn is_symlink_to(watchy: &Path, file: &Path) -> bool {
-    let is_file_symlink = fs::symlink_metadata(file)
-        .is_ok_and(|metadata| metadata.file_type().is_symlink_file());
-    is_file_symlink
-        && fs::read_link(file).is_ok_and(|target| {
-            let watchy = plain_path(watchy).as_os_str();
-            plain_path(&target).as_os_str().eq_ignore_ascii_case(watchy)
-        })
-}
-
-#[cfg(all(test, windows))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_missing_privilege_leads_to_developer_mode() {
-        let missing_privilege =
-            io::Error::from_raw_os_error(ERROR_PRIVILEGE_NOT_HELD.cast_signed());
-        assert_eq!(
-            how_to_allow_symlink(&missing_privilege),
-            "To allow symlinks, turn on Developer Mode in Settings, and run this command again"
-        );
-        let denied = io::Error::from(io::ErrorKind::PermissionDenied);
-        assert!(how_to_allow_symlink(&denied).ends_with(OTHER_DIR));
-    }
 }
