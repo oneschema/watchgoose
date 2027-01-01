@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: 0BSD
 
 // <llm-prose>
 //! Reloads a settings file (a JSON object of strings) whenever it changes, keeping the

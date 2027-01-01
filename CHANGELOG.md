@@ -18,4 +18,4 @@ This is the first release.
   [Watchman compatibility](docs/watchman-compatibility.md) lists the differences.
 - With `Watchy::connect`, a Rust program uses the daemon's watches through the same API as the
   library.
-- watchy runs on Linux, macOS, illumos, and Windows. Windows support isn't finished yet.
+- watchy runs on Linux, macOS, illumos, and Windows.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: 0BSD
 
 // <llm-prose>
 //! Keeps an index file of hashes for a directory up to date across restarts, crashes, and

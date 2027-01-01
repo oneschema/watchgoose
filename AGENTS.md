@@ -43,6 +43,9 @@
 - Use Hegel (`hegeltest`) for property-based tests, not proptest.
 - The whole project is licensed under the MPL 2.0. Start each new file with
   `SPDX-License-Identifier: MPL-2.0` in a comment, and an empty line after it.
+  The exception is example code: the files in `crates/*/examples` and the code snippets in the
+  documentation are licensed under 0BSD, so that people can copy them freely. The files start with
+  `SPDX-License-Identifier: 0BSD`.
 - Read and write BSER with `serde_bser`. If it lacks something, tell Rain, who can add it there.
 - Tests must never be flaky. If a test fails once, even if it passes when it runs again, find the cause
   and fix it before anything else. Don't add retries, longer timeouts or looser assertions to hide it.
