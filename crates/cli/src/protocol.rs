@@ -92,7 +92,7 @@ pub async fn answer(command: &Command, session: &mut Session, args: &[Value]) ->
         session.caller.accepted == AcceptedStrings::Any || strings.all(Value::is_utf8)
     });
     if !is_complete {
-        let error = "the response has a path that isn't UTF-8, and JSON can't hold it. Use BSER \
+        let error = "the response has a path that isn't UTF-8, and JSON has no way to represent it. Use BSER \
                      instead";
         reply = CommandError::failed(error).into();
     }

@@ -316,7 +316,7 @@ fn only_json_input_lacks_names_that_arent_utf8() {
     fs::write(root.join("a"), "").expect("file written");
     fs::write(root.join(OsStr::from_bytes(b"\xff")), "").expect("file written");
     client.query(&root, &json!({}));
-    let one = "1 file whose name isn't UTF-8 was left out, because JSON can't hold it. Clients \
+    let one = "1 file whose name isn't UTF-8 was left out, because JSON has no way to represent it. Clients \
                that use BSER get it";
     // <llm-prose>
     // We pipe stdin through `od` because the test reads the pipe as UTF-8.

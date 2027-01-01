@@ -217,7 +217,7 @@ fn only_bser_clients_get_names_that_arent_utf8() {
         fs::write(root.join(OsStr::from_bytes(name)), "").expect("file written");
         client.query(&root, &json!({}));
     }
-    let warning = "2 files whose names aren't UTF-8 were left out, because JSON can't hold them. \
+    let warning = "2 files whose names aren't UTF-8 were left out, because JSON has no way to represent them. \
                    Clients that use BSER get them";
     let query = json!({"fields": ["name"]});
     let answer = client.query(&root, &query);
@@ -239,7 +239,7 @@ fn only_bser_clients_get_names_that_arent_utf8() {
             &["--server-encoding=bser"],
             Value::Null,
             "The field `files` was left out, because it has a string that isn't UTF-8, and \
-             JSON can't hold it. Clients that use BSER get it",
+             JSON has no way to represent it. Clients that use BSER get it",
         ),
     ] {
         let mut tool = daemon.tool();
@@ -291,7 +291,7 @@ fn the_tool_needs_bser_for_an_argument_that_isnt_utf8() {
     let failed = daemon.tool().arg("watch").arg(&odd).output().expect("command ran");
     assert!(!failed.status.success(), "{}", failed.status);
     let stderr = String::from_utf8(failed.stderr).expect("the message is UTF-8");
-    let expected = "it has a string that isn't UTF-8, and JSON can't hold it. Use BSER \
+    let expected = "it has a string that isn't UTF-8, and JSON has no way to represent it. Use BSER \
                     instead, for example with --server-encoding=bser";
     assert!(stderr.contains(expected), "{stderr}");
 
@@ -299,7 +299,7 @@ fn the_tool_needs_bser_for_an_argument_that_isnt_utf8() {
     let worked = output(tool.args(["--server-encoding=bser", "watch"]).arg(&odd));
     let answer: Value = serde_json::from_slice(&worked.stdout).expect("it is JSON");
     let warning = "The field `watch` was left out, because it has a string that isn't UTF-8, \
-                   and JSON can't hold it. Clients that use BSER get it";
+                   and JSON has no way to represent it. Clients that use BSER get it";
     assert_eq!(answer.get("watch"), None);
     assert_eq!(answer["warning"], json!(warning));
 }
@@ -319,7 +319,7 @@ fn a_root_whose_path_isnt_utf8_is_left_out_of_a_json_list() {
     let mut bser = daemon.connect();
     let _: IgnoredAny = bser.send_bser(&("watch", bytes(&odd)));
 
-    let warning = "1 root whose path isn't UTF-8 was left out, because JSON can't hold it. \
+    let warning = "1 root whose path isn't UTF-8 was left out, because JSON has no way to represent it. \
                    Clients that use BSER get it";
     let answer = client.send(&json!(["watch-list"]));
     assert_eq!(answer["roots"], json!([root]));

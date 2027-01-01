@@ -43,11 +43,11 @@ impl LeftOut {
             match count {
                 0 => {}
                 1 => warnings.push(format!(
-                    "1 {one} UTF-8 was left out, because JSON can't hold it. Clients that \
+                    "1 {one} UTF-8 was left out, because JSON has no way to represent it. Clients that \
                      use BSER get it"
                 )),
                 _ => warnings.push(format!(
-                    "{count} {several} UTF-8 were left out, because JSON can't hold them. \
+                    "{count} {several} UTF-8 were left out, because JSON has no way to represent them. \
                      Clients that use BSER get them"
                 )),
             }
@@ -84,7 +84,7 @@ pub fn fit_for_json(message: &Value) -> Result<Cow<'_, Value>, NotUtf8> {
             &mut fitting,
             Some(format!(
                 "The field `{name}` was left out, because it has a string that isn't UTF-8, \
-                 and JSON can't hold it. Clients that use BSER get it"
+                 and JSON has no way to represent it. Clients that use BSER get it"
             )),
         );
     }
@@ -93,7 +93,7 @@ pub fn fit_for_json(message: &Value) -> Result<Cow<'_, Value>, NotUtf8> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 #[error(
-    "it has a string that isn't UTF-8, and JSON can't hold it. Use BSER instead, for example \
+    "it has a string that isn't UTF-8, and JSON has no way to represent it. Use BSER instead, for example \
      with --server-encoding=bser"
 )]
 pub struct NotUtf8;
@@ -114,10 +114,10 @@ mod tests {
     fn a_warning_says_how_many_things_are_missing() {
         assert_eq!(LeftOut::default().warning(), None);
         let warning = LeftOut { files: 1, symlink_targets: 2, roots: 0 }.warning();
-        let expected = "1 file whose name isn't UTF-8 was left out, because JSON can't hold it. \
+        let expected = "1 file whose name isn't UTF-8 was left out, because JSON has no way to represent it. \
                         Clients that use BSER get it\n\
-                        2 symlink targets that aren't UTF-8 were left out, because JSON can't \
-                        hold them. Clients that use BSER get them";
+                        2 symlink targets that aren't UTF-8 were left out, because JSON has \
+                        no way to represent them. Clients that use BSER get them";
         assert_eq!(warning.as_deref(), Some(expected));
     }
 
@@ -135,7 +135,7 @@ mod tests {
                 "warning",
                 Value::text(
                     "another\nThe field `metadata` was left out, because it has a string \
-                     that isn't UTF-8, and JSON can't hold it. Clients that use BSER get it",
+                     that isn't UTF-8, and JSON has no way to represent it. Clients that use BSER get it",
                 ),
             ),
         ]);

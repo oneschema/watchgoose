@@ -323,7 +323,7 @@ mod tests {
             {
                 let before = stream.clone();
                 write_message(&mut stream, &value, encoding)
-                    .expect_err("JSON can't hold this");
+                    .expect_err("JSON has no way to represent this");
                 assert_eq!(stream, before, "nothing is written");
                 continue;
             }
