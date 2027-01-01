@@ -159,6 +159,49 @@ deleted files watchgoose remembers. If you filter a build directory out in a que
 it to `ignore_dirs`, watchgoose still watches the directory, so changes inside it can still delay
 subscriptions.
 
+### Submodules { #submodules }
+
+To make a watch smaller in a jj repository with large Git submodules, add the submodule directories
+to `ignore_dirs`. Watchgoose watches submodules like any other directory. Since jj never inspects
+files in submodules recorded in the current commit, ignoring them doesn't change `jj status`. Every
+client of the same watch shares the [ignored directories](#ignores), so make sure no other client,
+such as a build tool, needs those files.
+
+1. At the repository root, list the submodule paths:
+
+   ```bash
+   git config -f .gitmodules --get-regexp path
+   ```
+
+2. Before creating `.watchmanconfig`, add it to `info/exclude` so Git and jj keep it local. Both
+   tools read `info/exclude`, and adding it first prevents jj from tracking the new file
+   automatically.
+
+   - At the root of a Git or colocated jj repository:
+
+     ```bash
+     echo '/.watchmanconfig' >> "$(git rev-parse --git-path info/exclude)"
+     ```
+
+   - In a jj repository without a `.git` directory:
+
+     ```bash
+     echo '/.watchmanconfig' >> "$(jj git root)/info/exclude"
+     ```
+
+3. Create `.watchmanconfig` at the repository root with the submodules to ignore. For example, in a
+   checkout of `rust-lang/rust`, `src/llvm-project` and `src/gcc` have most of the files:
+
+   ```json
+   {"ignore_dirs": ["src/llvm-project", "src/gcc"]}
+   ```
+
+4. To apply the setting, [watch the directory again](#project).
+
+If the repository already has a checked-in `.watchmanconfig`, editing it locally shows up as a
+modification. Add the directories to `ignore-dirs` in your [user settings](#user) instead. That
+setting applies across all watched roots.
+
 ## Full-tree crawls { #crawl }
 
 Sometimes the operating system reports a change late or not at all, for example on
