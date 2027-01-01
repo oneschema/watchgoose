@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 // <llm-prose>
-/// This answer isn't versioned, because clients request it before knowing which protocol
+/// This response isn't versioned, because clients request it before knowing which protocol
 /// versions the daemon speaks.
 ///
 /// Never remove or change any of its fields.

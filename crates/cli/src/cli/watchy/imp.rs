@@ -5,6 +5,7 @@ use super::{
     doctor::{self, DoctorOptions},
     install::{Action, InstallOptions},
     output::{Failure, Format, Output, cannot_print, styled_text},
+    schema::SelfCommand,
 };
 use crate::{
     build::{VERSION, program_modified},
@@ -233,6 +234,10 @@ enum Command {
     #[command(hide = true)]
     Supervise,
 
+    /// Print information that is built into watchy
+    #[command(name = "self", subcommand)]
+    Itself(SelfCommand),
+
     /// Use Watchman's command line, as in `watchy watchman watch-list`
     #[command(disable_help_flag = true, override_usage = "watchy watchman [ARGS]...")]
     Watchman {
@@ -295,6 +300,7 @@ pub fn main(args: &[OsString]) -> ExitCode {
             })
             .map_err(Failure::Failed),
         Command::Version => print_version(&output),
+        Command::Itself(command) => command.run(),
         Command::Doctor(options) => globals
             .location()
             .map_err(Failure::Failed)

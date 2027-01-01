@@ -19,7 +19,7 @@ pub struct DaemonStatus {
     pub uptime_ms: Millis,
     pub memory: Option<ProcessMemory>,
     // <llm-prose>
-    /// This is null in JSON answers when the path isn't UTF-8. The same applies to the
+    /// This is null in JSON when the path isn't UTF-8. The same applies to the
     /// path in `log` and to `config.file.path`.
     // </llm-prose>
     pub socket: Option<PathBytes>,

@@ -6,5 +6,6 @@ mod doctor;
 mod imp;
 mod install;
 mod output;
+mod schema;
 
 pub use imp::main;

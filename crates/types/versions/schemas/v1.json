@@ -30,6 +30,7 @@
       ]
     },
     "Answer": {
+      "description": "The daemon's response to a `Request`, with either `answer` or `error` present.",
       "properties": {
         "answer": {
           "anyOf": [
@@ -69,6 +70,7 @@
       "type": "object"
     },
     "Answer2": {
+      "description": "The daemon's response to a `Request`, with either `answer` or `error` present.",
       "properties": {
         "answer": {
           "anyOf": [
@@ -108,6 +110,7 @@
       "type": "object"
     },
     "Answer3": {
+      "description": "The daemon's response to a `Request`, with either `answer` or `error` present.",
       "properties": {
         "answer": {
           "anyOf": [
@@ -147,6 +150,7 @@
       "type": "object"
     },
     "Answer4": {
+      "description": "The daemon's response to a `Request`, with either `answer` or `error` present.",
       "properties": {
         "answer": {
           "anyOf": [
@@ -186,6 +190,7 @@
       "type": "object"
     },
     "Answer5": {
+      "description": "The daemon's response to a `Request`, with either `answer` or `error` present.",
       "properties": {
         "answer": {
           "anyOf": [
@@ -225,6 +230,7 @@
       "type": "object"
     },
     "Answer6": {
+      "description": "The daemon's response to a `Request`, with either `answer` or `error` present.",
       "properties": {
         "answer": {
           "anyOf": [
@@ -353,6 +359,7 @@
           ]
         },
         "next_due_ms": {
+          "description": "This is null if no background check is planned.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -361,6 +368,7 @@
           ]
         },
         "pause_ms": {
+          "description": "The minimum pause between checks, except after lost events.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -430,6 +438,7 @@
           "type": "object"
         },
         {
+          "description": "A reason from a newer daemon, for display only.",
           "type": "string"
         }
       ]
@@ -550,7 +559,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "This is null in JSON when the path isn't UTF-8. The same applies to the\npath in `log` and to `config.file.path`."
         },
         "uptime_ms": {
           "format": "uint64",
@@ -587,7 +597,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Null if watchy never recorded the metadata, for example when a file was created\nand deleted between two syncs."
         }
       },
       "type": "object"
@@ -614,6 +625,7 @@
       "type": "object"
     },
     "DeviceId": {
+      "description": "The device number (on Windows, the volume's serial number), serialized as 16 hex\ndigits because BSER and many JSON parsers can't represent every `u64`.",
       "type": "string"
     },
     "Directory": {
@@ -629,7 +641,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Null for the root, because the daemon's view omits it. When the directory's\ncontents are ignored, only the kind, creation time, device ID, and file ID are\nguaranteed to be up to date."
         }
       },
       "required": [
@@ -641,6 +654,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
+          "description": "Number of non-ignored direct children recorded in the view.",
           "properties": {
             "entries": {
               "format": "uint64",
@@ -655,6 +669,7 @@
         },
         {
           "additionalProperties": false,
+          "description": "This rule keeps watchy from looking inside the directory.",
           "properties": {
             "ignored": {
               "$ref": "#/$defs/IgnoreRule"
@@ -692,7 +707,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The symlink's target. Null for non-symlinks, when it can't be read, or in JSON\nresponses when it isn't UTF-8."
         }
       },
       "required": [
@@ -701,6 +717,7 @@
       "type": "object"
     },
     "Doubts": {
+      "description": "Whether to include files that are recorded as changed only because their timestamps\nare too recent to rule out another write. Subscriptions leave them out and hear about\nthem after the next background check.",
       "enum": [
         "include",
         "leave_out"
@@ -711,6 +728,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
+          "description": "Any non-directory entry.",
           "properties": {
             "file": {
               "$ref": "#/$defs/Stat"
@@ -797,6 +815,7 @@
           "type": "object"
         },
         {
+          "description": "A name from a newer daemon that callers should only display.",
           "type": "string"
         }
       ]
@@ -813,6 +832,7 @@
           "type": "string"
         },
         {
+          "description": "A name from a newer daemon that callers should only display.",
           "type": "string"
         }
       ]
@@ -845,6 +865,7 @@
           "type": "integer"
         },
         "registered": {
+          "description": "The number of files and directories registered with the kernel, for example as\ninotify watches.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -866,6 +887,7 @@
           "$ref": "#/$defs/SystemError"
         },
         "failing_for_ms": {
+          "description": "This is null if no sync has failed yet and only the status command found that the\nroot can't be opened.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -880,6 +902,7 @@
       "type": "object"
     },
     "FileId": {
+      "description": "The inode number, or the Windows file ID (which can use all 128 bits), serialized as\n32 hex digits.",
       "type": "string"
     },
     "FileKind": {
@@ -1023,6 +1046,7 @@
           "$ref": "#/$defs/RunOutcome"
         },
         "took_ms": {
+          "description": "This is zero when the command failed to start.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1060,11 +1084,14 @@
           "type": "string"
         },
         {
+          "description": "A value from a newer daemon, for display only.",
           "type": "string"
         }
-      ]
+      ],
+      "description": "Which directories a watch accepts when every query has to read the whole directory."
     },
     "HelloAnswer": {
+      "description": "This response isn't versioned, because clients request it before knowing which protocol\nversions the daemon speaks.\n\nNever remove or change any of its fields.",
       "properties": {
         "daemon_version": {
           "type": "string"
@@ -1078,7 +1105,8 @@
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "Fingerprint of the newest entry in `protocol_versions`, or `null` if it's\nreleased."
         },
         "instance_id": {
           "$ref": "#/$defs/InstanceId"
@@ -1092,7 +1120,8 @@
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "Modification time of the daemon's executable, read at startup. Null in release\nbuilds or if the daemon couldn't read it."
         },
         "protocol_versions": {
           "items": {
@@ -1143,21 +1172,26 @@
       "anyOf": [
         {
           "const": "user_ignore_dirs",
+          "description": "`ignore-dirs` in the user's `config.toml`.",
           "type": "string"
         },
         {
           "const": "project_ignore_dirs",
+          "description": "`ignore_dirs` in the project's `.watchmanconfig`.",
           "type": "string"
         },
         {
           "const": "project_ignore_vcs",
+          "description": "`ignore_vcs` in the project's `.watchmanconfig`.",
           "type": "string"
         },
         {
           "const": "default_ignore_vcs",
+          "description": "The default for `ignore_vcs`.",
           "type": "string"
         },
         {
+          "description": "A source from a newer daemon, for display only.",
           "type": "string"
         }
       ]
@@ -1166,14 +1200,17 @@
       "oneOf": [
         {
           "const": "directory",
+          "description": "The directory itself and its contents.",
           "type": "string"
         },
         {
           "const": "contents",
+          "description": "Only the directory's contents.",
           "type": "string"
         },
         {
           "const": "subdirectory_contents",
+          "description": "The contents of each immediate subdirectory.",
           "type": "string"
         }
       ]
@@ -1232,9 +1269,11 @@
       ]
     },
     "InstanceId": {
+      "description": "A random identifier that changes each time the daemon starts.",
       "type": "string"
     },
     "KnownPath": {
+      "description": "What watchy's view records for a path as of the last sync.",
       "properties": {
         "coverage": {
           "$ref": "#/$defs/PathCoverage"
@@ -1257,6 +1296,7 @@
           "type": "integer"
         },
         "took_us": {
+          "description": "This excludes time spent waiting for events or for a thread.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1297,6 +1337,7 @@
           "$ref": "#/$defs/LimitKind"
         },
         "used_by_watchy": {
+          "description": "Other programs can share the same limit, such as inotify watches, so watchy can\nhit the limit while this is below `allowed`.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1319,6 +1360,7 @@
           "type": "string"
         },
         {
+          "description": "A limit from a newer daemon, for display only.",
           "type": "string"
         }
       ]
@@ -1351,6 +1393,7 @@
           "type": "object"
         },
         {
+          "description": "A target from a newer daemon, for display only.",
           "type": "string"
         }
       ]
@@ -1413,6 +1456,7 @@
           "type": "object"
         },
         {
+          "description": "A name from a newer daemon that callers should only display.",
           "type": "string"
         }
       ]
@@ -1534,6 +1578,7 @@
       "type": "string"
     },
     "OtherBuild": {
+      "description": "The client and daemon were built with different types for the same protocol version.\nThis happens only for an unreleased version.",
       "properties": {
         "requested": {
           "$ref": "#/$defs/SchemaFingerprint"
@@ -1546,7 +1591,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Null if the daemon has released this version."
         }
       },
       "required": [
@@ -1555,6 +1601,7 @@
       "type": "object"
     },
     "PathBytes": {
+      "description": "A path encoded as UTF-8 text when valid, and as raw bytes otherwise. BSER supports\nbyte strings, while JSON doesn't.",
       "type": "string"
     },
     "PathCoverage": {
@@ -1589,6 +1636,7 @@
         },
         {
           "additionalProperties": false,
+          "description": "The watch for this root path is still being restored.",
           "properties": {
             "restoring": {
               "$ref": "#/$defs/PathBytes"
@@ -1641,6 +1689,7 @@
       "type": "object"
     },
     "Permissions": {
+      "description": "The low 12 bits of the Unix mode, excluding the file type.",
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
@@ -1651,6 +1700,7 @@
           "$ref": "#/$defs/Entry"
         },
         "found_ago_ms": {
+          "description": "Minimum time elapsed since watchy found the path's latest change. Watchy stores\nonly whole seconds, so the real time can be up to a second more. Null for the\nroot, or if the system clock moved back since.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -1813,11 +1863,13 @@
     "QueryTimes": {
       "properties": {
         "slowest_us": {
+          "description": "The slowest answered query since the watch started, excluding time spent waiting\nfor the root to settle.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
         "usual_us": {
+          "description": "The median duration of the last 256 answered queries, excluding time spent waiting\nfor the root to settle.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1832,6 +1884,7 @@
     "ReadTree": {
       "properties": {
         "lacks_changes": {
+          "description": "This is true if watchy hasn't crawled since events were lost.",
           "type": "boolean"
         },
         "sync_running_for_ms": {
@@ -1973,6 +2026,7 @@
       ]
     },
     "Request": {
+      "description": "Envelope sent by `Watchy::connect` with commands such as `watchy-query`.",
       "properties": {
         "instance_id": {
           "$ref": "#/$defs/InstanceId"
@@ -1994,6 +2048,7 @@
       "type": "object"
     },
     "Request2": {
+      "description": "Envelope sent by `Watchy::connect` with commands such as `watchy-query`.",
       "properties": {
         "instance_id": {
           "$ref": "#/$defs/InstanceId"
@@ -2015,6 +2070,7 @@
       "type": "object"
     },
     "Request3": {
+      "description": "Envelope sent by `Watchy::connect` with commands such as `watchy-query`.",
       "properties": {
         "instance_id": {
           "$ref": "#/$defs/InstanceId"
@@ -2036,6 +2092,7 @@
       "type": "object"
     },
     "Request4": {
+      "description": "Envelope sent by `Watchy::connect` with commands such as `watchy-query`.",
       "properties": {
         "instance_id": {
           "$ref": "#/$defs/InstanceId"
@@ -2057,6 +2114,7 @@
       "type": "object"
     },
     "Request5": {
+      "description": "Envelope sent by `Watchy::connect` with commands such as `watchy-query`.",
       "properties": {
         "instance_id": {
           "$ref": "#/$defs/InstanceId"
@@ -2112,10 +2170,12 @@
         },
         {
           "const": "other_instance",
+          "description": "The request names a different daemon instance.",
           "type": "string"
         },
         {
           "const": "exiting",
+          "description": "The daemon is exiting, so it canceled a wait.",
           "type": "string"
         },
         {
@@ -2179,9 +2239,11 @@
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "When set, the request fails unless the daemon's fingerprint for `protocol_version`\nmatches."
         },
         "protocol_version": {
+          "description": "Defaults to version 1 when `null` or omitted, even if the daemon supports newer\nversions.",
           "format": "uint32",
           "minimum": 0,
           "type": [
@@ -2308,6 +2370,7 @@
         },
         {
           "const": "not_watched",
+          "description": "The path isn't a watched root or inside one.",
           "type": "string"
         },
         {
@@ -2380,6 +2443,7 @@
         },
         {
           "additionalProperties": false,
+          "description": "The error message, or null in `daemon-status` because that message names the\nprogram.",
           "properties": {
             "not_started": {
               "type": [
@@ -2395,6 +2459,7 @@
         },
         {
           "const": "replaced",
+          "description": "Watchy ended this run to start another because more files had changed.",
           "type": "string"
         },
         {
@@ -2410,11 +2475,13 @@
           "type": "object"
         },
         {
+          "description": "A name from a newer daemon that callers should only display.",
           "type": "string"
         }
       ]
     },
     "SchemaFingerprint": {
+      "description": "A hash of a protocol version's schema, used to tell apart builds of an unreleased\nversion whose types can still change.",
       "type": "string"
     },
     "Search": {
@@ -2589,6 +2656,7 @@
           "type": "string"
         },
         {
+          "description": "A source from a newer daemon, for display only.",
           "type": "string"
         }
       ]
@@ -2596,6 +2664,7 @@
     "Signal": {
       "properties": {
         "name": {
+          "description": "A name like \"SIGKILL\", or null if watchy has no name for this number.",
           "type": [
             "string",
             "null"
@@ -2614,7 +2683,8 @@
     "StartedWatch": {
       "properties": {
         "directory": {
-          "$ref": "#/$defs/NativeFileId"
+          "$ref": "#/$defs/NativeFileId",
+          "description": "The ID the daemon sees for the directory at the path."
         },
         "ignore_rules": {
           "items": {
@@ -2623,6 +2693,7 @@
           "type": "array"
         },
         "mounts": {
+          "description": "What the daemon sees at each mount point below `directory`.",
           "items": {
             "$ref": "#/$defs/SeenPath"
           },
@@ -2641,6 +2712,7 @@
       "type": "object"
     },
     "Stat": {
+      "description": "Metadata for a file, directory, or symlink. For symlinks, this describes the link\nitself.",
       "properties": {
         "access": {
           "$ref": "#/$defs/Access"
@@ -2656,7 +2728,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "This is null except on Windows."
         },
         "device": {
           "$ref": "#/$defs/DeviceId"
@@ -2772,6 +2845,7 @@
     "SystemError": {
       "properties": {
         "code": {
+          "description": "Null when there is no system error code, for example if the file system didn't\nanswer.",
           "format": "int32",
           "type": [
             "integer",
@@ -2801,6 +2875,7 @@
       "type": "string"
     },
     "Timestamp": {
+      "description": "A UTC timestamp relative to 1970-01-01. Because `nanos` always counts forward, 1.5\nseconds before the epoch is `secs: -2, nanos: 500_000_000`.",
       "properties": {
         "nanos": {
           "format": "uint32",
@@ -2893,7 +2968,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "This is null when one of the definition's strings isn't UTF-8 in JSON, or\nin `daemon-status` because commands can contain secrets."
         },
         "last_run": {
           "anyOf": [
@@ -2903,7 +2979,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The most recent run that finished since the daemon started."
         },
         "name": {
           "type": "string"
@@ -2929,6 +3006,7 @@
       "type": "object"
     },
     "TriggerDefinition": {
+      "description": "Part of a trigger's definition. The `trigger-list` command returns all fields.",
       "properties": {
         "command": {
           "items": {
@@ -2936,7 +3014,9 @@
           },
           "type": "array"
         },
-        "expression": {},
+        "expression": {
+          "description": "This is null if the trigger applies to all files. Triggers defined with patterns\nappear here as an expression."
+        },
         "relative_root": {
           "anyOf": [
             {
@@ -2945,7 +3025,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Limits the trigger to files in this directory of the root."
         }
       },
       "required": [
@@ -2956,6 +3037,7 @@
     "TriggerRun": {
       "properties": {
         "files": {
+          "description": "The number of files that had changed.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -3006,6 +3088,7 @@
           "type": "integer"
         },
         "examples": {
+          "description": "This holds up to three paths and is always empty in `daemon-status`.",
           "items": {
             "$ref": "#/$defs/UncoveredExample"
           },
@@ -3036,7 +3119,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The ancestor directory that `reason` applies to, or `null` if `reason` applies to\nthe path itself."
         },
         "looked_at_by": {
           "$ref": "#/$defs/LookedAtBy"
@@ -3079,6 +3163,7 @@
           "type": "object"
         },
         {
+          "description": "A name from a newer daemon that callers should only display.",
           "type": "string"
         }
       ]
@@ -3144,6 +3229,7 @@
           "type": "integer"
         },
         "examples": {
+          "description": "This lists up to three paths and is always empty in `daemon-status`.",
           "items": {
             "$ref": "#/$defs/UnreadablePath"
           },
@@ -3157,6 +3243,7 @@
       "type": "object"
     },
     "Unsigned": {
+      "description": "Because BSER has only signed 64-bit integers, values above `i64::MAX` (such as some\ninode numbers) are sent as the negative `i64` with the same bits.",
       "format": "int64",
       "type": "integer"
     },
@@ -3230,6 +3317,7 @@
         },
         {
           "additionalProperties": false,
+          "description": "The daemon's settings don't allow the watch, so the next one ends too.",
           "properties": {
             "refused": {
               "type": "string"
@@ -3257,6 +3345,7 @@
     "WatchRequest": {
       "properties": {
         "mounts": {
+          "description": "Mount points the client sees below `path`, relative to `path`. The daemon adds the\nones it sees and returns the file ID it finds at each.",
           "items": {
             "$ref": "#/$defs/PathBytes"
           },
@@ -3295,7 +3384,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Set when `path` itself isn't ignored but its contents are, such as `.git/refs` by\ndefault. Changes inside aren't reported."
         },
         "known": {
           "anyOf": [
@@ -3305,7 +3395,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Null until watchy reads the tree for the first time."
         },
         "on_disk": {
           "$ref": "#/$defs/OnDisk"
@@ -3314,7 +3405,8 @@
           "$ref": "#/$defs/PathBytes"
         },
         "tree": {
-          "$ref": "#/$defs/TreeState"
+          "$ref": "#/$defs/TreeState",
+          "description": "State of the whole root, matching `root-status`. Unless this is `read` with\n`lacks_changes` false, `known` can be out of date."
         }
       },
       "required": [
@@ -3402,12 +3494,14 @@
       "type": "object"
     },
     "WatchedTree": {
+      "description": "Identifies the watch a request targets. Clients receive this in `StartedWatch` and\nsend it back unchanged.",
       "properties": {
         "root": {
           "$ref": "#/$defs/PathBytes"
         },
         "watch": {
-          "$ref": "#/$defs/Unsigned"
+          "$ref": "#/$defs/Unsigned",
+          "description": "Watch tied to the handle, preventing responses from a later watch of the same\ndirectory."
         }
       },
       "required": [

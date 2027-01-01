@@ -16,7 +16,7 @@ pub struct Request<T> {
 }
 
 // <llm-prose>
-/// Daemon answer to a `Request`, with either `answer` or `error` present.
+/// The daemon's response to a `Request`, with either `answer` or `error` present.
 // </llm-prose>
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Answer<T> {
@@ -31,7 +31,7 @@ pub struct WatchRequest {
     pub path: PathBytes,
     // <llm-prose>
     /// Mount points the client sees below `path`, relative to `path`. The daemon adds the
-    /// ones it sees and answers with the file ID it finds at each.
+    /// ones it sees and returns the file ID it finds at each.
     // </llm-prose>
     pub mounts: Vec<PathBytes>,
 }
@@ -50,7 +50,7 @@ pub struct RootRequest<T> {
 pub struct WatchedTree {
     pub root: PathBytes,
     // <llm-prose>
-    /// Watch tied to the handle, preventing answers from a later watch of the same
+    /// Watch tied to the handle, preventing responses from a later watch of the same
     /// directory.
     // </llm-prose>
     pub watch: WatchId,

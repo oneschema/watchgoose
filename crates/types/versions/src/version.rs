@@ -21,6 +21,11 @@ use std::fmt;
 pub struct ProtocolVersion(pub u32);
 
 impl ProtocolVersion {
+    // <llm-prose>
+    /// The JSON Schema of the messages in the latest version.
+    // </llm-prose>
+    pub const LATEST_SCHEMA: &str = include_str!("../schemas/v1.json");
+
     pub const INITIAL: Self = Self(1);
 
     pub const LATEST: Self = Self::INITIAL;

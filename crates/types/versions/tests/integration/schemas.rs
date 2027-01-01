@@ -52,15 +52,23 @@ fn schema_of(version: ProtocolVersion) -> String {
         ProtocolVersion(version) => panic!("version {version} has a schema"),
     }
     let Messages { mut generator, schemas } = messages;
-    let mut schema = json!({
+    let schema = json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$comment": format!("Version {version} of watchy's protocol"),
         "properties": schemas,
         "$defs": generator.take_definitions(true),
     });
-    remove_descriptions(&mut schema);
     let text = serde_json::to_string_pretty(&schema).expect("a schema is JSON");
     format!("{text}\n")
+}
+
+// <llm-prose>
+/// A better description doesn't change a message, so released versions can still get one.
+// </llm-prose>
+fn without_descriptions(schema: &str) -> Value {
+    let mut schema = serde_json::from_str(schema).expect("the schema is JSON");
+    remove_descriptions(&mut schema);
+    schema
 }
 
 fn remove_descriptions(schema: &mut Value) {
@@ -99,7 +107,7 @@ fn schemas_are_up_to_date_and_released_ones_never_change() {
         }
         let released = fs::read_to_string(path).expect("the version has a schema");
         assert!(
-            released == current,
+            without_descriptions(&released) == without_descriptions(&current),
             "version {version} is released, so its types can't change any more. Undo the \
              change, and add a version instead (see docs/protocol-versions.md)"
         );
@@ -121,4 +129,9 @@ fn versions_count_up() {
     let ProtocolVersion(latest) = ProtocolVersion::LATEST;
     let expected: Vec<_> = (oldest..=latest).map(ProtocolVersion).collect();
     assert_eq!(ProtocolVersion::ALL.to_vec(), expected);
+}
+
+#[test]
+fn the_latest_schema_is_the_one_of_the_latest_version() {
+    assert_eq!(ProtocolVersion::LATEST_SCHEMA, schema_of(ProtocolVersion::LATEST));
 }

@@ -222,7 +222,7 @@ pub struct Subscription {
 pub struct Trigger {
     pub name: String,
     // <llm-prose>
-    /// This is null when one of the definition's strings isn't UTF-8 in a JSON answer, or
+    /// This is null when one of the definition's strings isn't UTF-8 in JSON, or
     /// in `daemon-status` because commands can contain secrets.
     // </llm-prose>
     pub definition: Option<TriggerDefinition>,

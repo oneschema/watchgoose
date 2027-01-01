@@ -111,7 +111,7 @@ pub struct DiskEntry {
     pub stat: Stat,
     // <llm-prose>
     /// The symlink's target. Null for non-symlinks, when it can't be read, or in JSON
-    /// answers when it isn't UTF-8.
+    /// responses when it isn't UTF-8.
     // </llm-prose>
     pub target: Option<PathBytes>,
 }

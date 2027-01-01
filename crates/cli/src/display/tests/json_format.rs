@@ -20,10 +20,7 @@ use crate::{
         report::Topic,
     },
 };
-use schemars::{
-    JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings,
-    transform::RecursiveTransform,
-};
+use schemars::{JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings};
 use serde_json::{Map, Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -53,11 +50,8 @@ const OPEN_ENUMS: [&str; 10] = [
 ];
 
 fn format_1() -> Value {
-    let without_comments = RecursiveTransform(|schema: &mut Schema| {
-        schema.remove("description");
-    });
     let settings = SchemaSettings::draft2020_12().for_serialize();
-    let mut generator = settings.with_transform(without_comments).into_generator();
+    let mut generator = settings.into_generator();
     let mut commands = Map::new();
     let mut add = |name: &str, schema: fn(&mut SchemaGenerator) -> Schema| {
         commands.insert(name.to_owned(), schema(&mut generator).into());
@@ -313,7 +307,10 @@ fn definition<'a>(root: &'a Value, schema: &'a Value) -> &'a Value {
 
 fn has_any_name(schema: &Value) -> bool {
     let mut alternatives = schema["anyOf"].as_array().into_iter().flatten();
-    alternatives.any(|schema| *schema == json!({"type": "string"}))
+    alternatives.any(|schema| {
+        let is_restricted = ["enum", "const"].iter().any(|key| !schema[key].is_null());
+        schema["type"] == "string" && !is_restricted
+    })
 }
 
 #[test]

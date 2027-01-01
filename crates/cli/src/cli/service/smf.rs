@@ -398,7 +398,9 @@ mod tests {
         let output = output.expect("the shell ran");
         assert_eq!(
             String::from_utf8_lossy(&output.stdout),
-            format!("{ODD}\nstart\n--foreground\n--logfile=-\n--config-file=/home/me/config.toml\n")
+            format!(
+                "{ODD}\nstart\n--foreground\n--logfile=-\n--config-file=/home/me/config.toml\n"
+            )
         );
     }
 
