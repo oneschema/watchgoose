@@ -226,6 +226,7 @@ impl Expr {
             "b" => FileKind::BlockDevice,
             "c" => FileKind::CharDevice,
             "d" => FileKind::Dir,
+            "D" => FileKind::Door,
             "f" => FileKind::File,
             "p" => FileKind::Fifo,
             "l" => FileKind::Symlink,
@@ -384,11 +385,16 @@ mod tests {
     }
 
     #[test]
-    fn a_query_for_doors_is_refused() {
-        let term = Value::Array(["type", "D"].map(Value::text).to_vec());
-        let error = Expr::parse(&term, CaseSensitivity::Sensitive);
-        let error = error.expect_err("there is no such type").to_string();
-        assert!(error.ends_with("invalid type string 'D'"), "{error}");
+    fn only_known_types_are_accepted() {
+        let parse = |letter: &str| {
+            let term = Value::Array(["type", letter].map(Value::text).to_vec());
+            Expr::parse(&term, CaseSensitivity::Sensitive)
+        };
+        for letter in ["b", "c", "d", "D", "f", "l", "p", "s"] {
+            parse(letter).expect("the type is known");
+        }
+        let error = parse("x").expect_err("there is no such type").to_string();
+        assert!(error.ends_with("invalid type string 'x'"), "{error}");
     }
 
     #[test]

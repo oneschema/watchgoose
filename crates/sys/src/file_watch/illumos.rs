@@ -62,6 +62,7 @@ impl FileCalls {
             | FileKind::Socket
             | FileKind::CharDevice
             | FileKind::BlockDevice
+            | FileKind::Door
             | FileKind::Unknown => {
                 return Ok(Opened { object: Object::Unopened, stat, has_events: false });
             }

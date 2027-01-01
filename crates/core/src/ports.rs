@@ -468,6 +468,7 @@ impl<D: DirSys, S: PortSys<D::Dir>> Ports<D, S> {
                 | FileKind::Socket
                 | FileKind::CharDevice
                 | FileKind::BlockDevice
+                | FileKind::Door
                 | FileKind::Unknown,
             ) => {
                 if stat.nlink > MOST_WATCHED_LINKS {

@@ -18,6 +18,7 @@ use watchy::{
     view::{Stamp, Tick},
 };
 
+const S_IFDOOR: u32 = 0o150_000;
 const S_IFSOCK: u32 = 0o140_000;
 const S_IFLNK: u32 = 0o120_000;
 const S_IFREG: u32 = 0o100_000;
@@ -361,6 +362,7 @@ fn type_bits(kind: FileKind) -> u32 {
         FileKind::Socket => S_IFSOCK,
         FileKind::CharDevice => S_IFCHR,
         FileKind::BlockDevice => S_IFBLK,
+        FileKind::Door => S_IFDOOR,
         FileKind::Unknown => 0,
     }
 }
@@ -374,6 +376,7 @@ fn type_letter(kind: Option<FileKind>) -> &'static str {
         Some(FileKind::Socket) => "s",
         Some(FileKind::CharDevice) => "c",
         Some(FileKind::BlockDevice) => "b",
+        Some(FileKind::Door) => "D",
         Some(FileKind::Unknown) | None => "?",
     }
 }

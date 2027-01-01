@@ -534,6 +534,7 @@ pub fn path_statuses() -> Vec<PathStatus> {
         FileKind::Socket,
         FileKind::CharDevice,
         FileKind::BlockDevice,
+        FileKind::Door,
         FileKind::Unknown,
     ];
     states.extend(kinds.map(|kind| covered(Entry::File(stat(kind)))));

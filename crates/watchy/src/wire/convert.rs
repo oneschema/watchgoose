@@ -285,7 +285,7 @@ impl Wire for Timestamp {
 
 same_variants! {
     FileKind => stat::FileKind {
-        File, Dir, Symlink, Fifo, Socket, CharDevice, BlockDevice, Unknown,
+        File, Dir, Symlink, Fifo, Socket, CharDevice, BlockDevice, Door, Unknown,
     }
 }
 

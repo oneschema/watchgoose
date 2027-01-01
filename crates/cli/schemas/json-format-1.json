@@ -623,6 +623,7 @@
         "socket",
         "character_device",
         "block_device",
+        "door",
         "unknown"
       ],
       "type": "string"

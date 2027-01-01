@@ -52,6 +52,7 @@ impl FileSys for FileCalls {
             | FileKind::Socket
             | FileKind::CharDevice
             | FileKind::BlockDevice
+            | FileKind::Door
             | FileKind::Unknown => return Ok(unopened),
         }
         let flags = O_EVTONLY | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC;

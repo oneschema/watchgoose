@@ -176,6 +176,7 @@ impl Expr {
                 | FileKind::Socket
                 | FileKind::CharDevice
                 | FileKind::BlockDevice
+                | FileKind::Door
                 | FileKind::Unknown => false,
             }),
             Self::Exists => match state {

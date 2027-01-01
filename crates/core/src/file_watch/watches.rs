@@ -624,6 +624,7 @@ impl<Q: FileQueue> Registering<'_, Q> {
             | FileKind::Socket
             | FileKind::CharDevice
             | FileKind::BlockDevice
+            | FileKind::Door
             | FileKind::Unknown => None,
         };
         self.is_complete &= watch.is_some();

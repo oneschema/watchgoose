@@ -93,6 +93,10 @@ pub enum FileKind {
     Socket,
     CharDevice,
     BlockDevice,
+    // <llm-prose>
+    /// A door, which illumos uses for calls between processes.
+    // </llm-prose>
+    Door,
     Unknown,
 }
 

@@ -52,6 +52,7 @@ pub fn kind_name(kind: FileKind) -> &'static str {
         FileKind::Socket => "socket",
         FileKind::CharDevice => "character device",
         FileKind::BlockDevice => "block device",
+        FileKind::Door => "door",
         FileKind::Unknown => "special file",
     }
 }

@@ -36,6 +36,7 @@ pub enum FileKind {
     #[serde(rename = "character_device")]
     CharDevice,
     BlockDevice,
+    Door,
     Unknown,
 }
 

@@ -120,6 +120,18 @@ pub fn stat_of_metadata(metadata: &Metadata) -> Stat {
     }
 }
 
+#[cfg(target_os = "illumos")]
+fn is_door(mode: u32) -> bool {
+    const S_IFMT: u32 = 0o170_000;
+    const S_IFDOOR: u32 = 0o150_000;
+    mode & S_IFMT == S_IFDOOR
+}
+
+#[cfg(not(target_os = "illumos"))]
+fn is_door(_mode: u32) -> bool {
+    false
+}
+
 #[allow(clippy::unnecessary_cast)]
 pub(crate) fn kind(mode: u32) -> FileKind {
     match FileType::from_raw_mode(mode as RawMode) {
@@ -130,6 +142,7 @@ pub(crate) fn kind(mode: u32) -> FileKind {
         FileType::Socket => FileKind::Socket,
         FileType::CharacterDevice => FileKind::CharDevice,
         FileType::BlockDevice => FileKind::BlockDevice,
+        FileType::Unknown if is_door(mode) => FileKind::Door,
         FileType::Unknown => FileKind::Unknown,
     }
 }
@@ -179,5 +192,16 @@ mod tests {
         let before = with_sleep();
         let uptime = uptime();
         assert!(before <= uptime && uptime <= with_sleep(), "{before:?}, {uptime:?}");
+    }
+}
+
+#[cfg(all(test, target_os = "illumos"))]
+mod door_tests {
+    use super::*;
+
+    #[test]
+    fn doors_are_recognized() {
+        assert_eq!(kind(0o150_644), FileKind::Door);
+        assert_eq!(kind(0o140_644), FileKind::Socket);
     }
 }

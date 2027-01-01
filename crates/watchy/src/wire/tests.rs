@@ -86,6 +86,7 @@ fn stat(tc: &TestCase) -> Stat {
         FileKind::Socket,
         FileKind::CharDevice,
         FileKind::BlockDevice,
+        FileKind::Door,
         FileKind::Unknown,
     ];
     let time = |tc: &TestCase| Timestamp {
