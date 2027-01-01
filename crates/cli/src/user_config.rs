@@ -397,7 +397,8 @@ mod tests {
             ("sock-access", "doesn't exist any more\n"),
             (
                 "start-daemon-with",
-                "Remove it, and let a service manager run `watchy daemon` instead\n",
+                "Remove it, and let a service manager run `watchy start --foreground` \
+                 instead\n",
             ),
         ] {
             let error = error(&format!("{old} = 1"));

@@ -395,7 +395,8 @@ fn render(settings: &Settings, log: &Path) -> Result<String, String> {
     <key>ProgramArguments</key>
     <array>
         <string>{program}</string>
-        <string>daemon</string>
+        <string>start</string>
+        <string>--foreground</string>
         <string>--logfile=-</string>
         <string>--config-file={config_file}</string>
     </array>
@@ -730,7 +731,8 @@ esac
     <key>ProgramArguments</key>
     <array>
         <string>/my &amp; bin/watchy</string>
-        <string>daemon</string>
+        <string>start</string>
+        <string>--foreground</string>
         <string>--logfile=-</string>
         <string>--config-file=/home/&lt;me&gt;/watchy.toml</string>
     </array>

@@ -277,7 +277,9 @@ impl Method {
             .collect::<Result<_, _>>()?;
         let program = quoted(text(program.as_os_str(), "an SMF service")?);
         let config_file = quoted(text(config_file.as_os_str(), "an SMF service")?);
-        let exec = format!("{program} daemon --logfile=- --config-file={config_file}");
+        let exec = format!(
+            "{program} start --foreground --logfile=- --config-file={config_file}"
+        );
         // <llm-prose>
         // SMF replaces tokens such as `%i` in a method, but not in its environment.
         // </llm-prose>
@@ -396,7 +398,7 @@ mod tests {
         let output = output.expect("the shell ran");
         assert_eq!(
             String::from_utf8_lossy(&output.stdout),
-            format!("{ODD}\ndaemon\n--logfile=-\n--config-file=/home/me/config.toml\n")
+            format!("{ODD}\nstart\n--foreground\n--logfile=-\n--config-file=/home/me/config.toml\n")
         );
     }
 

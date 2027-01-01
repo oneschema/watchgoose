@@ -99,7 +99,8 @@ fn the_daemon_doesnt_inherit_a_pipe_with_a_high_number() {
 fn a_daemon_that_cant_start_is_reported() {
     let dir = ToolDir::new();
     let log = r"Z:\no such directory\log";
-    let output = watchy(dir.path()).args(["daemon", "--logfile", log]).output();
+    let output =
+        watchy(dir.path()).args(["start", "--foreground", "--logfile", log]).output();
     let output = output.expect("the tool runs");
     assert!(!output.status.success(), "{output:?}");
     let message = String::from_utf8(output.stderr).expect("the output is UTF-8");

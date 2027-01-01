@@ -24,11 +24,6 @@ pub fn main() -> ExitCode {
         [first, args @ ..] if first == "watchman" => {
             watchman::main("watchy watchman", args)
         }
-        // <llm-prose>
-        // Service managers and `spawn_daemon` launch the daemon with
-        // `watchy --foreground` and options in any order.
-        // </llm-prose>
-        args if watchman::runs_the_daemon(args) => watchman::main("watchy", args),
         args => watchy::main(args),
     }
 }

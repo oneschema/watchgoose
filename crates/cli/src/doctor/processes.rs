@@ -105,8 +105,7 @@ fn args_of_daemon(process: &Path) -> Option<Vec<OsString>> {
     let command_line = command_line.strip_suffix(b"\0").unwrap_or(&command_line);
     let args = command_line.split(|byte| *byte == 0).skip(1);
     let args: Vec<OsString> = args.map(|arg| OsStr::from_bytes(arg).to_owned()).collect();
-    let is_daemon =
-        args.iter().any(|arg| arg == "--foreground" || arg == "-f" || arg == "daemon");
+    let is_daemon = args.iter().any(|arg| arg == "--foreground" || arg == "-f");
     is_daemon.then_some(args)
 }
 

@@ -38,7 +38,7 @@ Description=watchy, a file system watcher
 
 [Service]
 Type=exec
-{variables}ExecStart="{program}" daemon --logfile=- "--config-file={config_file}"
+{variables}ExecStart="{program}" start --foreground --logfile=- "--config-file={config_file}"
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=45
@@ -89,7 +89,7 @@ Environment="PATH=/usr/bin:/my tools/100%%:/$x\\\"y"
 Environment="XDG_CONFIG_HOME=/home/me/.config"
 Environment="XDG_STATE_HOME=/home/a:b/state"
 Environment="GIT_CONFIG_NOSYSTEM=1"
-ExecStart="/home/me/my $bin/100%%/watchy" daemon --logfile=- "--config-file=/home/me/$$a \"b\" 5%%.toml"
+ExecStart="/home/me/my $bin/100%%/watchy" start --foreground --logfile=- "--config-file=/home/me/$$a \"b\" 5%%.toml"
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=45

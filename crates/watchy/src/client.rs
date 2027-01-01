@@ -74,7 +74,7 @@ impl Watchy {
     ///
     /// This never starts the daemon. If it isn't running, `connect` fails with
     /// [`ConnectError::NotRunning`]. Users start it with `watchy start`, or a service
-    /// manager runs `watchy daemon`.
+    /// manager runs `watchy start --foreground`.
     ///
     /// Watches created with [`watch`] then run in the daemon, and programs watching the
     /// same directory share one watch.

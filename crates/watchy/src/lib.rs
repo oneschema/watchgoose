@@ -71,7 +71,7 @@
 //! - [`Watchy::new`] watches inside your own process and needs nothing else installed.
 //! - `Watchy::connect` talks to watchy's daemon, and needs the `watchy` binary from
 //!   `watchy-cli` to find the daemon's socket. It never starts the daemon. Users do that
-//!   with `watchy start`, or a service manager runs `watchy daemon`. Programs watching the
+//!   with `watchy start`, or a service manager runs `watchy start --foreground`. Programs watching the
 //!   same tree share a single watch, so the tree is read only once, and the watch outlives
 //!   short-lived processes such as a command-line tool. `watch_file` and `watch_entries`
 //!   still run in your own process.

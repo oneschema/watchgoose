@@ -336,7 +336,7 @@ fn a_normal_daemon_takes_a_state_file_in_any_directory() {
     let dir = ToolDir::new();
     let shared = TempDir::new().expect("directory created");
     let option = format!("--statefile={}", shared.path().join("state").display());
-    let daemon = watchy(dir.path()).args(["daemon", &option]).spawn();
+    let daemon = watchy(dir.path()).args(["start", "--foreground", &option]).spawn();
     let mut daemon = daemon.expect("command ran");
     let mut has_ended = false;
     wait_until(RECEIVE_TIMEOUT, "the daemon answers or ends", || {

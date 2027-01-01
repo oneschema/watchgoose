@@ -66,23 +66,39 @@ fn a_daemon_starts_whatever_the_program_is_called() {
 }
 
 #[test]
-fn a_service_manager_can_use_the_old_and_the_new_way() {
-    for (first, last) in [
-        (Some("--foreground"), None),
-        (None, Some("--foreground")),
-        (Some("daemon"), None),
-    ] {
+fn a_service_manager_can_use_both_command_lines() {
+    for args in [&["start", "--foreground"][..], &["watchman", "--foreground"]] {
         let dir = ToolDir::new();
-        let mut command = run_as(Path::new(BINARY), first.as_slice(), dir.path());
-        let mut daemon = start_in_foreground(command.args(last), || {
+        let mut command = run_as(Path::new(BINARY), args, dir.path());
+        let mut daemon = start_in_foreground(&mut command, || {
             let mut list = watchy(dir.path());
             list.arg("list");
             list
         });
         assert_eq!(answer(dir.path(), &["stop"]), json!({"was_running": true}));
         let status = daemon.wait().expect("it is a child");
-        assert!(status.success(), "{first:?} {last:?}: {status}");
+        assert!(status.success(), "{args:?}: {status}");
     }
+}
+
+#[test]
+fn only_a_daemon_in_the_foreground_takes_its_options() {
+    let dir = ToolDir::new();
+    for option in [
+        "--logfile=/log",
+        "--log-level=1",
+        "--pidfile=/pid",
+        "--statefile=/state",
+        "--no-save-state",
+        "--test-own-files-period=1",
+    ] {
+        let error = Outcome::of_failure(watchy(dir.path()).args(["start", option]), 2);
+        assert!(error.contains("--foreground"), "{option}: {error}");
+    }
+    for gone in ["daemon", "--foreground"] {
+        Outcome::of_failure(watchy(dir.path()).arg(gone), 2);
+    }
+    assert!(!socket(dir.path()).exists());
 }
 
 #[test]
@@ -109,10 +125,8 @@ fn a_mistake_says_what_to_type_instead() {
         let option = mistake(args);
         assert!(option.contains("start with `watchy watchman`"), "{option}");
     }
-    for args in [&["--foreground", "--log-level=abc"][..], &["--log-level=abc", "-f"]] {
-        let of_daemon = Outcome::of_failure(watchy(dir.path()).args(args), 1);
-        assert!(of_daemon.contains("'abc' for '--log-level"), "{of_daemon}");
-    }
+    let of_daemon = mistake(&["start", "--foreground", "--log-level=abc"]);
+    assert!(of_daemon.contains("'abc' for '--log-level"), "{of_daemon}");
     let of_watch = mistake(&["watch", "-f"]);
     assert!(of_watch.contains("'-f'"), "{of_watch}");
     let unknown = mistake(&["--no-such-option"]);

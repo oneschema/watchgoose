@@ -62,7 +62,7 @@ fn a_test_that_is_ended_takes_its_daemon_along() {
 #[test]
 fn a_daemon_that_cant_start_is_reported_at_once() {
     let with_level = ["--log-level=0", "--log-level=1"]
-        .map(|level| ["daemon", level, "--logfile=/nonexistent/log"]);
+        .map(|level| ["start", "--foreground", level, "--logfile=/nonexistent/log"]);
     for args in [&["start"][..], &with_level[0], &with_level[1]] {
         let dir = ToolDir::new();
         let log = create_state_dir(dir.path()).join("log");

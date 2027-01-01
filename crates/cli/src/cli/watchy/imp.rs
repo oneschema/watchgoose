@@ -48,8 +48,8 @@ const STYLES: clap::builder::Styles = clap::builder::Styles::styled()
 
 const AFTER_HELP: &str = "\
 Without a command, `watchy` shows a short status of the current directory
-or, if it isn't watched, of the daemon. Only `watchy install`,
-`watchy start` and `watchy daemon` start the daemon.
+or, if it isn't watched, of the daemon. Only `watchy install` and
+`watchy start` start the daemon.
 Human-readable output can change in any release, so scripts should use `--json`.
 New fields can appear in the JSON, so ignore those that you don't know.
 
@@ -156,8 +156,19 @@ enum Command {
     /// List the watched directories
     List,
 
-    /// Start the daemon if it isn't running, and say where its socket is
-    Start,
+    /// Start watchy in the background, and say where its socket is
+    ///
+    /// If you ran `watchy install`, this starts the service. To start watchy in the foreground,
+    /// pass in `--foreground`.
+    #[command(mut_group("DaemonOptions", |options| options.requires("foreground")))]
+    Start {
+        /// Run the daemon in this process, for example for a service manager
+        #[arg(long)]
+        foreground: bool,
+
+        #[command(flatten, next_help_heading = "Options for `--foreground`")]
+        options: DaemonOptions,
+    },
 
     /// Stop the daemon, and wait until it has ended
     Stop,
@@ -216,16 +227,9 @@ enum Command {
     /// If you installed `watchman` with `--watchman-dir`, use the same option here.
     Uninstall(InstallOptions),
 
-    /// Run the daemon in this process, for service managers
-    #[cfg_attr(windows, command(args_conflicts_with_subcommands = true))]
-    Daemon {
-        #[command(flatten)]
-        options: DaemonOptions,
-
-        #[cfg(windows)]
-        #[command(subcommand)]
-        command: Option<DaemonCommand>,
-    },
+    #[cfg(windows)]
+    #[command(hide = true)]
+    Supervise,
 
     /// Use Watchman's command line, as in `watchy watchman watch-list`
     #[command(disable_help_flag = true, override_usage = "watchy watchman [ARGS]...")]
@@ -234,13 +238,6 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<OsString>,
     },
-}
-
-#[cfg(windows)]
-#[derive(Debug, Subcommand)]
-enum DaemonCommand {
-    #[command(hide = true)]
-    Supervise,
 }
 
 pub fn main(args: &[OsString]) -> ExitCode {
@@ -285,17 +282,11 @@ pub fn main(args: &[OsString]) -> ExitCode {
             .map_err(Failure::Failed)
             .and_then(|location| options.run(Action::Uninstall, &location, &output)),
         #[cfg(windows)]
-        Command::Daemon { options: _, command: Some(DaemonCommand::Supervise) } => {
-            globals
-                .location()
-                .and_then(|location| crate::cli::service::supervise(&location))
-                .map_err(Failure::Failed)
-        }
-        Command::Daemon {
-            options,
-            #[cfg(windows)]
-                command: None,
-        } => globals
+        Command::Supervise => globals
+            .location()
+            .and_then(|location| crate::cli::service::supervise(&location))
+            .map_err(Failure::Failed),
+        Command::Start { foreground: true, options } => globals
             .location()
             .and_then(|location| {
                 run_daemon(&location, &options, StartedBy::SomethingElse)
@@ -313,7 +304,9 @@ pub fn main(args: &[OsString]) -> ExitCode {
             with_tool(globals, &output, |tool| tool.unwatch(&directory))
         }
         Command::List => with_tool(globals, &output, Tool::list),
-        Command::Start => with_tool(globals, &output, Tool::start),
+        Command::Start { foreground: false, options: _ } => {
+            with_tool(globals, &output, Tool::start)
+        }
         Command::Stop => with_tool(globals, &output, Tool::stop),
         Command::Socket => with_tool(globals, &output, Tool::socket),
         Command::DaemonStatus => with_tool(globals, &output, Tool::daemon_status),

@@ -26,7 +26,7 @@ fn nothing_starts_with_a_broken_config() {
          `settle = \"20ms\"`\n\n    settle = 20\n",
         config_file(dir.path()).display()
     );
-    for args in [&["start"][..], &["daemon"], &["--foreground"]] {
+    for args in [&["start"][..], &["start", "--foreground"]] {
         let output = watchy(dir.path()).args(args).output().expect("the tool runs");
         assert!(!output.status.success(), "{args:?}");
         assert!(stderr(&output).ends_with(&expected), "{args:?}: {}", stderr(&output));
@@ -108,7 +108,7 @@ fn a_setting_that_started_the_daemon_says_what_to_do_instead() {
     let error = Outcome::of_failure(watchy(dir.path()).arg("start"), 1);
     let expected = format!(
         "error: {}:1: `start-daemon-with` doesn't exist any more. Remove it, and let a service \
-         manager run `watchy daemon` instead\n\n    \
+         manager run `watchy start --foreground` instead\n\n    \
          start-daemon-with = '/usr/bin/start'\n",
         config_file(dir.path()).display()
     );

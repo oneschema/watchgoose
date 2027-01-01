@@ -84,7 +84,7 @@ fn the_unit_runs_this_program_with_the_settings_of_the_shell() {
         "Environment=\"GIT_CONFIG_NOSYSTEM=1\"".to_owned(),
         "Environment=\"JJ_CONFIG=/100%%/jj\"".to_owned(),
         format!(
-            "ExecStart=\"{}\" daemon --logfile=- \"--config-file={home}/.config/watchy/config.toml\"",
+            "ExecStart=\"{}\" start --foreground --logfile=- \"--config-file={home}/.config/watchy/config.toml\"",
             program.display()
         ),
     ];

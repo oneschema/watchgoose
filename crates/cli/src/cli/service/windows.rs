@@ -118,7 +118,7 @@ pub fn supervise(location: &Location) -> Result<(), String> {
         let ended = log.try_clone().and_then(|stdout| {
             let mut command = Command::new(&description.program);
             command
-                .args(["daemon", "--logfile=-", "--config-file"])
+                .args(["start", "--foreground", "--logfile=-", "--config-file"])
                 .arg(&description.config_file)
                 .envs(&description.environment)
                 .stdin(Stdio::null())
@@ -207,7 +207,7 @@ impl Description {
     <Priority>4</Priority>
   </Settings>
   <Actions Context="Author">
-    <Exec><Command>%SystemRoot%\System32\conhost.exe</Command><Arguments>--headless "{program}" daemon supervise</Arguments></Exec>
+    <Exec><Command>%SystemRoot%\System32\conhost.exe</Command><Arguments>--headless "{program}" supervise</Arguments></Exec>
   </Actions>
 </Task>
 "#
@@ -431,7 +431,7 @@ mod tests {
         let task = description.task("S-1-5-21-1");
         for expected in [
             r"<Command>%SystemRoot%\System32\conhost.exe</Command>",
-            r#"<Arguments>--headless "C:\my tools\R&amp;D 100%\watchy.exe" daemon supervise</Arguments>"#,
+            r#"<Arguments>--headless "C:\my tools\R&amp;D 100%\watchy.exe" supervise</Arguments>"#,
             "<UserId>S-1-5-21-1</UserId>",
             MARKER,
         ] {

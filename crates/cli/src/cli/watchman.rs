@@ -158,23 +158,6 @@ fn parse_encoding(name: &str) -> Result<Encoding, String> {
     }
 }
 
-pub fn runs_the_daemon(args: &[OsString]) -> bool {
-    let mut options = args.iter().take_while(|arg| *arg != "--");
-    match Args::parse_as("watchman", args) {
-        Ok(args) => args.foreground && args.command.is_empty(),
-        // <llm-prose>
-        // When parsing fails, we let Watchman's parser report the mistake only if the
-        // first argument is an option and `-f` or `--foreground` appears before any `--`.
-        // In all other cases, `runs_the_daemon` returns false and watchy's parser handles
-        // the arguments.
-        // </llm-prose>
-        Err(_) => {
-            args.first().is_some_and(|arg| arg.as_encoded_bytes().starts_with(b"-"))
-                && options.any(|arg| arg == "--foreground" || arg == "-f")
-        }
-    }
-}
-
 pub fn accepts(args: &[OsString]) -> bool {
     Args::parse_as("watchman", args).is_ok()
 }

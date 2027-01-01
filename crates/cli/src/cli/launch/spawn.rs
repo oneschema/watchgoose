@@ -96,6 +96,7 @@ pub fn daemon_args(
         option
     };
     let mut args = vec![
+        OsString::from("watchman"),
         OsString::from("--foreground"),
         OsString::from("--spawned"),
         option("unix-listener-path", &paths.socket),

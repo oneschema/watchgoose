@@ -52,7 +52,7 @@ impl fmt::Display for OldSetting {
             Self::StartsDaemon { old } => write!(
                 f,
                 "`{old}` doesn't exist any more. Remove it, and let a service manager run \
-                 `watchy daemon` instead"
+                 `watchy start --foreground` instead"
             ),
             Self::OnlyInProjects { old } => {
                 write!(f, "`{old}` only works in the .watchmanconfig of a project")
