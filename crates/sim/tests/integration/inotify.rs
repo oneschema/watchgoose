@@ -1033,6 +1033,61 @@ fn a_change_after_a_setback_during_a_sync_isnt_from_before_it() {
     }
 }
 
+#[test]
+fn a_write_after_a_setback_during_a_sync_is_reported() {
+    #[derive(Clone, Copy, Debug)]
+    enum NoEvent {
+        WatchedTooLate,
+        Overflow,
+    }
+    for reason in [NoEvent::WatchedTooLate, NoEvent::Overflow] {
+        let world = World::new(CaseRule::Sensitive, Duration::from_secs(1));
+        let setback = Duration::from_secs(40);
+        world.borrow_mut().apply_all(&[
+            Op::Create("root/a".into()),
+            Op::Create("root/b".into()),
+            Op::AdvanceClock(setback),
+        ]);
+        match reason {
+            // <llm-prose>
+            // The first sync can't watch the root. The second one adds the watch, but
+            // only after the write.
+            // </llm-prose>
+            NoEvent::WatchedTooLate => world.borrow_mut().inotify.failing_watches = 1,
+            NoEvent::Overflow => world.borrow_mut().inotify.queue_limit = 1,
+        }
+        let mut checker = Checker::new(&world, inotify);
+        checker.case = format!("{reason:?}");
+        checker.expect_round(Vec::new(), SyncMode::Check);
+        let stat = || {
+            let fs = &world.borrow().fs;
+            fs.stat_inode(fs.resolve(&"root/a".into()).expect("the file is there"))
+        };
+        let before = stat();
+        let known = checker.store.now();
+        let during = vec![
+            Scheduled::new(0, Op::TurnBackClock(setback)),
+            Scheduled::new(0, Op::Write("root/b".into())),
+            Scheduled::new(0, Op::Write("root/a".into())),
+        ];
+        checker.expect_round(during, SyncMode::Normal);
+        assert_eq!(stat(), before, "{reason:?}: the file looks the same");
+        let changed = |checker: &Checker<_>| {
+            let record = checker.store.record(&rel("a")).expect("the view has the file");
+            record.changed().tick
+        };
+        assert_eq!(changed(&checker), checker.store.now(), "{reason:?}");
+        checker.expect_round(Vec::new(), SyncMode::Normal);
+        assert!(changed(&checker) > known, "{reason:?}");
+        // <llm-prose>
+        // Callers that wait hear about the write after the next check at the latest.
+        // </llm-prose>
+        checker.expect_round(Vec::new(), SyncMode::Check);
+        assert!(checker.store.last_news() > known, "{reason:?}");
+        assert!(!checker.store.has_doubts(), "{reason:?}");
+    }
+}
+
 // --- Paths that events don't cover ---
 
 #[test]

@@ -499,7 +499,11 @@ impl Store {
         changed.chain(older_doubts).filter(|(_, node)| !node.visibility.is_hidden())
     }
 
-    pub(crate) fn distrust(&mut self, setback: Setback) {
+    // <llm-prose>
+    /// Marks the nodes that can be written again without a sign in their metadata, and
+    /// returns them.
+    // </llm-prose>
+    pub(crate) fn distrust(&mut self, setback: Setback) -> Vec<NodeId> {
         let can_repeat = |id: &NodeId| {
             self.state(*id).is_some_and(|state| {
                 state.stat().is_some_and(|stat| setback.can_repeat(stat))
@@ -507,8 +511,8 @@ impl Store {
         };
         let ids = self.nodes.iter().map(|(id, _)| id);
         let distrusted: Vec<NodeId> = ids.filter(can_repeat).collect();
-        for id in distrusted {
-            if let Status::Present(present) = &mut self.nodes.get_mut(id).status {
+        for id in &distrusted {
+            if let Status::Present(present) = &mut self.nodes.get_mut(*id).status {
                 match present {
                     Present::Leaf { is_racy }
                     | Present::Dir { is_racy }
@@ -516,6 +520,17 @@ impl Store {
                     Present::StatFailed => {}
                 }
             }
+        }
+        distrusted
+    }
+
+    // <llm-prose>
+    /// Records a doubt about a listed path, unless it already changed at this tick.
+    // </llm-prose>
+    pub(crate) fn doubt(&mut self, id: NodeId) {
+        if self.nodes.get(id).history.changed < self.now() {
+            self.note_earlier(id, true);
+            self.record_doubt(id);
         }
     }
 

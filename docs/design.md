@@ -1079,8 +1079,10 @@ After a setback, watchy marks every file and directory whose timestamps are late
 time the system clock could have shown since the last sync, or up to two seconds earlier than that.
 To compute that time, watchy allows for a system clock running up to an eighth faster than uptime
 since the last sync. For a marked entry, unchanged metadata doesn't count as a sign that nothing
-changed. The mark ends once watchy looks at the entry two seconds after its timestamps. Watchy's
-results can therefore report files that haven't changed.
+changed. The mark ends once watchy looks at the entry two seconds after its timestamps. If a sync
+notices the setback only when it finishes, it also reports every marked entry as possibly changed,
+because it may have looked at an entry after such a write. Watchy's results can therefore report
+files that haven't changed.
 
 Clients can also ask for changes since a time they read from the system clock. Because the system
 clock may have been set back since then, watchy records each change with the latest time anyone
@@ -2368,9 +2370,10 @@ The following changes are missed with no sign on all operating systems:
   gets results about files it doesn't see. `watch` only compares what is mounted at the time it
   runs.
 - If the system clock is set back while a sync is running, watchy only notices the setback when
-  the sync finishes. That sync can therefore mistake a new change's timestamps for old ones. If no
-  event reports the change either, watchy misses it until the next sync compensates for the
-  setback.
+  the sync finishes. The sync then reports each file that could have been written again with the
+  same timestamps, even if it hasn't changed. If a name was added to or removed from a directory
+  whose timestamps look the same, and no event reports that, it's missing until the next sync that
+  looks at the directory.
 - If the system clock moves forward and then back again between two syncs, watchy never sees the
   later time. A client that read that later time and asks for changes since then can miss changes
   until the system clock passes it again. The same holds if a client read the system clock before

@@ -24,7 +24,7 @@ mod work;
 pub use mistake::EngineMistake;
 
 use crate::{
-    clock::{ClockWatch, Moment},
+    clock::{ClockWatch, Moment, Setback},
     errno::{Errno, ErrnoKind},
     path::{Name, RelPath},
     platform::{
@@ -377,7 +377,9 @@ impl<P: Platform> Engine<P> {
         store: &mut Store,
     ) -> Result<PreparedSync<P::Root>, RootUnavailable> {
         self.made_up_for = None;
-        self.check_clock(store);
+        if let Some(setback) = self.check_clock().1 {
+            store.distrust(setback);
+        }
         // <llm-prose>
         // If `open_root` ran before the barrier, something mounted over the root in
         // between would be reported by the barrier only once, and we would read the old
@@ -408,12 +410,9 @@ impl<P: Platform> Engine<P> {
         Ok(PreparedSync { mode, root })
     }
 
-    fn check_clock(&mut self, store: &mut Store) -> Moment {
+    fn check_clock(&mut self) -> (Moment, Option<Setback>) {
         let now = self.platform.moment();
-        if let Some(setback) = self.clock.check(now) {
-            store.distrust(setback);
-        }
-        now
+        (now, self.clock.check(now))
     }
 
     fn looks_at(&self, mode: SyncMode, reason: Uncovered) -> bool {
@@ -560,13 +559,24 @@ impl<P: Platform> Engine<P> {
         }
 
         let outcome = self.run(&mut pass, store);
-        if outcome.is_ok() && mode == SyncMode::Check {
-            self.announce_doubts(store);
-        }
         let root_changed = pass.reads_whole_tree.then_some(CrawlReason::RootChanged);
         self.last_crawl = crawl.or(root_changed);
         self.note_transients(store, &mut pass.spellings, named_by_events);
-        let now = self.check_clock(store);
+        let (now, setback) = self.check_clock();
+        if let Some(setback) = setback {
+            // <llm-prose>
+            // This sync may have mistaken a write after the setback for the old state. If
+            // no event reports the write, no later sync looks at the file, so we record
+            // the doubt now.
+            // </llm-prose>
+            for node in store.distrust(setback) {
+                store.doubt(node);
+                self.note_work(store);
+            }
+        }
+        if outcome.is_ok() && mode == SyncMode::Check {
+            self.announce_doubts(store);
+        }
         // <llm-prose>
         // A change made after a caller read the system clock must not get an earlier
         // timestamp than the caller saw. We read the system clock only after looking at
