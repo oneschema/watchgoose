@@ -41,7 +41,7 @@ fn a_running_daemon_can_be_used_with_a_broken_config() {
     let output = output(daemon.tool().arg("watch-list"));
     let stderr = stderr(&output);
     assert!(stderr.contains("the daemon that is running keeps its settings"), "{stderr}");
-    assert!(stderr.contains("Names have hyphens here: `ignore-dirs`"), "{stderr}");
+    assert!(stderr.contains("Did you mean `ignore-dirs`?"), "{stderr}");
 }
 
 #[test]

@@ -270,13 +270,11 @@ fn relative_path(path: &str) -> Option<RelPath> {
 fn describe_unknown(name: &str) -> String {
     let hyphenated = name.replace('_', "-");
     if SETTINGS.iter().any(|setting| setting.name == hyphenated) {
-        return format!(
-            "there is no setting `{name}`. Names have hyphens here: `{hyphenated}`"
-        );
+        return format!("unknown setting `{name}`. Did you mean `{hyphenated}`?");
     }
     match OldSetting::find(name) {
         Some(OldSetting::Renamed { new, .. }) => {
-            return format!("there is no setting `{name}`. Use `{new}`");
+            return format!("unknown setting `{name}`. Use `{new}` instead");
         }
         Some(
             old @ (OldSetting::OnlyMarkers
@@ -290,8 +288,14 @@ fn describe_unknown(name: &str) -> String {
         None => {}
     }
     let names: Vec<&str> = SETTINGS.iter().map(|setting| setting.name).collect();
+    let similarity = |setting: &&str| strsim::jaro_winkler(setting, &hyphenated);
+    let similar = names.iter().copied().filter(|setting| similarity(setting) > 0.9);
+    if let Some(similar) = similar.max_by(|a, b| similarity(a).total_cmp(&similarity(b)))
+    {
+        return format!("unknown setting `{name}`. Did you mean `{similar}`?");
+    }
     format!(
-        "there is no setting `{name}`. If it's spelled correctly, it needs a newer watchy. The \
+        "unknown setting `{name}`. If it's spelled correctly, it needs a newer watchy. The \
          settings are `{}`",
         names.join("`, `")
     )
@@ -400,18 +404,27 @@ mod tests {
         );
         assert_eq!(
             error("ignore_dirs = []"),
-            "/c.toml:1: there is no setting `ignore_dirs`. Names have hyphens here: \
-             `ignore-dirs`\n\n    ignore_dirs = []"
+            "/c.toml:1: unknown setting `ignore_dirs`. Did you mean `ignore-dirs`?\n\n    \
+             ignore_dirs = []"
         );
+        for (typo, setting) in [
+            ("ignore-dir", "ignore-dirs"),
+            ("idle_timout", "idle-timeout"),
+            ("max-open-dirs", "max-open-directories"),
+        ] {
+            let error = error(&format!("{typo} = 1"));
+            let expected = format!("unknown setting `{typo}`. Did you mean `{setting}`?");
+            assert!(error.contains(&expected), "{error}");
+        }
         let newer = error("new-setting = 1");
-        let expected = "there is no setting `new-setting`. If it's spelled correctly, it needs \
+        let expected = "unknown setting `new-setting`. If it's spelled correctly, it needs \
                         a newer watchy. The settings are `";
         assert!(newer.contains(expected), "{newer}");
         let syntax = error("\nsettle = 20ms\n");
         assert!(syntax.starts_with("/c.toml:2: this isn't valid TOML: "), "{syntax}");
         assert!(syntax.ends_with("\n\n    settle = 20ms"), "{syntax}");
         for (old, expected) in [
-            ("root_restrict_files", "Use `only-watch-directories-with`\n"),
+            ("root_restrict_files", "Use `only-watch-directories-with` instead\n"),
             ("gc_age_seconds", "only works in the .watchmanconfig of a project\n"),
             ("sock-access", "watchy has no equivalent for `sock_access`\n"),
             ("illegal_fstypes", "`full-crawls` in config.toml changes that\n"),
