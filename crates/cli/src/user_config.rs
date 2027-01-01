@@ -5,7 +5,7 @@
 //! without effect is hard to notice.
 // </llm-prose>
 
-use crate::{filename::ClientPath, old_config::OldSetting, system::config_home};
+use crate::{filename::ClientPath, old_config::OldSetting, system::config_homes};
 use std::{
     collections::BTreeSet,
     fs, io,
@@ -286,7 +286,12 @@ fn dangling_symlink(path: &Path) -> Option<&Path> {
 }
 
 pub fn default_path() -> Option<PathBuf> {
-    Some(config_home()?.join("watchy/config.toml"))
+    path_in(&config_homes())
+}
+
+fn path_in(homes: &[PathBuf]) -> Option<PathBuf> {
+    let paths = || homes.iter().map(|home| home.join("watchy/config.toml"));
+    paths().find(|path| path.symlink_metadata().is_ok()).or(paths().next())
 }
 
 #[derive(Debug, Error)]
@@ -309,6 +314,21 @@ mod tests {
 
     fn error(text: &str) -> String {
         parse(text).expect_err("the file has a mistake")
+    }
+
+    #[test]
+    fn the_first_directory_with_a_config_file_counts() {
+        let dir = tempfile::tempdir().expect("directory created");
+        let homes = ["native", "shared"].map(|name| dir.path().join(name));
+        let files = homes.clone().map(|home| home.join("watchy/config.toml"));
+        assert_eq!(path_in(&homes), Some(files[0].clone()), "there is no file");
+        for file in files.iter().rev() {
+            fs::create_dir_all(file.parent().expect("it is in a directory"))
+                .expect("directory created");
+            fs::write(file, "").expect("file written");
+            assert_eq!(path_in(&homes), Some(file.clone()));
+        }
+        assert_eq!(path_in(&[]), None);
     }
 
     #[test]

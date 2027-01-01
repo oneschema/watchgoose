@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::{lock::LockError, paths::Paths, system::Opened};
+use etcetera::{BaseStrategy, base_strategy::Xdg};
 use nix::unistd::{Uid, User};
 #[cfg(target_os = "linux")]
 use rustix::fs::{CWD, Mode, ResolveFlags, openat2};
@@ -9,7 +10,6 @@ use rustix::{
     io::Errno,
 };
 use std::{
-    env,
     fs::{self, File, OpenOptions, Permissions, TryLockError},
     io,
     os::unix::fs::{
@@ -21,21 +21,23 @@ use thiserror::Error;
 use watchy::{DeviceId, FileId, Ino, Timestamp};
 
 pub fn state_home() -> Option<PathBuf> {
-    home_for("XDG_STATE_HOME", ".local/state")
+    unless_relative(Xdg::new().ok()?.state_dir()?)
 }
 
 pub fn config_home() -> Option<PathBuf> {
-    home_for("XDG_CONFIG_HOME", ".config")
+    unless_relative(Xdg::new().ok()?.config_dir())
 }
 
-fn home_for(variable: &str, below_home: &str) -> Option<PathBuf> {
-    match env::var_os(variable).map(PathBuf::from) {
-        Some(dir) if dir.is_absolute() => Some(dir),
-        Some(_) | None => {
-            let home = env::home_dir().filter(|home| home.is_absolute())?;
-            Some(home.join(below_home))
-        }
-    }
+pub fn config_homes() -> Vec<PathBuf> {
+    config_home().into_iter().collect()
+}
+
+// <llm-prose>
+/// The directory is relative if `$HOME` is. `components` removes the slash that `Xdg` puts at the
+/// end.
+// </llm-prose>
+fn unless_relative(dir: PathBuf) -> Option<PathBuf> {
+    dir.is_absolute().then(|| dir.components().collect())
 }
 
 pub fn system_user_name() -> Result<String, String> {

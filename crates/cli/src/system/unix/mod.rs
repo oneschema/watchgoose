@@ -33,9 +33,9 @@ pub use errors::{describe_watch_limit, is_permanent, is_start_retryable};
 #[cfg(any(target_os = "illumos", target_os = "linux", target_os = "macos"))]
 pub use files::state_home;
 pub use files::{
-    access_time_of, canonicalize, config_home, is_known_to_be_canonical, lock_path,
-    open_and_lock, open_if_special, open_without_waiting, permanent_dir, plain_path,
-    prepare_private_dir, sync_dir,
+    access_time_of, canonicalize, config_home, config_homes, is_known_to_be_canonical,
+    lock_path, open_and_lock, open_if_special, open_without_waiting, permanent_dir,
+    plain_path, prepare_private_dir, sync_dir,
 };
 pub use imp::{ADDRESS_FIELD, WATCHER};
 pub use inspect::{directory_state, is_program, lock_owner};

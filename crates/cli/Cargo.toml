@@ -42,6 +42,7 @@ doc = false
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+etcetera.workspace = true
 humantime.workspace = true
 iddqd.workspace = true
 jiff.workspace = true
