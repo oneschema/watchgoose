@@ -2400,9 +2400,6 @@
             }
           ]
         },
-        "kind": {
-          "type": "string"
-        },
         "reason": {
           "anyOf": [
             {
@@ -2420,7 +2417,6 @@
       "required": [
         "status",
         "file",
-        "kind",
         "reason"
       ],
       "type": "object"

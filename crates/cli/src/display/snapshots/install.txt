@@ -10,9 +10,3 @@
 
 ✓ Installed and started the systemd user service.
   To see its log, run `journalctl --user --unit=watchy.service`.
-
-
-✓ Installed and started the systemd user service.
-  To see its log, run `journalctl --user --unit=watchy.service`.
-✓ Created ~/.local/bin/watchman.
-  Each time you update watchy, delete that copy and run this command again.

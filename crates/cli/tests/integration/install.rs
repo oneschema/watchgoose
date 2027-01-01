@@ -2,6 +2,8 @@
 
 use crate::harness::*;
 use serde_json::{Value, json};
+#[cfg(windows)]
+use std::ffi::OsString;
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 use std::{
@@ -55,9 +57,7 @@ impl Computer {
         let answer: Value = serde_json::from_str(&answer).expect("it is JSON");
         let file = self.program("bin", "watchman");
         let file = file.to_str().expect("it is UTF-8").replace('\\', "/");
-        let kind = if cfg!(windows) { "copy" } else { "symlink" };
-        let expected =
-            json!({"status": status, "file": file, "kind": kind, "reason": null});
+        let expected = json!({"status": status, "file": file, "reason": null});
         assert_eq!(answer["watchman"], expected);
     }
 
@@ -236,16 +236,53 @@ fn the_symlink_survives_an_update_through_another_symlink() {
     computer.assert_changes("uninstall", &[], "removed");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_symlink_that_cant_be_created_is_a_failure() {
+    let computer = Computer::new();
+    set_mode(&computer.path("bin"), 0o500);
+    let error = computer.refused("install", &[], "cannot_create");
+    set_mode(&computer.path("bin"), 0o700);
+    assert!(error.contains("as a symlink to"), "{error}");
+    assert!(!computer.program("bin", "watchman").exists());
+}
+
 #[cfg(windows)]
 #[test]
-fn a_copy_of_an_older_build_is_reported() {
+fn the_symlink_is_ours_however_the_path_is_written() {
     let computer = Computer::new();
-    let mut old = fs::read(BINARY).expect("program read");
-    old.push(0);
+    let watchy = computer.program("bin", "watchy");
+    let uppercase = watchy.with_file_name("WATCHY.EXE");
+    let mut verbatim = OsString::from(r"\\?\");
+    verbatim.push(&watchy);
+    for other in [uppercase, verbatim.into()] {
+        computer.assert_changes("install", &[], "installed");
+        for (action, status) in
+            [("install", "already_installed"), ("uninstall", "removed")]
+        {
+            let mut command = computer.command(&other);
+            let answer =
+                Outcome::of_success(command.args([action, "--no-service", "--json"]));
+            assert_eq!(
+                parts(&answer),
+                ["disabled", status],
+                "{}: {answer}",
+                other.display()
+            );
+        }
+        assert!(watchy.exists());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_copy_isnt_ours() {
+    let computer = Computer::new();
     let file = computer.program("bin", "watchman");
-    fs::write(&file, &old).expect("file written");
+    fs::copy(BINARY, &file).expect("program copied");
     for action in ["install", "uninstall"] {
         computer.refused(action, &[], "not_ours");
-        assert_eq!(fs::read(&file).expect("file read"), old);
+        assert!(!file.is_symlink());
+        assert!(file.exists());
     }
 }

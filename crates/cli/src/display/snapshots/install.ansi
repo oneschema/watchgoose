@@ -10,9 +10,3 @@
 
 [32;1m✓[0m Installed and started the systemd user service.
   To see its log, run [36mjournalctl --user --unit=watchy.service[0m.
-
-
-[32;1m✓[0m Installed and started the systemd user service.
-  To see its log, run [36mjournalctl --user --unit=watchy.service[0m.
-[32;1m✓[0m Created [1m~/.local/bin/watchman[0m.
-  Each time you update watchy, delete that copy and run this command again.

@@ -201,8 +201,14 @@ enum Command {
     /// that say where Git and jj's settings are. If you change PATH or those variables, or if you
     /// move watchy, run `watchy uninstall` and then `watchy install`.
     ///
-    /// Programs made for Watchman look for `watchman` in PATH. If possible, this command also
-    /// creates `watchman` next to `watchy`. It never replaces an existing file.
+    /// Programs made for Watchman look for `watchman` in PATH. If the directory containing
+    /// `watchy` is in PATH, this command also creates `watchman` there, as a symlink to `watchy`.
+    /// It never replaces an existing file.
+    #[cfg_attr(
+        windows,
+        doc = "",
+        doc = "To allow Windows to create symlinks, turn on Developer Mode in Settings."
+    )]
     Install(InstallOptions),
 
     /// Undo `watchy install`, but keep your settings, saved watches and triggers

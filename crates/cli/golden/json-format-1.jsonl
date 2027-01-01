@@ -8,4 +8,4 @@
 ["watchy unwatch",{"root":"/home/user/src"}]
 ["watchy version",{"program_modified":{"nanos":5,"secs":1798592400},"version":"0.1.0"}]
 ["watchy watch",{"is_new":false,"path":"/home/user/src/a","root":"/home/user/src"}]
-["watchy install",{"service":{"file":"/home/user/.config/systemd/user/watchy.service","status":"installed"},"watchman":{"file":"/home/user/bin/watchman","kind":"symlink","reason":"not_in_path","status":"skipped"}}]
+["watchy install",{"service":{"file":"/home/user/.config/systemd/user/watchy.service","status":"installed"},"watchman":{"file":"/home/user/bin/watchman","reason":"not_in_path","status":"skipped"}}]

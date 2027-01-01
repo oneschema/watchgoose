@@ -77,10 +77,13 @@ impl InstallOptions {
                     Action::Uninstall => found.uninstall(),
                 }
             });
-            let is_required = self.no_service || dir.is_some();
-            watchman.status = changed.unwrap_or_else(|(reason, problem)| {
+            watchman.status = changed.unwrap_or_else(|(reason, mut problem)| {
                 watchman.reason = Some(reason);
-                if is_required {
+                let cannot_create = reason == SkipReason::CannotCreate;
+                if cannot_create && !self.no_service {
+                    problem = format!("{problem}\n\n{WITH_SERVICE}");
+                }
+                if cannot_create || self.no_service || dir.is_some() {
                     failure = Some(problem);
                     return PartStatus::Failed;
                 }
@@ -96,5 +99,8 @@ impl InstallOptions {
     }
 }
 
+const WITH_SERVICE: &str = "The service is installed and running. To leave it alone when you run \
+                            this command again, pass in `--no-service`. To install only the \
+                            service, pass in `--no-watchman`";
 const WITHOUT_SERVICE: &str = "To use watchy without a service, run `watchy start`. To only let \
                                programs find it as `watchman`, run `watchy install --no-service`";

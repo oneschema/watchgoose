@@ -184,13 +184,11 @@ pub struct InstallationAnswer {
 
 impl InstallationAnswer {
     pub fn unchanged() -> Self {
-        let kind = if cfg!(windows) { "copy" } else { "symlink" };
         Self {
             service: ServicePart::new(PartStatus::Disabled),
             watchman: WatchmanPart {
                 status: PartStatus::Disabled,
                 file: None,
-                kind,
                 reason: None,
             },
         }
@@ -219,7 +217,6 @@ impl ServicePart {
 pub struct WatchmanPart {
     pub status: PartStatus,
     pub file: Option<PathBytes>,
-    pub kind: &'static str,
     pub reason: Option<SkipReason>,
 }
 
@@ -298,12 +295,6 @@ pub fn write_installation(
         let verbs = ["Created", "There is already", "Deleted", "There was no"];
         let file = page.path(file);
         line(&mut page, watchman.status, verbs, styles.path, file)?;
-    }
-    if watchman.status == PartStatus::Installed && watchman.kind == "copy" {
-        page.plain(
-            2,
-            "Each time you update watchy, delete that copy and run this command again.",
-        )?;
     }
     if [PartStatus::Removed, PartStatus::Absent]
         .iter()

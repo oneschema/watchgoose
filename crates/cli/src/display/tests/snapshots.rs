@@ -163,10 +163,9 @@ fn start_and_stop() {
 
 #[test]
 fn install_and_uninstall() {
-    let watchman = |status, kind| WatchmanPart {
+    let watchman = |status| WatchmanPart {
         status,
         file: Some(bytes("/home/user/.local/bin/watchman")),
-        kind,
         reason: None,
     };
     let log = "To see its log, run `journalctl --user --unit=watchy.service`.";
@@ -176,20 +175,20 @@ fn install_and_uninstall() {
         ..ServicePart::new(status)
     };
     let installed = [
-        (PartStatus::Installed, PartStatus::Installed, "symlink"),
-        (PartStatus::AlreadyInstalled, PartStatus::AlreadyInstalled, "symlink"),
-        (PartStatus::Installed, PartStatus::Skipped, "symlink"),
-        (PartStatus::Installed, PartStatus::Installed, "copy"),
+        (PartStatus::Installed, PartStatus::Installed),
+        (PartStatus::AlreadyInstalled, PartStatus::AlreadyInstalled),
+        (PartStatus::Installed, PartStatus::Skipped),
     ];
-    let installed = installed.map(|(of_service, of_watchman, kind)| InstallationAnswer {
+    let installed = installed.map(|(of_service, of_watchman)| InstallationAnswer {
         service: service(of_service),
-        watchman: watchman(of_watchman, kind),
+        watchman: watchman(of_watchman),
     });
     check("install", WIDTH, write_installation, &installed);
-    let uninstalled = [PartStatus::Removed, PartStatus::Absent].map(|status| {
-        let watchman = watchman(status, "symlink");
-        InstallationAnswer { service: ServicePart::new(status), watchman }
-    });
+    let uninstalled =
+        [PartStatus::Removed, PartStatus::Absent].map(|status| InstallationAnswer {
+            service: ServicePart::new(status),
+            watchman: watchman(status),
+        });
     check("uninstall", WIDTH, write_installation, &uninstalled);
 }
 

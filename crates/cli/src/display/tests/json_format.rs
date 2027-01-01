@@ -174,7 +174,6 @@ fn golden_answers_only_get_additions() {
                 watchman: WatchmanPart {
                     status: PartStatus::Skipped,
                     file: Some(home("bin/watchman")),
-                    kind: "symlink",
                     reason: Some(SkipReason::NotInPath),
                 },
             },
