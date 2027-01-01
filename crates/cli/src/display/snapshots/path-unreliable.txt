@@ -38,7 +38,7 @@
 
   Why            The system lost events, and watchy hasn't read the tree again
                  yet.
-  Queries        read the whole tree again before they answer.
+  Queries        read the whole tree again before they respond.
   Subscriptions  hear about lost changes once the tree has been read again.
 
   → To see more about the whole directory, run:
@@ -59,7 +59,7 @@
 
   Why            Events don't work. Too many events were waiting, and the system
                  dropped some.
-  Queries        read the whole tree before they answer.
+  Queries        read the whole tree before they respond.
   Subscriptions  can hear about a change late.
 
   → To see more about the whole directory, run:

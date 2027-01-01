@@ -44,7 +44,7 @@ impl InotifyLimit {
         allowed
             .trim()
             .parse()
-            .map_err(|_| "the system's answer isn't a number".to_owned())
+            .map_err(|_| "the system's response isn't a number".to_owned())
     }
 
     pub fn configured(self, system_root: &Path) -> Option<u64> {

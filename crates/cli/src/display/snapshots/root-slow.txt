@@ -1,9 +1,10 @@
-▲ /net/files/photos is up to date, but answers are slow
+▲ /net/files/photos is up to date, but responses are slow
   149,798 files in 21,034 directories · watched for 3 hours
 
   ▲ 48,211 paths are on a file system that doesn't report every change
-    Watchy looks at them itself before each answer, so answers can take longer.
-    → To make answers faster, list directories in `ignore_dirs` of the root's
+    Watchy looks at them itself before each response, so responses can take
+    longer.
+    → To make responses faster, list directories in `ignore_dirs` of the root's
       `.watchmanconfig`. Only list those whose files no client needs, because
       changes in them are never reported.
 

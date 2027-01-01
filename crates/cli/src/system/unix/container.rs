@@ -210,7 +210,7 @@ pub fn check_vantage(answer: &Value, socket: &Path, warn: Warn) -> Result<(), St
     match Vantage::from_answer(answer) {
         Some(theirs) if theirs.sees_the_same_files_as(&ours) => Ok(()),
         Some(theirs) => Err(format!(
-            "the daemon on {} sees a different file system than this command, so its answers \
+            "the daemon on {} sees a different file system than this command, so its responses \
              would be about other files. The device and inode of / are:\n\
              - for the daemon: {theirs}\n\
              - for this command: {ours}\n\

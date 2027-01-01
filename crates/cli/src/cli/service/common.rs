@@ -38,8 +38,8 @@ pub const OTHER_SETTINGS: &str = "the installed service has other settings, such
 pub const RETRY: Duration = Duration::from_millis(200);
 
 // <llm-prose>
-/// This is longer than the 45 seconds that every service gives the daemon to stop, because
-/// `systemctl` waits until it has stopped, and we wait after `launchctl bootout`.
+/// This is longer than the 45 seconds each service gives the daemon to stop, because
+/// `systemctl` waits for the daemon to stop, and we wait after `launchctl bootout`.
 // </llm-prose>
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -84,7 +84,7 @@ impl Settings {
             ("XDG_STATE_HOME", state_home().ok_or(NO_HOME)?.into()),
         ]);
         // <llm-prose>
-        // watchy itself doesn't read this variable on Windows, but Git does.
+        // Watchy itself doesn't read `XDG_CONFIG_HOME` on Windows, but Git does.
         // </llm-prose>
         #[cfg(windows)]
         environment
@@ -97,8 +97,8 @@ impl Settings {
 }
 
 // <llm-prose>
-/// On Windows, installers often leave an extra semicolon in PATH, and an empty entry has no
-/// meaning there.
+/// On Windows, installers often leave an extra semicolon in `PATH`, where an empty
+/// entry has no meaning.
 // </llm-prose>
 #[cfg(windows)]
 fn without_empty_entries(path: &OsStr) -> Result<OsString, String> {
@@ -165,7 +165,7 @@ where
         let problem = if !is_running()? {
             "has ended".to_owned()
         } else if Instant::now() >= deadline {
-            format!("didn't answer within {} seconds: {error}", timeout.as_secs())
+            format!("didn't respond within {} seconds: {error}", timeout.as_secs())
         } else {
             thread::sleep(RETRY);
             continue;

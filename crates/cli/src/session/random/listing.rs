@@ -437,7 +437,7 @@ fn rows(message: &Object) -> BTreeMap<TreePath, Option<Row>> {
             is_new: cell("new") == Some(&Value::Bool(true)),
         });
         let earlier = rows.insert(name.clone(), row);
-        assert!(earlier.is_none(), "{name} is in the answer once: {message:?}");
+        assert!(earlier.is_none(), "{name} is in the response once: {message:?}");
     }
     rows
 }

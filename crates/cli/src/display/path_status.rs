@@ -66,7 +66,7 @@ fn write_headline(
 }
 
 fn write_ignored(page: &mut Page<'_>, ignored: &IgnoredPath) -> fmt::Result {
-    let text = Text::new().plain("Answers for");
+    let text = Text::new().plain("Responses for");
     let text = text.word(Style::new(), page.path(&ignored.root));
     let text = text.plain("never mention it.");
     page.line(Lead::indent(2), &text)?;
@@ -387,12 +387,12 @@ fn verdict_rows(verdict: TreeVerdict<'_>) -> Option<[String; 3]> {
         TreeVerdict::LacksChanges => Some([
             "The system lost events, and watchy hasn't read the tree again yet."
                 .to_owned(),
-            "read the whole tree again before they answer.".to_owned(),
+            "read the whole tree again before they respond.".to_owned(),
             "hear about lost changes once the tree has been read again.".to_owned(),
         ]),
         TreeVerdict::WithoutEvents(reads) => Some([
             format!("Events don't work. {}", loss::explanation(&reads.reason)),
-            "read the whole tree before they answer.".to_owned(),
+            "read the whole tree before they respond.".to_owned(),
             "can hear about a change late.".to_owned(),
         ]),
         TreeVerdict::WithoutJournal(error) => Some([
@@ -537,13 +537,13 @@ fn uncovered_rows(
     let pause = human::duration(Duration::from(watched.checks.pause_ms));
     let queries = match (reason, looked_at_by) {
         (UncoveredReason::Unreadable, _) => {
-            "lack what watchy can't read. It tries again before each answer.".to_owned()
+            "lack what watchy can't read. It tries again before each response.".to_owned()
         }
         (_, LookedAtBy::QueriesAndChecks) => match rule_for_contents(known) {
             Some(_) => {
-                "look at the directory itself before they answer, not at its entries."
+                "look at the directory itself before they respond, not at its entries."
             }
-            None => "look here themselves before they answer.",
+            None => "look here themselves before they respond.",
         }
         .to_owned(),
         (_, LookedAtBy::OnlyChecks) => {

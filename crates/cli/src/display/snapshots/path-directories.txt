@@ -96,7 +96,7 @@
   Why            The reason is its directory, ~/dev/omicron. The file system
                  doesn't report every change. This is normal for network drives,
                  for example, because another computer can make a change.
-  Queries        look at the directory itself before they answer, not at its
+  Queries        look at the directory itself before they respond, not at its
                  entries.
   Subscriptions  hear about a change after the next check. The pause between
                  checks is 10 seconds.

@@ -25,7 +25,7 @@ pub enum Incompatible {
     )]
     OtherBuild { program_version: String, daemon_version: String },
     #[error(
-        "this program doesn't understand the daemon's answer, so the two may not fit together. \
+        "this program doesn't understand the daemon's response, so the two may not fit together. \
          The daemon is {}, and this program is watchy {program_version}. Restart the daemon, so \
          that it's from the same version",
         daemon_version.as_ref().map_or_else(
@@ -88,7 +88,7 @@ impl Incompatible {
 // </llm-prose>
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 #[error(
-    "the program that listens there answered, but it doesn't know watchy's protocol. It said: \
+    "the program that listens there responded, but it doesn't know watchy's protocol. It said: \
      {answer}. Check which program it is"
 )]
 pub struct OtherProgram {

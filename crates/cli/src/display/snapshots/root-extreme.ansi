@@ -9,9 +9,9 @@
     [2mwhole tree again when this happens, so the next query can be slow.[0m
 
   [33;1m▲[0m [1m18,446,744,073,709,551,615[0m paths may change without a report from the system
-    [2mWatchy looks at them before each answer. Answers can take longer, and lack[0m
-    [2mwhat watchy can't read. Subscriptions and triggers hear about such changes[0m
-    [2mafter the next check. The pause between checks is 292,471,208 years.[0m
+    [2mWatchy looks at them before each response. Responses can take longer, and[0m
+    [2mlack what watchy can't read. Subscriptions and triggers hear about such[0m
+    [2mchanges after the next check. The pause between checks is 292,471,208 years.[0m
     [33;1m▲[0m [1m18,446,744,073,709,551,615[0m  can't be watched, because the system's limit
                                   is reached
                                   [36;1m→[0m The limit is 524,288. To see what you can do
@@ -59,7 +59,7 @@
             and 995 more
 
   [34;1m•[0m [1m18,446,744,073,709,551,615[0m paths may change without a report from the system
-    [2mWatchy only looks at them in a check, so answers can miss a change until[0m
+    [2mWatchy only looks at them in a check, so responses can miss a change until[0m
     [2mthen. The pause between checks is 292,471,208 years.[0m
     [34;1m•[0m [1m18,446,744,073,709,551,615[0m  may have been changing when watchy began to
                                   watch them

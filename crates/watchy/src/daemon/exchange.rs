@@ -186,7 +186,7 @@ pub(super) enum Failure {
 
 impl Failure {
     pub(super) fn bad_answer<E: fmt::Display>(error: E) -> Self {
-        Self::Other { reason: format!("the answer can't be read: {error}") }
+        Self::Other { reason: format!("the response can't be read: {error}") }
     }
 
     pub(super) fn about(self, root: &Path, timeout: Option<Duration>) -> Error {
@@ -239,7 +239,7 @@ pub(super) async fn read_answer(stream: &mut Stream) -> io::Result<Vec<u8>> {
         if piece.read_buf(&mut answer).await? == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
-                "the daemon has closed the connection without a complete answer",
+                "the daemon has closed the connection without a complete response",
             ));
         }
     }
@@ -248,7 +248,7 @@ pub(super) async fn read_answer(stream: &mut Stream) -> io::Result<Vec<u8>> {
 fn message_len(message: &[u8]) -> io::Result<Option<usize>> {
     let Some(rest) = message.get(V2_PREFIX_LEN..) else { return Ok(None) };
     if !message.starts_with(&MAGIC_V2) {
-        return Err(invalid_data("the answer isn't version 2 of BSER"));
+        return Err(invalid_data("the response isn't version 2 of BSER"));
     }
     let len = decode_len(rest).map_err(invalid_data)?;
     Ok(len.map(|MessageLen { prefix, body }| V2_PREFIX_LEN + prefix + body))
@@ -290,7 +290,7 @@ pub(super) fn decode_answer<T: DeserializeOwned>(
         (Some(_), Some(_), Some(_) | None)
         | (Some(_), None, Some(_))
         | (None, None, Some(_) | None) => {
-            Err(Failure::bad_answer("it isn't either an answer or an error"))
+            Err(Failure::bad_answer("it isn't either a response or an error"))
         }
     }
 }

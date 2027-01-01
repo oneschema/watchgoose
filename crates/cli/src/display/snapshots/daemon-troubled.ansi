@@ -8,7 +8,7 @@
 
   [31;1m✗[0m [1m~/dev/propolis[0m      149,798 files  [31;1mnot readable for 3 minutes[0m
   [33;1m▲[0m [1m~/dev/illumos-gate[0m   81,002 files  [33;1mparts of it can't be watched[0m
-  [33;1m▲[0m [1m/net/files/photos[0m   149,798 files  [33;1manswers are slow[0m
+  [33;1m▲[0m [1m/net/files/photos[0m   149,798 files  [33;1mresponses are slow[0m
   [36;1m○[0m [1m~/dev/linux[0m                        [36;1mbeing read for the first time[0m
   [36;1m○[0m [1m~/dev/usb[0m                          [36;1mstill being restored[0m
   [32;1m✓[0m [1m~/dev/nextest[0m         3,204 files  up to date

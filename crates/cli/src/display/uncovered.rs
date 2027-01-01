@@ -13,7 +13,7 @@ use watchy_types::{
     uncovered::{LookedAtBy, UncoveredExample, UncoveredGroup, UncoveredReason},
 };
 
-const FASTER_ANSWERS: &str = "To make answers faster, list directories in `ignore_dirs` of the \
+const FASTER_ANSWERS: &str = "To make responses faster, list directories in `ignore_dirs` of the \
                               root's `.watchmanconfig`. Only list those whose files no client \
                               needs, because changes in them are never reported.";
 
@@ -104,15 +104,15 @@ impl<'a> PathGroup<'a> {
             LookedAtBy::QueriesAndChecks => {
                 let mut text = match (has_unreadable, self.groups.len()) {
                     (false, _) => format!(
-                        "Watchy looks at {them} itself before each answer, so answers can \
+                        "Watchy looks at {them} itself before each response, so responses can \
                          take longer."
                     ),
                     (true, 1) => format!(
-                        "Answers lack what watchy can't read. It looks at {them} again \
-                         before each answer."
+                        "Responses lack what watchy can't read. It looks at {them} again \
+                         before each response."
                     ),
                     (true, _) => format!(
-                        "Watchy looks at {them} before each answer. Answers can take \
+                        "Watchy looks at {them} before each response. Responses can take \
                          longer, and lack what watchy can't read."
                     ),
                 };
@@ -126,7 +126,7 @@ impl<'a> PathGroup<'a> {
                 text
             }
             LookedAtBy::OnlyChecks => format!(
-                "Watchy only looks at {them} in a check, so answers can miss a change until \
+                "Watchy only looks at {them} in a check, so responses can miss a change until \
                  then. The pause between checks is {pause}."
             ),
         }

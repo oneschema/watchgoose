@@ -48,7 +48,7 @@
                  for the name that a
                  program has used.
   Queries        look here themselves
-                 before they answer.
+                 before they respond.
   Subscriptions  hear about a change
                  after the next check.
                  The pause between

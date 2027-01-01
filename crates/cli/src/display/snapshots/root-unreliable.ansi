@@ -9,9 +9,9 @@
       host. The new value applies to watches that begin after that.
 
   [33;1m▲[0m [1m1,505[0m paths may change without a report from the system
-    [2mWatchy looks at them before each answer. Answers can take longer, and lack[0m
-    [2mwhat watchy can't read. Subscriptions and triggers hear about such changes[0m
-    [2mafter the next check. The pause between checks is 10 seconds.[0m
+    [2mWatchy looks at them before each response. Responses can take longer, and[0m
+    [2mlack what watchy can't read. Subscriptions and triggers hear about such[0m
+    [2mchanges after the next check. The pause between checks is 10 seconds.[0m
     [33;1m▲[0m [1m1,204[0m  can't be watched, because the system's limit is reached
                ~/dev/illumos-gate/usr/src/uts
                [2mand 1,203 more[0m
@@ -36,7 +36,7 @@
   [2mIgnored[0m        target
 
   [34;1m•[0m [1m12[0m paths may have been changing when watchy began to watch them
-    [2mWatchy only looks at them in a check, so answers can miss a change until[0m
+    [2mWatchy only looks at them in a check, so responses can miss a change until[0m
     [2mthen. The pause between checks is 10 seconds.[0m
       ~/dev/illumos-gate/new
       [2mand 11 more[0m
@@ -67,7 +67,7 @@
 
   [34;1m•[0m [1m2[0m paths are uncovered for a reason that this version of watchy doesn't know:
     snapshot
-    [2mWatchy only looks at them in a check, so answers can miss a change until[0m
+    [2mWatchy only looks at them in a check, so responses can miss a change until[0m
     [2mthen. The pause between checks is 10 seconds.[0m
       ~/dev/newer/a
       ~/dev/newer/b

@@ -141,7 +141,7 @@ where
 {
     let owner = within(limits.files, find_owner).await.unwrap_or(LockOwner::Nobody);
     let seconds = limits.daemon.as_secs();
-    Daemon::silent(format!("it didn't answer within {seconds} seconds"), owner)
+    Daemon::silent(format!("it didn't respond within {seconds} seconds"), owner)
 }
 
 // <llm-prose>
@@ -497,7 +497,7 @@ mod tests {
         let Daemon::Silent { why, process } = daemon else {
             panic!("the daemon didn't answer: {daemon:?}")
         };
-        assert_eq!(why, "it didn't answer within 5 seconds");
+        assert_eq!(why, "it didn't respond within 5 seconds");
         assert_eq!(process, None, "it doesn't wait for the lock file");
         drop(release);
     }

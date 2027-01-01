@@ -39,7 +39,7 @@
 [33;1m▲[0m [1mFile system without reliable events[0m
   In /net/files/photos, 48,211 paths are on a file system that doesn't report
   every change, such as a network drive.
-  Watchy looks at them itself before each answer, so queries are slower, and
+  Watchy looks at them itself before each response, so queries are slower, and
   subscriptions hear about changes there late.
   [36;1m→[0m Keep the files on a local disk if you can, or list directories in
     [36mignore_dirs[0m of the [36m.watchmanconfig[0m there. Only list those whose files no

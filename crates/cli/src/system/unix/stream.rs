@@ -62,7 +62,7 @@ mod tests {
         client.write_all(b"[]\n").expect("request sent");
         assert!(!has_left(&stream));
         client.shutdown(Shutdown::Write).expect("one direction closed");
-        assert!(!has_left(&stream), "the client can still read the answer");
+        assert!(!has_left(&stream), "the client can still read the response");
         drop(client);
         assert!(has_left(&stream));
     }

@@ -69,7 +69,7 @@ fn write_watched(page: &mut Page<'_>, root: &WatchedRoot) -> fmt::Result {
         groups.into_iter().filter_map(|by| PathGroup::new(root, by)).collect();
     match TreeVerdict::of_root(root) {
         TreeVerdict::FirstRead(_) => {
-            page.plain(2, "Queries get their answers when this is done.")?;
+            page.plain(2, "Queries get their responses when this is done.")?;
             groups.clear();
         }
         TreeVerdict::Failing(failing) => {

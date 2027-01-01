@@ -128,7 +128,7 @@ impl Comparer {
                         "The submodule {} doesn't have the commit {commit}, so files that \
                          were deleted in it aren't listed. Run `git fetch` in the \
                          submodule, and then query or subscribe again without a \
-                         `mergebase`. Answers with this answer's clock never list them",
+                         `mergebase`. Responses with this response's clock never list them",
                         git.dir().display()
                     ));
                     repositories.insert(dir.clone(), Inner::Unrelated);

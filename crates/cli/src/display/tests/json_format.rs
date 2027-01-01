@@ -182,7 +182,7 @@ fn golden_answers_only_get_additions() {
     ];
     if ProtocolVersion::NEWEST_RELEASED.is_some() {
         let earlier = fs::read_to_string(&path).expect("format 1 has golden answers");
-        assert!(earlier.lines().count() <= answers.len(), "no answer was removed");
+        assert!(earlier.lines().count() <= answers.len(), "no response was removed");
         for (earlier, answer) in earlier.lines().zip(&answers) {
             let earlier = serde_json::from_str(earlier).expect("the answer is JSON");
             assert!(has_all_of(answer, &earlier), "{answer} has all of {earlier}");

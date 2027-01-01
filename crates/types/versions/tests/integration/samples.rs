@@ -490,12 +490,12 @@ pub fn path_statuses() -> Vec<PathStatus> {
                 error: SystemError {
                     kind: SystemErrorKind::Other,
                     code: None,
-                    message: "the file system doesn't answer".to_owned(),
+                    message: "the file system doesn't respond".to_owned(),
                 },
                 failing_for_ms: None,
             }),
             Some(EventProblem::JournalUnusable(denied())),
-            OnDisk::Unknown("the file system doesn't answer".to_owned()),
+            OnDisk::Unknown("the file system doesn't respond".to_owned()),
             Some(KnownPath {
                 in_view: InView::NeverSeen,
                 coverage: PathCoverage::Covered,

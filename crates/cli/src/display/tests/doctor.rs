@@ -245,7 +245,7 @@ fn the_daemon() {
     let facts = [
         daemon_is(Daemon::NotListening(Some(ProcessId(41_327)))),
         daemon_is(Daemon::Silent {
-            why: "it didn't answer within 5 seconds".to_owned(),
+            why: "it didn't respond within 5 seconds".to_owned(),
             process: Some(ProcessId(41_327)),
         }),
         daemon_is(Daemon::CantConnect("Permission denied (os error 13)".to_owned())),

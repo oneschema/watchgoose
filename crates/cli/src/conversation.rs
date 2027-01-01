@@ -21,7 +21,7 @@ pub fn request(command: &str, args: &[Value]) -> Value {
 pub enum ConversationError {
     #[error("can't send the command to the daemon: {0}")]
     Send(io::Error),
-    #[error("can't read the daemon's answer: {0}")]
+    #[error("can't read the daemon's response: {0}")]
     Receive(#[from] ReadError),
     #[error("the daemon closed the connection")]
     Closed,

@@ -23,7 +23,7 @@ use watchy_types::{
     units::ProcessId,
 };
 
-const NO_ANSWERS: &str = "Programs that use watchy get no answers, or have to look at all files \
+const NO_ANSWERS: &str = "Programs that use watchy get no responses, or have to look at all files \
                           themselves.";
 const OLD_DAEMON: &str = "What has changed in the newer version doesn't apply until the daemon runs \
                           it too.";
@@ -131,7 +131,7 @@ impl Problem {
             ),
             Self::Silent { why, process: _ } => (
                 format!(
-                    "The daemon accepts connections, but doesn't answer as it should: {why}."
+                    "The daemon accepts connections, but doesn't respond as it should: {why}."
                 ),
                 NO_ANSWERS,
             ),
@@ -140,7 +140,7 @@ impl Problem {
             }
             Self::OtherProgram { socket, answer } => (
                 format!(
-                    "A program that listens on {} answered, but it doesn't know watchy's \
+                    "A program that listens on {} responded, but it doesn't know watchy's \
                      protocol. It said: {answer}.",
                     reader.file(socket)
                 ),
@@ -253,7 +253,7 @@ impl Problem {
                     limit.describe(),
                     human::count(limit.refused, "directory", "directories")
                 ),
-                "Watchy looks at the rest itself before each answer, so queries are slower, and \
+                "Watchy looks at the rest itself before each response, so queries are slower, and \
                  subscriptions hear about changes there late.",
             ),
             Self::LimitNearlyReached(limit) => (limit.describe(), limit.meaning()),
@@ -445,7 +445,7 @@ fn describe_incompatible(error: &Incompatible) -> String {
              program."
         ),
         Incompatible::UnreadableAnswer { .. } => {
-            "This program doesn't understand the answers of the daemon.".to_owned()
+            "This program doesn't understand the responses of the daemon.".to_owned()
         }
     }
 }

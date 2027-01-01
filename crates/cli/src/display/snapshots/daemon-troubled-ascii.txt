@@ -8,7 +8,7 @@ x watchy 0.1.0 is running, 1 problem, 2 warnings
 
   x ~/dev/propolis      149,798 files  not readable for 3 minutes
   ! ~/dev/illumos-gate   81,002 files  parts of it can't be watched
-  ! /net/files/photos   149,798 files  answers are slow
+  ! /net/files/photos   149,798 files  responses are slow
   o ~/dev/linux                        being read for the first time
   o ~/dev/usb                          still being restored
   + ~/dev/nextest         3,204 files  up to date

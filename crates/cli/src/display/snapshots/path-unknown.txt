@@ -5,7 +5,7 @@
 
 
 • ~/dev/omicron/target/debug is ignored
-  Answers for ~/dev/omicron never mention it.
+  Responses for ~/dev/omicron never mention it.
   Why  target is in `ignore_dirs` of the root's `.watchmanconfig`.
 
   On the disk:
@@ -18,7 +18,7 @@
 
 
 • ~/dev/omicron/.git/objects/ab is ignored
-  Answers for ~/dev/omicron never mention it.
+  Responses for ~/dev/omicron never mention it.
   Why  .git is a directory of a version control system, and `ignore_vcs` in
        `.watchmanconfig` isn't set.
 

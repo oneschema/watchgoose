@@ -155,7 +155,7 @@ impl Evaluation {
                     blocking_in_time(THREAD_TIMEOUT, evaluate).await.ok_or_else(|| {
                         CommandError::query_exec(format!(
                             "no thread of the daemon was free for {} seconds. All of them are \
-                             busy or hang, for example on a network drive that doesn't answer",
+                             busy or hang, for example on a network drive that doesn't respond",
                             THREAD_TIMEOUT.as_secs()
                         ))
                     })?

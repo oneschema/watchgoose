@@ -18,9 +18,9 @@
   [2mIgnored[0m        target
 
   [34;1m•[0m [1m312[0m paths have or had several hard links
-    [2mWatchy looks at them itself before each answer, so answers can take longer.[0m
-    [2mSubscriptions and triggers hear about such changes after the next check. The[0m
-    [2mpause between checks is 10 seconds.[0m
+    [2mWatchy looks at them itself before each response, so responses can take[0m
+    [2mlonger. Subscriptions and triggers hear about such changes after the next[0m
+    [2mcheck. The pause between checks is 10 seconds.[0m
       ~/dev/nextest/fixtures/a
       ~/dev/nextest/fixtures/b
       [2mand 310 more[0m

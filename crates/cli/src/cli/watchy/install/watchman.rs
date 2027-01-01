@@ -30,8 +30,8 @@ const HOW_TO_PREPEND: &str = if cfg!(windows) {
 };
 
 // <llm-prose>
-/// Package managers own these directories, so `watchy install` does not create `watchman` in them
-/// by default. Passing `--watchman-dir` still allows them.
+/// Package managers own these directories, so `watchy install` doesn't create `watchman`
+/// in them by default. Passing `--watchman-dir` still allows them.
 // </llm-prose>
 const PACKAGE_DIRS: [&str; 6] = [
     "/nix/store",
@@ -129,9 +129,9 @@ impl<'a> Watchman<'a> {
         };
         let name = self.file.file_name().expect("it is called `watchman`");
         // <llm-prose>
-        // By default, `watchy install` does not create `watchman` if another `watchman` exists
-        // anywhere in PATH, so we search all PATH entries. With `--watchman-dir`, the user is
-        // allowed to put `watchman` ahead of an existing one, so we only search the entries before
+        // By default, `watchy install` doesn't create `watchman` if another one exists
+        // anywhere in `PATH`, so we search all entries. With `--watchman-dir`, the user
+        // can put `watchman` ahead of an existing one, so we only search entries before
         // the chosen directory.
         // </llm-prose>
         let searched = self.chosen_dir.map_or(entries.len(), |_| position);
@@ -160,7 +160,7 @@ fn is_of_package_manager(dir: &Path) -> bool {
 }
 
 // <llm-prose>
-/// The path isn't resolved, so that the symlink still works after an update of watchy that only
+/// Doesn't resolve the path, so the symlink still works when a watchy update only
 /// changes where another symlink points, as with Homebrew or Nix.
 // </llm-prose>
 #[cfg(unix)]

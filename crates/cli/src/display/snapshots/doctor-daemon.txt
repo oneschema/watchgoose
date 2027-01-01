@@ -3,7 +3,7 @@
 ✗ Daemon
   A daemon (process 41327) is there, but doesn't accept connections. Either it's
   just starting or ending, or it has lost its socket.
-  Programs that use watchy get no answers, or have to look at all files
+  Programs that use watchy get no responses, or have to look at all files
   themselves.
   → If this is still so in a minute, end it:
       kill 41327
@@ -12,9 +12,9 @@
 ✗ 1 problem · 11 checks
 
 ✗ Daemon
-  The daemon accepts connections, but doesn't answer as it should: it didn't
-  answer within 5 seconds.
-  Programs that use watchy get no answers, or have to look at all files
+  The daemon accepts connections, but doesn't respond as it should: it didn't
+  respond within 5 seconds.
+  Programs that use watchy get no responses, or have to look at all files
   themselves.
   → If this is still so in a minute, end it:
       kill 41327
@@ -24,7 +24,7 @@
 
 ✗ Daemon
   The socket of the daemon can't be used: Permission denied (os error 13).
-  Programs that use watchy get no answers, or have to look at all files
+  Programs that use watchy get no responses, or have to look at all files
   themselves.
   → Make sure that the socket belongs to you.
 
@@ -34,7 +34,7 @@
 ✗ Daemon
   The daemon sees a different file system than this program, for example because
   only one of them runs in a container or a sandbox.
-  Programs that use watchy get no answers, or have to look at all files
+  Programs that use watchy get no responses, or have to look at all files
   themselves.
   → Stop the daemon and start it in the same environment as this program (for
     example, both on the host or both in the same container), or run this
@@ -44,9 +44,9 @@
 ✗ 1 problem · 11 checks
 
 ✗ Daemon
-  A program that listens on /tmp/sock answered, but it doesn't know watchy's
+  A program that listens on /tmp/sock responded, but it doesn't know watchy's
   protocol. It said: unknown command watchy-hello.
-  Programs that use watchy get no answers, or have to look at all files
+  Programs that use watchy get no responses, or have to look at all files
   themselves.
   → Check which program listens there. It can be Watchman, for example.
 

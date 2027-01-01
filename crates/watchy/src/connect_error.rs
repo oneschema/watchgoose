@@ -54,7 +54,7 @@ pub enum ConnectError {
     /// The daemon and your program see different `/` directories.
     // </llm-prose>
     #[error(
-        "the daemon on {} sees a different file system than this program, so its answers would \
+        "the daemon on {} sees a different file system than this program, so its responses would \
          be about other files; if one of the two runs in a container or sandbox, start both on \
          the same side",
         socket.display()

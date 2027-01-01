@@ -56,7 +56,7 @@ fn an_error_after_the_hello_doesnt_mean_that_the_daemon_is_old() {
     let (socket, Outcome { stderr, .. }) =
         run_with_strange_daemon("root-status", &[unknown_hello()]);
     let expected = format!(
-        "can't use the daemon on {}: the program that listens there answered, but it doesn't know \
+        "can't use the daemon on {}: the program that listens there responded, but it doesn't know \
          watchy's protocol. It said: unknown command watchy-hello. Check which program it is\n",
         socket.display()
     );
@@ -76,9 +76,9 @@ fn the_doctor_doesnt_want_to_restart_another_program() {
         run_with_strange_daemon("doctor", &[unknown_hello()]);
     assert_eq!(code, Some(1), "{stdout}");
     let words = words(&stdout).join(" ");
-    let expected = "A program that listens on ~/strange answered, but it doesn't know watchy's \
+    let expected = "A program that listens on ~/strange responded, but it doesn't know watchy's \
                     protocol. It said: unknown command watchy-hello. Programs that use watchy get \
-                    no answers, or have to look at all files themselves. → Check which program \
+                    no responses, or have to look at all files themselves. → Check which program \
                     listens there.";
     assert!(words.contains(expected), "{stdout}");
 }
@@ -92,7 +92,7 @@ fn the_doctor_shows_an_error_of_the_daemon() {
     let (_, Outcome { code, stdout, .. }) = run_with_strange_daemon("doctor", &answers);
     assert_eq!(code, Some(1), "{stdout}");
     let words = words(&stdout).join(" ");
-    let expected = "doesn't answer as it should: the registry has stopped.";
+    let expected = "doesn't respond as it should: the registry has stopped.";
     assert!(words.contains(expected), "{stdout}");
 }
 
@@ -144,7 +144,7 @@ fn an_answer_that_cant_be_read_says_what_to_do() {
     ] {
         let StrangeDaemon { error, says_to_restart } = ask_strange_daemon(&answers);
         assert!(says_to_restart, "{error}");
-        assert!(error.contains("doesn't understand the daemon's answer"), "{error}");
+        assert!(error.contains("doesn't understand the daemon's response"), "{error}");
         assert!(error.contains(&format!("The daemon is {daemon}, and")), "{error}");
         let last_line = error.lines().last().expect("there is an error");
         assert!(last_line.starts_with("The error is: "), "{error}");

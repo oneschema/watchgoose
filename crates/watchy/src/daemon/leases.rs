@@ -376,7 +376,7 @@ mod tests {
                 let is_done = is_done.take().expect("the request is only started once");
                 async move {
                     is_done.send(()).expect("the test waits for this");
-                    Ok("an old answer")
+                    Ok("an old response")
                 }
             };
             select! {

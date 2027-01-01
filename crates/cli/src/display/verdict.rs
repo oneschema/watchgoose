@@ -178,7 +178,7 @@ fn trouble(root: &WatchedRoot) -> Option<&'static str> {
     } else if root.triggers.iter().any(|trigger| triggers::failure(trigger).is_some()) {
         Some("the last run of a trigger failed")
     } else if has_slow_queries(root) {
-        Some("answers are slow")
+        Some("responses are slow")
     } else {
         None
     }

@@ -92,7 +92,7 @@ pub async fn answer(command: &Command, session: &mut Session, args: &[Value]) ->
         session.caller.accepted == AcceptedStrings::Any || strings.all(Value::is_utf8)
     });
     if !is_complete {
-        let error = "the answer has a path that isn't UTF-8, and JSON can't hold it. Use BSER \
+        let error = "the response has a path that isn't UTF-8, and JSON can't hold it. Use BSER \
                      instead";
         reply = CommandError::failed(error).into();
     }
@@ -148,7 +148,7 @@ fn other_build(details: OtherBuild) -> Result<Reply, CommandError> {
 
 pub fn typed<T: Serialize>(message: &T) -> Result<Reply, CommandError> {
     let Value::Object(fields) = bser::to_value(message).map_err(cannot_encode)? else {
-        return Err(CommandError::failed("the answer isn't an object"));
+        return Err(CommandError::failed("the response isn't an object"));
     };
     let mut answer = response([]);
     answer.extend(fields);
@@ -161,5 +161,5 @@ pub fn failed(error: String, details: &RequestError) -> Result<Reply, CommandErr
 }
 
 pub fn cannot_encode(error: DecodeError) -> CommandError {
-    CommandError::failed(format!("the answer can't be encoded: {error}"))
+    CommandError::failed(format!("the response can't be encoded: {error}"))
 }

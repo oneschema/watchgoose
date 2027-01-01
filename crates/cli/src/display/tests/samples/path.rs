@@ -138,7 +138,7 @@ pub fn changed_paths() -> Vec<PathStatus> {
     let mut removed = watched_path(file(5), coverage);
     removed.on_disk = OnDisk::Missing;
     let mut stuck = covered();
-    stuck.on_disk = OnDisk::Unknown("the file system doesn't answer".to_owned());
+    stuck.on_disk = OnDisk::Unknown("the file system doesn't respond".to_owned());
     let mut hidden = covered();
     hidden.on_disk = OnDisk::Unknown("Permission denied (os error 13)".to_owned());
     hidden.known = Some(KnownPath {

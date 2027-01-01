@@ -9,9 +9,9 @@
     whole tree again when this happens, so the next query can be slow.
 
   ▲ 18,446,744,073,709,551,615 paths may change without a report from the system
-    Watchy looks at them before each answer. Answers can take longer, and lack
-    what watchy can't read. Subscriptions and triggers hear about such changes
-    after the next check. The pause between checks is 292,471,208 years.
+    Watchy looks at them before each response. Responses can take longer, and
+    lack what watchy can't read. Subscriptions and triggers hear about such
+    changes after the next check. The pause between checks is 292,471,208 years.
     ▲ 18,446,744,073,709,551,615  can't be watched, because the system's limit
                                   is reached
                                   → The limit is 524,288. To see what you can do
@@ -59,7 +59,7 @@
             and 995 more
 
   • 18,446,744,073,709,551,615 paths may change without a report from the system
-    Watchy only looks at them in a check, so answers can miss a change until
+    Watchy only looks at them in a check, so responses can miss a change until
     then. The pause between checks is 292,471,208 years.
     • 18,446,744,073,709,551,615  may have been changing when watchy began to
                                   watch them

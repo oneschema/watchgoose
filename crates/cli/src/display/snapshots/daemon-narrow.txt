@@ -16,7 +16,7 @@
     81,002 files
     parts of it can't be watched
   ▲ /net/files/photos
-    149,798 files · answers are slow
+    149,798 files · responses are slow
   ○ ~/dev/linux
     being read for the first time
   ○ ~/dev/usb

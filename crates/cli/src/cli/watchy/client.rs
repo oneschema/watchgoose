@@ -144,7 +144,7 @@ impl<'a> DaemonClient<'a> {
             | ConversationError::Closed => error.to_string(),
         })?;
         let object = answer.as_object().cloned();
-        object.ok_or_else(|| self.unreadable(&"the answer isn't an object"))
+        object.ok_or_else(|| self.unreadable(&"the response isn't an object"))
     }
 }
 

@@ -29,8 +29,8 @@
   ▲ 1,505 paths may change without a
     report from the system
     Watchy looks at them before each
-    answer. Answers can take longer, and
-    lack what watchy can't read.
+    response. Responses can take longer,
+    and lack what watchy can't read.
     Subscriptions and triggers hear
     about such changes after the next
     check. The pause between checks is
@@ -81,8 +81,8 @@
   • 12 paths may have been changing when
     watchy began to watch them
     Watchy only looks at them in a
-    check, so answers can miss a change
-    until then. The pause between checks
-    is 10 seconds.
+    check, so responses can miss a
+    change until then. The pause between
+    checks is 10 seconds.
       ~/dev/illumos-gate/new
       and 11 more

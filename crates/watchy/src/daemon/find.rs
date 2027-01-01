@@ -37,7 +37,7 @@ struct Failed {
 
 fn socket_in(stdout: &[u8]) -> Result<PathBuf, String> {
     let found: Found = serde_json::from_slice(stdout)
-        .map_err(|error| format!("its answer can't be read: {error}"))?;
+        .map_err(|error| format!("its response can't be read: {error}"))?;
     PathBuf::from_message(found.socket).map_err(|error| error.to_string())
 }
 

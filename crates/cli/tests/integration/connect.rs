@@ -907,7 +907,7 @@ async fn watch_with_answers(
 async fn an_answer_has_to_be_in_the_version_that_was_asked_for_and_say_one_thing() {
     let latest = ProtocolVersion::LATEST;
     let synced = json!({"clock": {"watch": 1, "tick": 1}, "crawl": null});
-    let unreadable = "the answer can't be read: ";
+    let unreadable = "the response can't be read: ";
     for (answer, expected) in [
         (
             json!({
@@ -923,15 +923,15 @@ async fn an_answer_has_to_be_in_the_version_that_was_asked_for_and_say_one_thing
         ),
         (
             json!({"protocol_version": latest, "answer": synced, "error": "both"}),
-            format!("{unreadable}it isn't either an answer or an error"),
+            format!("{unreadable}it isn't either a response or an error"),
         ),
         (
             json!({"protocol_version": latest, "watchy_error": "not_watched"}),
-            format!("{unreadable}it isn't either an answer or an error"),
+            format!("{unreadable}it isn't either a response or an error"),
         ),
         (
             json!({"protocol_version": latest}),
-            format!("{unreadable}it isn't either an answer or an error"),
+            format!("{unreadable}it isn't either a response or an error"),
         ),
     ] {
         let root = temp_root();
@@ -953,7 +953,7 @@ async fn a_strange_last_message_ends_the_watch() {
         (encode(&json!({"error": "it broke"})), "it broke".to_owned()),
         (
             b"{\"error\": \"JSON\"}\n".to_vec(),
-            format!("{unreadable}the answer isn't version 2 of BSER"),
+            format!("{unreadable}the response isn't version 2 of BSER"),
         ),
     ] {
         let root = temp_root();

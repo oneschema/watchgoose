@@ -29,7 +29,7 @@ const SVCCFG: &str = "/usr/sbin/svccfg";
 const SVCPROP: &str = "/usr/bin/svcprop";
 const SERVICE: &str = "site/watchy/daemon";
 // <llm-prose>
-/// `svccfg import` cuts off longer values without an error.
+/// `svccfg import` truncates longer values without an error.
 // </llm-prose>
 const MAX_VALUE_LEN: usize = 4095;
 
@@ -65,7 +65,7 @@ pub fn start_installed(location: &Location) -> Result<bool, String> {
 }
 
 // <llm-prose>
-/// Stops the service through SMF, which starts a daemon again even after a clean exit.
+/// Stops the service through SMF, which restarts the daemon even after a clean exit.
 // </llm-prose>
 pub fn stop_installed(location: &Location) -> Result<bool, String> {
     let properties = properties_for(location)?;
@@ -73,7 +73,7 @@ pub fn stop_installed(location: &Location) -> Result<bool, String> {
 }
 
 // <llm-prose>
-/// Returns `None` if the service's daemon has another socket than this command.
+/// Returns `None` if the service's daemon uses a different socket from this command.
 // </llm-prose>
 fn properties_for(location: &Location) -> Result<Option<Properties>, String> {
     if check_location(location).is_err() {
@@ -133,8 +133,8 @@ impl Instance {
         let Some(properties) = self.properties()? else { return Ok(false) };
         self.stop(&properties)?;
         // <llm-prose>
-        // This leaves the empty service behind, because deleting that would also delete the
-        // instances of other users.
+        // This leaves the empty service behind, because deleting it would also delete
+        // other users' instances.
         // </llm-prose>
         pfexec(&[SVCCFG, "delete", &self.fmri()])?;
         Ok(true)
@@ -158,9 +158,9 @@ impl Instance {
         let action = if before.state() == "maintenance" { "clear" } else { "enable" };
         pfexec(&[SVCADM, action, &self.fmri()])?;
         // <llm-prose>
-        // SMF starts a daemon again as soon as it ends, so the state can stay `online` while
-        // the daemon keeps crashing. After `clear`, it can still be the old `maintenance` for a
-        // moment.
+        // SMF restarts the daemon as soon as it exits, so the state can stay `online`
+        // while the daemon keeps crashing. After `clear`, the state can still be the old
+        // `maintenance` for a moment.
         // </llm-prose>
         let is_running = || {
             let now = self.installed()?;
@@ -175,7 +175,7 @@ impl Instance {
     }
 
     // <llm-prose>
-    /// The service is only disabled until the next boot (`-t`).
+    /// Disables the service only until the next boot (`-t`).
     // </llm-prose>
     fn stop(&self, properties: &Properties) -> Result<bool, String> {
         if properties.state() == "disabled" {
@@ -189,9 +189,6 @@ impl Instance {
         self.properties()?.ok_or_else(|| format!("{} is gone", self.fmri()))
     }
 
-    // <llm-prose>
-    /// Returns `None` if there is no instance, and fails if it isn't ours.
-    // </llm-prose>
     fn properties(&self) -> Result<Option<Properties>, String> {
         let fmri = self.fmri();
         let output = run(Command::new(SVCPROP).arg(&fmri).env("LC_ALL", "C"));
@@ -219,8 +216,8 @@ struct Properties(BTreeMap<String, String>);
 
 impl Properties {
     // <llm-prose>
-    /// Parses lines such as `start/environment astring A=1\ 2 B=3`. The values of a property
-    /// are separated by newlines here, because ours can contain spaces.
+    /// Parses lines such as `start/environment astring A=1\ 2 B=3`. We separate a
+    /// property's values with newlines, because ours can contain spaces.
     // </llm-prose>
     fn parse(output: &str) -> Self {
         let parse_line = |line: &str| {
@@ -302,10 +299,10 @@ impl Method {
         }
         let exec = escaped(&self.exec);
         // <llm-prose>
-        // - The method context must be in the start method. Without it, SMF runs the daemon as
+        // - The method context must be in the start method, or SMF runs the daemon as
         //   root.
-        // - Without `ignore_error`, a crash of any program in the daemon's process group also
-        //   ends the daemon.
+        // - Without `ignore_error`, if a program in the daemon's process group crashes,
+        //   that also stops the daemon.
         // </llm-prose>
         format!(
             r#"<?xml version="1.0"?>

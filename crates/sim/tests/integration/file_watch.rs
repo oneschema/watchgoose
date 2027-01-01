@@ -562,7 +562,7 @@ impl Harness {
         };
         let mut files = self.files.borrow_mut();
         let file = &mut files[index];
-        assert!(!file.is_dropped, "a file that was dropped has no answer");
+        assert!(!file.is_dropped, "a file that was dropped has no response");
         let now = self.moment.get();
         let started = file.look_started;
         let asked = match caller {

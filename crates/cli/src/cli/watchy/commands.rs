@@ -90,7 +90,7 @@ impl Tool {
         let root = path_in(&answer, "watch")?;
         let Some(&Value::Bool(is_new)) = answer.get(IS_NEW) else {
             return Err(Failure::Failed(format!(
-                "the daemon's answer has no `{IS_NEW}`"
+                "the daemon's response has no `{IS_NEW}`"
             )));
         };
         let answer = WatchAnswer { path, root, is_new };
@@ -271,7 +271,7 @@ fn root_status(client: &mut DaemonClient<'_>, path: &Path) -> Option<RootStatus>
 
 fn path_in(answer: &Object, field: &str) -> Result<PathBytes, String> {
     let path = answer.get(field).and_then(Value::as_string);
-    let path = path.ok_or_else(|| format!("the daemon's answer has no `{field}`"))?;
+    let path = path.ok_or_else(|| format!("the daemon's response has no `{field}`"))?;
     Ok(PathBytes(path.to_vec()))
 }
 

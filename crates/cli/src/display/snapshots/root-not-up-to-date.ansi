@@ -1,6 +1,6 @@
 [36;1m○[0m [1m~/dev/linux[0m [36;1mis being read for the first time (12 seconds so far)[0m
   watched for 12 seconds
-  Queries get their answers when this is done.
+  Queries get their responses when this is done.
 
   [2mEvents[0m   inotify · nothing lost
   [2mQueries[0m  none yet

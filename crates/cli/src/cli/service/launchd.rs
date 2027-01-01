@@ -38,8 +38,8 @@ const PRIVACY: &str = "If macOS doesn't let it read a directory, such as Documen
                        & Security.";
 
 // <llm-prose>
-/// `launchctl print` exits with these if you have no graphical session, and if launchd
-/// doesn't know the service.
+/// `launchctl print` exits with 112 when there is no graphical session, and with 113
+/// when launchd doesn't know about the service.
 // </llm-prose>
 const NO_DOMAIN_EXIT: i32 = 112;
 const NO_SERVICE_EXIT: i32 = 113;
@@ -82,8 +82,8 @@ pub fn start_installed(location: &Location) -> Result<bool, String> {
 }
 
 // <llm-prose>
-/// Stops a daemon that keeps failing. It isn't running between two attempts, and only launchd can
-/// cancel the next one.
+/// Stops a daemon that keeps failing. It isn't running between attempts, and only
+/// launchd can cancel the next one.
 // </llm-prose>
 pub fn stop_installed(location: &Location) -> Result<bool, String> {
     if check_location(location).is_err() {
@@ -165,8 +165,8 @@ impl Service {
     }
 
     // <llm-prose>
-    /// Returns `false` for a service that isn't ours, because `watchy stop` can still ask its
-    /// daemon to stop.
+    /// Returns `false` for a service that isn't ours, because `watchy stop` can still
+    /// ask its daemon to stop.
     // </llm-prose>
     fn stop_installed(&self) -> Result<bool, String> {
         let Ok(Some(_)) = self.contents_unless_foreign() else { return Ok(false) };
@@ -202,8 +202,8 @@ impl Service {
             match self.job_unless_foreign()? {
                 Job::Runs => Ok(true),
                 // <llm-prose>
-                // Right after `watchy stop`, launchd can still take the old process for a
-                // running one, and then `kickstart` does nothing.
+                // Right after `watchy stop`, launchd can still treat the old process as
+                // running, so `kickstart` does nothing.
                 // </llm-prose>
                 Job::Stopped => self.kickstart().map(|()| true),
                 Job::NoSession | Job::Absent | Job::WaitsForRestart => Ok(false),
@@ -213,7 +213,7 @@ impl Service {
 
     // <llm-prose>
     /// `launchctl bootstrap` fails with the same "Input/output error" for a disabled
-    /// service as for anything else, so we ask for the reason ourselves.
+    /// service as for other errors, so we check whether it's disabled ourselves.
     // </llm-prose>
     fn bootstrap(&self) -> Result<(), String> {
         let plist = self.plist.to_string_lossy();
@@ -250,8 +250,8 @@ impl Service {
     }
 
     // <llm-prose>
-    /// `launchctl bootout` returns before the daemon has ended, and until then the service
-    /// can't be loaded again.
+    /// `launchctl bootout` returns before the daemon has exited, and the service can't
+    /// be loaded again until then.
     // </llm-prose>
     fn unload(&self) -> Result<(), String> {
         if self.job_unless_foreign()?.is_loaded() {
@@ -330,7 +330,7 @@ enum Job {
     NoSession,
     Absent,
     // <llm-prose>
-    /// The daemon ended with exit code 0, so launchd doesn't start it again.
+    /// The daemon exited with code 0, so launchd doesn't restart it.
     // </llm-prose>
     Stopped,
     WaitsForRestart,
@@ -346,7 +346,7 @@ impl Job {
     }
 
     // <llm-prose>
-    /// Every other state, such as `xpcproxy` or `SIGTERMed`, belongs to a process that
+    /// Every other state, such as `xpcproxy` or `SIGTERMed`, represents a process that
     /// is starting or stopping.
     // </llm-prose>
     fn from_state(state: &str) -> Self {
@@ -359,8 +359,8 @@ impl Job {
 }
 
 // <llm-prose>
-/// Finds a field of the service itself. Fields of its parts, which can have the same
-/// names, are indented further.
+/// Finds a field of the service itself. Nested fields can have the same names, and are
+/// indented further.
 // </llm-prose>
 fn field<'a>(printed: &'a str, name: &str) -> Option<&'a str> {
     printed

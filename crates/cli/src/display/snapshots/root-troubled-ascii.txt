@@ -9,9 +9,9 @@
        the host. The new value applies to watches that begin after that.
 
   ! 1,505 paths may change without a report from the system
-    Watchy looks at them before each answer. Answers can take longer, and lack
-    what watchy can't read. Subscriptions and triggers hear about such changes
-    after the next check. The pause between checks is 10 seconds.
+    Watchy looks at them before each response. Responses can take longer, and
+    lack what watchy can't read. Subscriptions and triggers hear about such
+    changes after the next check. The pause between checks is 10 seconds.
     ! 1,204  can't be watched, because the system's limit is reached
                ~/dev/illumos-gate/usr/src/uts
                and 1,203 more
@@ -36,7 +36,7 @@
   Ignored        target
 
   - 12 paths may have been changing when watchy began to watch them
-    Watchy only looks at them in a check, so answers can miss a change until
+    Watchy only looks at them in a check, so responses can miss a change until
     then. The pause between checks is 10 seconds.
       ~/dev/illumos-gate/new
       and 11 more

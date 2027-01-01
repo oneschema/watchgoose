@@ -16,7 +16,7 @@ use tokio::{task::JoinHandle, time::timeout};
 use watchy_sys::names_a_directory;
 
 const LOOKUP_LIMIT: Duration = Duration::from_secs(1);
-pub const NO_ANSWER: &str = "the file system doesn't answer";
+pub const NO_ANSWER: &str = "the file system doesn't respond";
 
 pub fn path_argument(args: &[Value]) -> Result<PathBuf, CommandError> {
     let path = args

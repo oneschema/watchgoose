@@ -3,8 +3,8 @@
 [31;1m✗[0m [1mLimit on inotify watches[0m
   8,192 of 8,192 inotify watches are in use, by all of your programs together.
   So 1,204 directories couldn't be watched.
-  Watchy looks at the rest itself before each answer, so queries are slower, and
-  subscriptions hear about changes there late.
+  Watchy looks at the rest itself before each response, so queries are slower,
+  and subscriptions hear about changes there late.
   [36;1m→[0m An administrator can raise [36mfs.inotify.max_user_watches[0m to 1,048,576, now and
     after each reboot:
       [36mecho fs.inotify.max_user_watches=1048576 | sudo tee /etc/sysctl.d/99-watchy-max_user_watches.conf[0m
@@ -20,7 +20,7 @@
 
 [33;1m▲[0m [1mUnreadable parts[0m
   Watchy can't read 1 path in ~/dev/illumos-gate.
-  Answers lack what is in there.
+  Responses lack what is in there.
   [36;1m→[0m Change the permissions, or list directories in [36mignore_dirs[0m of the
     [36m.watchmanconfig[0m there. Only list those whose files no client needs, because
     changes in them are never reported. To see examples, run:

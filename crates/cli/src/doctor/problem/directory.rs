@@ -83,7 +83,7 @@ impl DirectoryProblem {
                     "Watchy can't read {} in {path}.",
                     human::count(*paths, "path", "paths")
                 ),
-                "Answers lack what is in there.",
+                "Responses lack what is in there.",
             ),
             Self::NoEvents { paths } => (
                 format!(
@@ -91,7 +91,7 @@ impl DirectoryProblem {
                      a network drive.",
                     human::count(*paths, "path", "paths")
                 ),
-                "Watchy looks at them itself before each answer, so queries are slower, and \
+                "Watchy looks at them itself before each response, so queries are slower, and \
                  subscriptions hear about changes there late.",
             ),
             Self::SlowLinks { files } => (
@@ -100,7 +100,7 @@ impl DirectoryProblem {
                     human::count(*files, "file", "files")
                 ),
                 "The system only reports a change for the name that was used, so watchy looks at \
-                 all of them before each answer. That makes queries slow here.",
+                 all of them before each response. That makes queries slow here.",
             ),
             Self::FailedTriggers { first, failure, others } => {
                 let others = match others {

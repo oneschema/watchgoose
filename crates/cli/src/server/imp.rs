@@ -726,7 +726,7 @@ mod tests {
         server.connect().send(&["shutdown-server"]);
         let too_early = Instant::now() + Duration::from_millis(200);
         while Instant::now() < too_early {
-            assert!(!server.thread.is_finished(), "nobody has read the answer");
+            assert!(!server.thread.is_finished(), "nobody has read the response");
             thread::yield_now();
         }
         let answer = slow.receive();

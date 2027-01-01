@@ -193,7 +193,7 @@ mod tests {
             let start = || {
                 started.set(started.get() + 1);
                 let fails = started.get() <= *failing;
-                ready(if fails { Err(Error::WatchyStopped) } else { Ok("an answer") })
+                ready(if fails { Err(Error::WatchyStopped) } else { Ok("a response") })
             };
             running.get(&Handle::current(), start).await
         }
@@ -214,7 +214,7 @@ mod tests {
         let mut request = Request::new(1);
         assert_eq!(request.drop_a_call().await, None);
         advance(OLD_ERROR).await;
-        assert_eq!(request.get().await, Ok("an answer"));
+        assert_eq!(request.get().await, Ok("a response"));
 
         let mut request = Request::new(1);
         assert_eq!(request.drop_a_call().await, None);

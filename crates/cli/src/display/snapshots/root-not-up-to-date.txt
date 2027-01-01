@@ -1,6 +1,6 @@
 ○ ~/dev/linux is being read for the first time (12 seconds so far)
   watched for 12 seconds
-  Queries get their answers when this is done.
+  Queries get their responses when this is done.
 
   Events   inotify · nothing lost
   Queries  none yet

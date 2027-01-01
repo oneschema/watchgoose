@@ -6,7 +6,7 @@
   So 1,204 directories couldn't be
   watched.
   Watchy looks at the rest itself before
-  each answer, so queries are slower,
+  each response, so queries are slower,
   and subscriptions hear about changes
   there late.
   [36;1m→[0m An administrator can raise
@@ -30,7 +30,7 @@
 [33;1m▲[0m [1mUnreadable parts[0m
   Watchy can't read 1 path in
   ~/dev/illumos-gate.
-  Answers lack what is in there.
+  Responses lack what is in there.
   [36;1m→[0m Change the permissions, or list
     directories in [36mignore_dirs[0m of the
     [36m.watchmanconfig[0m there. Only list

@@ -161,7 +161,7 @@ fn own_error_text(raw: i32) -> Option<&'static str> {
              know, so watchy doesn't read it for a while",
         ),
         MALFORMED_JOURNAL_ANSWER => Some(
-            "an answer of the volume's change journal had a length that can't be right, \
+            "a response of the volume's change journal had a length that can't be right, \
              so watchy doesn't read the journal for a while",
         ),
         _ => None,

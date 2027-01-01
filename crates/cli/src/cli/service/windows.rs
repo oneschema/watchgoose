@@ -97,9 +97,9 @@ pub fn stop_installed(location: &Location) -> Result<bool, String> {
 }
 
 // <llm-prose>
-/// Runs in the scheduled task, and restarts the daemon until it exits with 0 or the service is
-/// stopped. Task Scheduler's own `RestartOnFailure` doesn't restart a program that crashes
-/// or fails.
+/// Runs in the scheduled task and restarts the daemon until it exits with 0 or the
+/// service is stopped. Task Scheduler's own `RestartOnFailure` doesn't restart a program
+/// that crashes or fails.
 // </llm-prose>
 pub fn supervise(location: &Location) -> Result<(), String> {
     let service = Service::of_user()?;
@@ -181,12 +181,12 @@ impl Description {
     }
 
     // <llm-prose>
-    /// `conhost.exe --headless` gives the supervisor a console without a window. Without it, a
-    /// terminal would open at each login.
+    /// `conhost.exe --headless` gives the supervisor a console without a window. Without
+    /// it, a terminal would open at each login.
     // </llm-prose>
     fn task(&self, user: &str) -> String {
         // <llm-prose>
-        // Names of files on Windows can't contain the other special characters of XML.
+        // Windows file names can't contain the other XML special characters.
         // </llm-prose>
         let program = self.program.replace('&', "&amp;");
         format!(
@@ -218,13 +218,13 @@ impl Description {
 struct Service {
     file: PathBuf,
     // <llm-prose>
-    /// The supervisor keeps this file locked while it runs. `schtasks` could tell us whether
-    /// the task is running, but only in the language of the system.
+    /// The supervisor keeps this file locked while it runs. `schtasks` could tell us
+    /// whether the task is running, but only in the system language.
     // </llm-prose>
     lock: PathBuf,
     // <llm-prose>
-    /// Tells the supervisor not to restart the daemon. If the daemon keeps failing, there may
-    /// be no daemon to stop, and the supervisor would go on.
+    /// Tells the supervisor not to restart the daemon. If the daemon keeps failing,
+    /// there may be no daemon to stop, and the supervisor would keep running.
     // </llm-prose>
     stop_request: PathBuf,
     task: String,
@@ -291,8 +291,9 @@ impl Service {
     }
 
     // <llm-prose>
-    /// `schtasks` also fails if the task doesn't exist, and says why only in the language of the
-    /// system. After any other failure, creating the task fails too and reports the problem.
+    /// `schtasks` also fails if the task doesn't exist, and only says why in the system
+    /// language. If it fails for another reason, creating the task fails too and reports the
+    /// problem.
     // </llm-prose>
     fn has_task(&self) -> Result<bool, String> {
         let output =
@@ -324,8 +325,8 @@ impl Service {
     }
 
     // <llm-prose>
-    /// Runs the task only once no supervisor has the lock. An earlier one either restarts the
-    /// daemon itself, or is about to exit because its daemon was stopped.
+    /// Runs the task only once no supervisor holds the lock. An earlier one either
+    /// restarts the daemon itself or is about to exit because its daemon was stopped.
     // </llm-prose>
     fn start(&self, paths: &Paths) -> Result<(), String> {
         let mut has_run = false;
@@ -358,9 +359,9 @@ impl Service {
     }
 
     // <llm-prose>
-    /// Ending the task would end only `conhost.exe`, and `taskkill` needs permissions that a
-    /// user who is logged in over SSH may not have. So we ask the supervisor to exit. It may be
-    /// starting another daemon just now, so we may have to stop that one too.
+    /// Asks the supervisor to exit. Ending the task would only stop `conhost.exe`, and
+    /// `taskkill` needs permissions a user may not have over SSH. The supervisor may be
+    /// starting another daemon at the same time, so we may have to stop that one too.
     // </llm-prose>
     fn stop(&self, location: &Location) -> Result<(), String> {
         let launcher = Launcher::new(location.clone(), |_| {})?;

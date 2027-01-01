@@ -231,7 +231,7 @@ fn a_socket_that_json_cant_hold_is_an_error_before_a_daemon_starts() {
         tool.arg("--socket").arg(&socket).args([command, "--json"]);
         let error: Value = parse(&Outcome::of_failure(&mut tool, 1));
         let error = error["error"].as_str().expect("there is an error");
-        assert!(error.starts_with("the answer has a path that isn't UTF-8"), "{error}");
+        assert!(error.starts_with("the response has a path that isn't UTF-8"), "{error}");
     }
     assert!(!socket.exists(), "no daemon was started for this");
 }

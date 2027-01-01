@@ -5,7 +5,7 @@
 
 
 [34;1m•[0m [1m~/dev/omicron/target/debug[0m [34;1mis ignored[0m
-  Answers for ~/dev/omicron never mention it.
+  Responses for ~/dev/omicron never mention it.
   [2mWhy[0m  target is in [36mignore_dirs[0m of the root's [36m.watchmanconfig[0m.
 
   On the disk:
@@ -18,7 +18,7 @@
 
 
 [34;1m•[0m [1m~/dev/omicron/.git/objects/ab[0m [34;1mis ignored[0m
-  Answers for ~/dev/omicron never mention it.
+  Responses for ~/dev/omicron never mention it.
   [2mWhy[0m  .git is a directory of a version control system, and [36mignore_vcs[0m in
        [36m.watchmanconfig[0m isn't set.
 

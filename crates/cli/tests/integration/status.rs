@@ -865,7 +865,7 @@ fn json_leaves_out_what_isnt_utf8_unless_the_question_is_about_it() {
     for command in ["root-status", "path-status"] {
         let answer = client.send(&json!([command, link.join("file")]));
         let error = answer["error"].as_str().expect("it can't be answered");
-        assert!(error.starts_with("the answer has a path that isn't UTF-8"), "{error}");
+        assert!(error.starts_with("the response has a path that isn't UTF-8"), "{error}");
         assert_eq!(answer["protocol_version"], json!(1), "{answer}");
     }
 }

@@ -480,7 +480,7 @@ mod tests {
         let timeouts: Vec<Duration> = asked.iter().filter_map(|q| q.timeout).collect();
         assert_eq!(timeouts[..4], [50, 100, 200, 400].map(Duration::from_millis));
         assert!(timeouts[..41].is_sorted());
-        assert_eq!(timeouts[41], ANSWER_GRACE, "an answer in time starts over");
+        assert_eq!(timeouts[41], ANSWER_GRACE, "a response in time starts over");
     }
 
     #[tokio::test(start_paused = true)]

@@ -96,7 +96,7 @@
   [2mWhy[0m            The reason is its directory, ~/dev/omicron. The file system
                  doesn't report every change. This is normal for network drives,
                  for example, because another computer can make a change.
-  [2mQueries[0m        look at the directory itself before they answer, not at its
+  [2mQueries[0m        look at the directory itself before they respond, not at its
                  entries.
   [2mSubscriptions[0m  hear about a change after the next check. The pause between
                  checks is 10 seconds.

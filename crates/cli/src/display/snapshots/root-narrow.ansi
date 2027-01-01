@@ -29,8 +29,8 @@
   [33;1m▲[0m [1m1,505[0m paths may change without a
     report from the system
     [2mWatchy looks at them before each[0m
-    [2manswer. Answers can take longer, and[0m
-    [2mlack what watchy can't read.[0m
+    [2mresponse. Responses can take longer,[0m
+    [2mand lack what watchy can't read.[0m
     [2mSubscriptions and triggers hear[0m
     [2mabout such changes after the next[0m
     [2mcheck. The pause between checks is[0m
@@ -81,8 +81,8 @@
   [34;1m•[0m [1m12[0m paths may have been changing when
     watchy began to watch them
     [2mWatchy only looks at them in a[0m
-    [2mcheck, so answers can miss a change[0m
-    [2muntil then. The pause between checks[0m
-    [2mis 10 seconds.[0m
+    [2mcheck, so responses can miss a[0m
+    [2mchange until then. The pause between[0m
+    [2mchecks is 10 seconds.[0m
       ~/dev/illumos-gate/new
       [2mand 11 more[0m

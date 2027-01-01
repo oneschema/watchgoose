@@ -62,8 +62,8 @@ pub fn start_installed(location: &Location) -> Result<bool, String> {
 }
 
 // <llm-prose>
-/// Stops the service through systemd, because a daemon that keeps failing isn't running between
-/// two attempts, and only systemd can cancel the next one.
+/// Stops the service through systemd, because a daemon that keeps failing isn't running
+/// between attempts, and only systemd can cancel the next one.
 // </llm-prose>
 pub fn stop_installed(location: &Location) -> Result<bool, String> {
     if check_location(location).is_err() {
@@ -142,8 +142,8 @@ impl Service {
     }
 
     // <llm-prose>
-    /// Returns `false` for a unit that isn't ours, because `watchy stop` can still ask its daemon
-    /// to stop.
+    /// Returns `false` for a unit that isn't ours, because `watchy stop` can still ask
+    /// its daemon to stop.
     // </llm-prose>
     fn stop_installed(self) -> Result<bool, String> {
         let Ok(Some(service)) = self.find_installed() else { return Ok(false) };
@@ -560,7 +560,7 @@ esac
                 systemd.service.wait_for_answer(&systemd.path("sock"), Duration::ZERO);
             error.expect_err("the daemon isn't ready")
         };
-        assert!(wait().contains("didn't answer within 0 seconds"), "{}", wait());
+        assert!(wait().contains("didn't respond within 0 seconds"), "{}", wait());
         systemd.run_daemon(r#"{"error":"not yet"}"#);
         assert!(wait().contains("0 seconds: not yet"), "{}", wait());
     }

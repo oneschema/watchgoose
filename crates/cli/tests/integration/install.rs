@@ -111,7 +111,7 @@ fn a_service_that_fails_leaves_watchman_alone() {
     let computer = Computer::new();
     for (action, advice) in [("install", true), ("uninstall", false)] {
         // <llm-prose>
-        // This option makes the service fail before anything is asked of the real service manager.
+        // This option makes the service fail before calling the real service manager.
         // </llm-prose>
         let state = format!("--test-state-dir={}", computer.dir.path().display());
         let mut command = computer.command(computer.program("bin", "watchy"));

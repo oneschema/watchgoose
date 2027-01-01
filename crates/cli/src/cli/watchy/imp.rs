@@ -53,8 +53,8 @@ or, if it isn't watched, of the daemon. Only `watchy install`,
 Human-readable output can change in any release, so scripts should use `--json`.
 New fields can appear in the JSON, so ignore those that you don't know.
 
-If a command stops answering, run `watchy doctor` in another terminal. It
-checks whether the daemon answers within five seconds.
+If a command stops responding, run `watchy doctor` in another terminal. It
+checks whether the daemon responds within five seconds.
 
 Exit codes:
   0  The command worked

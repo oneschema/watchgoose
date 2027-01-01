@@ -237,7 +237,7 @@ fn next_code(text: &str) -> Option<(&str, &str, &str)> {
 }
 
 pub fn not_utf8() -> Failure {
-    let error = "the answer has a path that isn't UTF-8, and JSON can't hold it. Leave out `--json` \
+    let error = "the response has a path that isn't UTF-8, and JSON can't hold it. Leave out `--json` \
                  to see it";
     Failure::Failed(error.to_owned())
 }

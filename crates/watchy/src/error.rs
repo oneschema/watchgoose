@@ -85,7 +85,7 @@ pub enum Error {
     /// its answer, or this program couldn't send it (for example, too many open files to
     /// connect, or a request longer than the limit). `reason` says which.
     // </llm-prose>
-    #[error("the daemon can't answer: {reason}")]
+    #[error("the daemon can't respond: {reason}")]
     DaemonFailed { reason: String },
     // <llm-prose>
     /// The daemon sees something different at `path` than your program does.
@@ -135,7 +135,7 @@ pub enum Error {
     /// [`WatchedRoot::wait`](crate::WatchedRoot::wait) with a timeout also returns this
     /// if the daemon doesn't answer.
     // </llm-prose>
-    #[error("the answer about `{}` took longer than {timeout:?}", root.display())]
+    #[error("the response about `{}` took longer than {timeout:?}", root.display())]
     TimedOut { root: PathBuf, timeout: Duration },
 }
 
