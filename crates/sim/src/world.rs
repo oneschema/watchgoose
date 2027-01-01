@@ -591,7 +591,9 @@ impl World {
         let before_rollback = (*op == Op::RollBack).then(|| contents(&self.fs));
         let root = |fs: &SimFs| fs.object(fs.resolve(&SimPath::root()).ok()?);
         let root_before = root(&self.fs);
-        let is_refused = self.windows.has_pending_delete(&self.fs) && puts_at_root(op);
+        let is_refused = self.windows.has_pending_delete(&self.fs) && puts_at_root(op)
+            || self.system == System::Windows
+                && self.windows.refuses_rename(&self.fs, op);
         let effects = if is_refused { Err(EBUSY) } else { self.fs.apply(op) };
         self.refused_changes += usize::from(is_refused);
         self.root_changes += usize::from(root(&self.fs) != root_before);

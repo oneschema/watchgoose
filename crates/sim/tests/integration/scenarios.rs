@@ -53,6 +53,75 @@ fn windows_keeps_its_promises(tc: TestCase) {
     expect_pass(&scenario, |scenario| check(scenario, None, windows));
 }
 
+// <llm-prose>
+// `Mkdir("root")` fails here because watchy still holds the deleted root open. So `root/b`
+// is a directory when it is renamed, and without that failure it would be a file.
+// </llm-prose>
+#[test]
+fn windows_keeps_its_promises_if_a_file_turns_out_to_be_a_directory() {
+    let round = |before: Vec<Op>, during: Vec<Scheduled>| Round {
+        rename: None,
+        starts_quiet: false,
+        before,
+        during,
+        faults: Vec::new(),
+        mode: SyncMode::Normal,
+        cookie_is_lost: false,
+        cookie_overtakes: 0,
+        plan: Plan::Finish,
+    };
+    let remade = round(
+        vec![
+            Op::Remove("root".into()),
+            Op::Mkdir("out/b".into()),
+            Op::Mkdir("root".into()),
+            Op::Create("root/b".into()),
+        ],
+        vec![
+            Scheduled::new(1, Op::Rename("out/b".into(), "root".into())),
+            Scheduled::new(0, Op::Mkdir("root/b".into())),
+        ],
+    );
+    let renamed = round(vec![Op::Rename("root/b".into(), "root/B".into())], Vec::new());
+    for file_system in [FileSystem::Ntfs, FileSystem::Refs] {
+        let scenario = Scenario {
+            case: CaseRule::Insensitive,
+            setup: Vec::new(),
+            rounds: vec![round(Vec::new(), Vec::new()), remade.clone(), renamed.clone()],
+            granularity: NANOSECOND,
+            queue_limit: usize::MAX,
+            watch_limit: usize::MAX,
+            has_proc: true,
+            has_counter: true,
+            clock_drift: PartsPerMillion(0),
+            has_mount_table: true,
+            failing_watches: 0,
+            directory_fds: 0,
+            descriptor_limit: usize::MAX,
+            lists_names_only: false,
+            has_neighbor: false,
+            hidden: None,
+            merge: MergeRule::Never,
+            listing: ListingRule::Live,
+            listed_metadata: ListedMetadata::None,
+            deleted_dirs_are_open: false,
+            missing_events: MissingEvents::Nothing,
+            limits: Limits { paths_between_events: 1, ..Limits::default() },
+            has_remote_dirs: false,
+            deletes_stay_pending: true,
+            file_system,
+            journal: None,
+            overtaking: Overtaking::Never,
+            closes_move_times: false,
+            short_names: false,
+            reuse_mount_ids: false,
+            engine_mistake: None,
+            logging: false,
+        };
+        expect_pass(&scenario, |scenario| check(scenario, None, windows));
+    }
+}
+
 #[hegel::test(test_cases = cases(20_000))]
 fn fsevents_keeps_its_promises(tc: TestCase) {
     let scenario = tc.draw(scenarios(MACOS));
@@ -373,6 +442,12 @@ impl Scenario {
         world.inotify.deleted_dirs_are_open = self.deleted_dirs_are_open;
         world.fs.has_remote_dirs = self.has_remote_dirs;
         world.windows.deletes_stay_pending = self.deletes_stay_pending;
+        // <llm-prose>
+        // `Changes::is_unreported_rename` can miss such a rename, because its file system
+        // can have a file where the simulated one has a directory. For example, only the
+        // simulated one knows that watchy's handle keeps a deleted root's path taken.
+        // </llm-prose>
+        world.windows.refuses_case_renames_of_dirs = true;
         world.windows.file_system = self.file_system;
         world.fs.file_ids = match self.file_system {
             FileSystem::Refs => FileIds::Refs,

@@ -13,7 +13,7 @@
 
 use crate::{
     dirs::{DirHandle, SimDirs},
-    fs::{Dirent, EBADF, EIO, ENOENT, Effect, SimFs},
+    fs::{Dirent, EBADF, EIO, ENOENT, Effect, Op, SimFs},
     owed::{Report, Sign},
     path::SimPath,
     platform::SimPlatform,
@@ -97,6 +97,15 @@ pub struct WindowsKernel {
     is_recording: bool,
     pub deletes_stay_pending: bool,
     // <llm-prose>
+    /// Whether a rename that only changes the case of a directory's name fails if there is
+    /// no journal.
+    ///
+    /// On ReFS, such a rename can have no event, which is a known limit. The model never
+    /// generates one on NTFS either, so only the journal always leads watchy to the
+    /// rename.
+    // </llm-prose>
+    pub refuses_case_renames_of_dirs: bool,
+    // <llm-prose>
     /// Except on NTFS, deletions generate no `Removed` event. That is fewer events than
     /// ReFS generates, because the model doesn't track which files are open when deleted.
     // </llm-prose>
@@ -142,6 +151,7 @@ impl Default for WindowsKernel {
             held: None,
             is_recording: false,
             deletes_stay_pending: false,
+            refuses_case_renames_of_dirs: false,
             file_system: FileSystem::Ntfs,
             journal: None,
             closes_move_times: false,
@@ -307,6 +317,14 @@ impl WindowsKernel {
 
     pub(crate) fn has_pending_delete(&self, fs: &SimFs) -> bool {
         self.deletes_stay_pending && self.has_deleted_root(fs)
+    }
+
+    pub(crate) fn refuses_rename(&self, fs: &SimFs, op: &Op) -> bool {
+        let Op::Rename(from, to) = op else { return false };
+        let is_same_dir = fs
+            .resolve(from)
+            .is_ok_and(|ino| fs.resolve(to) == Ok(ino) && fs.entries(ino).is_ok());
+        self.refuses_case_renames_of_dirs && self.journal.is_none() && is_same_dir
     }
 
     pub(crate) fn has_deleted_root(&self, fs: &SimFs) -> bool {
