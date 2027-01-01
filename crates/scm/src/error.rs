@@ -34,10 +34,6 @@ pub enum ScmError {
     NoMergeBase(Revision),
     #[error("the merge base {0} has conflicts, so no files can be compared with it")]
     Conflicted(CommitId),
-    #[error(
-        "no commit is called `{name}` in this repository. jj can't find one either: {jj}"
-    )]
-    UnknownToBoth { name: Revision, jj: Box<Self> },
     #[error("can't look for a repository at {}: {error}", path.display())]
     Lookup { path: PathBuf, error: io::Error },
     #[error(

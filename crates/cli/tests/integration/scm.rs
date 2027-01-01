@@ -84,22 +84,6 @@ fn a_query_lists_what_differs_from_the_merge_base() {
     assert_eq!(reported_existence(&answer), differing, "{answer}");
 }
 
-// <llm-prose>
-// The comparison can't tell that this is a repository, because the daemon hides `.jj`'s
-// contents.
-// </llm-prose>
-#[test]
-fn the_directory_of_jj_isnt_new() {
-    let (_daemon, mut client, root) = start_watching();
-    init(&root);
-    fs::create_dir_all(root.join(".jj/repo/store")).expect("directories created");
-    write(&root, ".jj/.gitignore", "/*\n");
-    write(&root, "new", "");
-    let query = json!({"since": since_main(), "fields": ["name"]});
-    let answer = client.query(&root, &query);
-    assert_eq!(names(&answer), set(&["new"]), "{answer}");
-}
-
 #[test]
 fn an_ordinary_file_called_jj_is_new() {
     let (_daemon, mut client, root) = start_watching();

@@ -71,14 +71,17 @@ impl Repository {
         found.commit_id()
     }
 
+    // <llm-prose>
+    /// In a jj repository, names mean what they mean in jj. Git is only asked about names
+    /// that jj doesn't know, such as `HEAD` or `origin/main`.
+    // </llm-prose>
     async fn resolve(&self, name: &Revision) -> Result<CommitId, ScmError> {
         match self.kind {
             Kind::Git => self.resolve_with_git(name).await,
-            Kind::GitAndJj => match self.resolve_with_git(name).await {
-                Err(ScmError::UnknownRevision(name)) => self
-                    .resolve_with_jj(&name)
-                    .await
-                    .map_err(|jj| ScmError::UnknownToBoth { name, jj: Box::new(jj) }),
+            Kind::GitAndJj => match self.resolve_with_jj(name).await {
+                Err(ScmError::UnknownRevision(name)) => {
+                    self.resolve_with_git(&name).await
+                }
                 result => result,
             },
             Kind::Jj => self.resolve_with_jj(name).await,
@@ -105,8 +108,8 @@ impl Repository {
 
     async fn head(&self) -> Result<String, ScmError> {
         match self.kind {
-            Kind::Git | Kind::GitAndJj => Ok("HEAD".to_owned()),
-            Kind::Jj => {
+            Kind::Git => Ok("HEAD".to_owned()),
+            Kind::GitAndJj | Kind::Jj => {
                 Ok(self.resolve_with_jj(&Revision::working_copy()).await?.to_string())
             }
         }
@@ -272,10 +275,10 @@ struct JjCommit {
 impl JjCommit {
     async fn find(dir: &Path, name: &Revision) -> Result<Self, ScmError> {
         // <llm-prose>
-        // Using one argument stops a `name` starting with `-` from being parsed as an
-        // option.
+        // `present` returns nothing if jj doesn't know `name`. All other problems, such as
+        // a conflicted bookmark, are still errors.
         // </llm-prose>
-        let revision = format!("-r={name}");
+        let revision = format!("-r=present({name})");
         let template = "-T=commit_id ++ \" \" ++ conflict ++ \"\\n\"";
         let found =
             jj(dir, ["log", "--no-graph", "--limit=2", template, &revision]).await?;

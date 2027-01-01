@@ -73,7 +73,6 @@ impl CommandError {
             | ScmError::SeveralCommits(_)
             | ScmError::NoMergeBase(_)
             | ScmError::Conflicted(_)
-            | ScmError::UnknownToBoth { .. }
             | ScmError::Lookup { .. }
             | ScmError::InvalidGitFile { .. }
             | _ => Self::source_control(error),

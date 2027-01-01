@@ -47,7 +47,7 @@ fn both_kinds_of_repositories_work() {
             assert_eq!(watched.differences(name), expected, "{colocation} {name}");
         }
         for (name, expected) in [
-            ("nothing", "Revision `nothing` doesn't exist"),
+            ("nothing", "no commit is called `nothing`"),
             ("main|@", "`main|@` stands for more than one commit"),
             ("none()", "no commit is called `none()`"),
         ] {
@@ -132,6 +132,80 @@ fn a_bookmark_means_what_jj_says() {
 }
 
 #[test]
+fn the_working_copy_commit_is_the_one_of_jj() {
+    if is_skipped() {
+        return;
+    }
+    for colocation in ["--colocate", "--no-colocate"] {
+        let copy = repository(colocation);
+        copy.write("a", "changed");
+        jj(&copy, &["status"]);
+        copy.write("dir/b", "changed");
+        let watched = Watched::new(&copy.top);
+        assert_eq!(watched.differences("@"), ["dir/b"], "{colocation}");
+        assert_eq!(watched.differences("@-"), ["a", "dir/b"], "{colocation}");
+    }
+}
+
+#[test]
+fn a_name_goes_to_git_only_if_jj_doesnt_know_it() {
+    if is_skipped() {
+        return;
+    }
+    let copy = repository("--colocate");
+    copy.write("a", "changed");
+    jj(&copy, &["commit", "-m", "two"]);
+    run_ok(&copy.top, "git", &["branch", "only-in-git", "HEAD"]);
+    run_ok(&copy.top, "git", &["branch", "--force", "main", "HEAD"]);
+    let watched = Watched::new(&copy.top);
+    assert_eq!(watched.differences("main"), ["a"], "jj hasn't imported the branch yet");
+    for name in ["only-in-git", "HEAD"] {
+        assert_eq!(watched.differences(name), Vec::<String>::new(), "{name}");
+    }
+    jj(&copy, &["git", "import"]);
+    assert_eq!(watched.differences("main"), Vec::<String>::new());
+}
+
+#[test]
+fn git_isnt_asked_about_a_bookmark_with_a_conflict() {
+    if is_skipped() {
+        return;
+    }
+    let copy = repository("--colocate");
+    let latest = ["op", "log", "--no-graph", "--limit=1", "-T=id"];
+    let earlier = jj(&copy, &latest);
+    jj(&copy, &["bookmark", "set", "main", "-r=@", "--allow-backwards"]);
+    let at_earlier = format!("--at-operation={earlier}");
+    jj(
+        &copy,
+        &[&at_earlier, "bookmark", "set", "main", "-r=root()", "--allow-backwards"],
+    );
+    jj(&copy, &["status"]);
+    let error =
+        Watched::new(&copy.top).merge_base("main").expect_err("it has a conflict");
+    assert!(error.to_string().contains("`main` is conflicted"), "{error}");
+}
+
+#[test]
+fn a_revset_can_be_in_the_second_parent_of_the_working_copy() {
+    if is_skipped() {
+        return;
+    }
+    let copy = repository("--colocate");
+    copy.write("left", "");
+    jj(&copy, &["commit", "-m", "left"]);
+    jj(&copy, &["new", "main", "-m", "right"]);
+    copy.write("right", "");
+    jj(&copy, &["new", "description(substring:left)", "@"]);
+    let watched = Watched::new(&copy.top);
+    let right = "description(substring:right)";
+    let expected = jj(&copy, &["log", "--no-graph", "-r", right, "-T=commit_id"]);
+    let found = watched.merge_base(right).expect("it is an ancestor");
+    assert_eq!(found.to_string(), expected);
+    assert_eq!(watched.differences(right), ["left"]);
+}
+
+#[test]
 fn a_jj_repository_inside_of_a_git_repository_is_listed() {
     if is_skipped() {
         return;
@@ -175,36 +249,6 @@ fn an_ordinary_file_doesnt_look_like_a_conflict() {
     jj(&copy, &["bookmark", "set", "main", "-r=@-"]);
     copy.write("a", "changed");
     assert_eq!(Watched::new(&copy.top).differences("main"), ["a"]);
-}
-
-#[test]
-fn an_error_says_what_git_and_jj_said() {
-    if is_skipped() {
-        return;
-    }
-    let copy = repository("--colocate");
-    let watched = Watched::new(&copy.top);
-    let error = |name| watched.merge_base(name).expect_err("it fails").to_string();
-    let unknown = error("nothing");
-    assert!(unknown.contains("no commit is called `nothing`"), "{unknown}");
-    assert!(unknown.contains("Revision `nothing` doesn't exist"), "{unknown}");
-    copy.write(".git/config", "[broken");
-    let broken = error("main");
-    assert!(broken.contains("fatal: bad config line"), "{broken}");
-}
-
-// <llm-prose>
-// The broken Git branch may have pointed somewhere other than jj's `main` bookmark.
-// </llm-prose>
-#[test]
-fn jj_isnt_asked_if_git_fails() {
-    if is_skipped() {
-        return;
-    }
-    let copy = repository("--colocate");
-    copy.write(".git/refs/heads/main", "");
-    let error = Watched::new(&copy.top).merge_base("main").expect_err("it is broken");
-    assert!(error.to_string().contains("broken ref"), "{error}");
 }
 
 #[test]
