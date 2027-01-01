@@ -13,7 +13,7 @@ use crate::{
         state_file::{SaveProblem, SavedWatches, StateFile},
         usage::Usage,
     },
-    root::{End, Root, RootActor, WatchEnd},
+    root::{End, EndCause, Root, RootActor, WatchEnd},
     runtime::sleep_until_time,
     trigger::{Trigger, TriggerDefinition, TriggerSpec},
 };
@@ -198,7 +198,7 @@ impl RegistryActor {
     fn handle(&mut self, message: Message) {
         match message {
             Message::List { reply } => {
-                let listed = self.directories.iter().filter_map(|(path, directory)| {
+                let listed = self.directories.iter().map(|(path, directory)| {
                     let (state, triggers) = match directory {
                         Directory::Watched(watched) => {
                             let triggers = watched.triggers.iter().map(Trigger::listed);
@@ -208,9 +208,11 @@ impl RegistryActor {
                         Directory::Restoring { .. } => {
                             (ListedState::Restoring, Vec::new())
                         }
-                        Directory::NotRestored { .. } => return None,
+                        Directory::NotRestored { why, .. } => {
+                            (ListedState::NotRestored(why.clone()), Vec::new())
+                        }
                     };
-                    Some(ListedRoot { path: path.clone(), triggers, state })
+                    ListedRoot { path: path.clone(), triggers, state }
                 });
                 let _ = reply.send(listed.collect());
             }
@@ -245,8 +247,15 @@ impl RegistryActor {
             Message::EndWatch { watch, end, reply } => {
                 let is_watched = self.find(&watch).is_some();
                 if is_watched {
-                    self.warn_about_lost_triggers(&watch.path, &end.reason);
-                    self.end(&watch.path, end);
+                    match end.cause {
+                        EndCause::FullCrawlsRefused => self.suspend(&watch.path, end),
+                        EndCause::DaemonExits
+                        | EndCause::RootLost(_)
+                        | EndCause::Other => {
+                            self.warn_about_lost_triggers(&watch.path, &end.reason);
+                            self.end(&watch.path, end);
+                        }
+                    }
                 }
                 self.saver.answer_once_saved(answer(reply, is_watched));
             }
@@ -310,12 +319,13 @@ impl RegistryActor {
     pub(super) fn add(&mut self, actor: RootActor) {
         let root = actor.root().clone();
         let path = root.path().to_owned();
+        let was_saved = self.directories.contains_key(&path);
         let (saved, waiting) = match self.directories.get_mut(&path) {
             Some(Directory::Watched(_)) => return,
             Some(Directory::Restoring { triggers, waiting }) => {
                 (mem::take(triggers), mem::take(waiting))
             }
-            Some(Directory::NotRestored { triggers }) => {
+            Some(Directory::NotRestored { triggers, .. }) => {
                 (mem::take(triggers), Vec::new())
             }
             None => (Vec::new(), Vec::new()),
@@ -326,6 +336,7 @@ impl RegistryActor {
         let watched = Watched {
             usage: Usage::new(root.idle_reap_age(), Instant::now()),
             root: root.clone(),
+            was_saved,
             end,
             triggers: IdOrdMap::new(),
             unparsed_triggers: Vec::new(),
@@ -393,6 +404,32 @@ impl RegistryActor {
         let _ = end.send(End::Watch(reason.into()));
         self.stop_triggers(path, triggers);
         Some(root)
+    }
+
+    // <llm-prose>
+    /// Ends a watch that `full-crawls` refuses, but keeps it and its triggers in the state
+    /// file, because the user can change the setting or unmount the file system.
+    ///
+    /// A new watch that never worked isn't kept, because its caller gets the error.
+    // </llm-prose>
+    fn suspend(&mut self, path: &Path, end: WatchEnd) {
+        let triggers = self.directories[path].triggers_to_save();
+        let why = end.reason.clone();
+        let has_worked =
+            |watched: &Watched| watched.root.view().is_ok_and(|view| view.is_synced());
+        let is_kept = !triggers.is_empty()
+            || self.watched(path).is_some_and(|it| it.was_saved || has_worked(it));
+        self.end(path, end);
+        if is_kept {
+            warn!(
+                "{}: the watch stays in the state file until the directory is watched again. \
+                 Its triggers: {}",
+                path.display(),
+                trigger_names(&triggers)
+            );
+            self.directories
+                .insert(path.to_owned(), Directory::NotRestored { triggers, why });
+        }
     }
 
     fn end_and_answer(
@@ -528,14 +565,14 @@ pub(super) fn root_span(path: &Path) -> Span {
 // </llm-prose>
 pub(super) enum Directory {
     Restoring { triggers: Vec<TriggerDefinition>, waiting: Vec<Reply<Option<RootInUse>>> },
-    NotRestored { triggers: Vec<TriggerDefinition> },
+    NotRestored { triggers: Vec<TriggerDefinition>, why: String },
     Watched(Watched),
 }
 
 impl Directory {
     fn triggers_to_save(&self) -> Vec<TriggerDefinition> {
         match self {
-            Self::Restoring { triggers, .. } | Self::NotRestored { triggers } => {
+            Self::Restoring { triggers, .. } | Self::NotRestored { triggers, .. } => {
                 triggers.clone()
             }
             Self::Watched(watched) => {
@@ -549,6 +586,10 @@ impl Directory {
 
 pub(super) struct Watched {
     pub(super) root: Arc<Root>,
+    // <llm-prose>
+    /// True if the watch was in the state file before this daemon watched it.
+    // </llm-prose>
+    was_saved: bool,
     end: oneshot::Sender<End>,
     usage: Usage,
     pub(super) triggers: IdOrdMap<Trigger>,

@@ -40,7 +40,10 @@ fn gate(name: &'static str) -> (Gate, WatchOptions) {
         }
         Visibility::Reported
     });
-    (Gate { open, reached }, WatchOptions { ignore: Ignore::Function(hidden) })
+    (
+        Gate { open, reached },
+        WatchOptions { ignore: Ignore::Function(hidden), ..WatchOptions::default() },
+    )
 }
 
 async fn watch_with_gate(

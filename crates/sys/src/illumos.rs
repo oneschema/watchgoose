@@ -102,13 +102,16 @@ impl DirSys for IllumosDirs {
 }
 
 pub(crate) fn event_support(dir: &OwnedFd) -> Result<EventSupport, Errno> {
+    Ok(support_of(&FsType::of_file(dir).map_err(convert::io_errno)?))
+}
+
+pub(crate) fn support_of(fs_type: &FsType) -> EventSupport {
     const LOCAL: &[&str] = &["zfs", "tmpfs", "ufs"];
-    let fs_type = FsType::of_file(dir).map_err(convert::io_errno)?;
-    Ok(if LOCAL.contains(&fs_type.as_str()) {
+    if LOCAL.contains(&fs_type.as_str()) {
         EventSupport::Local
     } else {
         EventSupport::Partial
-    })
+    }
 }
 
 fn last_errno() -> Errno {

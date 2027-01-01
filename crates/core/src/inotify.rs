@@ -20,10 +20,11 @@ use crate::{
     clock::Moment,
     dirs::{DirSys, EventSupport, Found, MountId, Observation, OpenDirs, read_names},
     errno::Errno,
+    full_crawls::FullCrawls,
     path::{Name, RelPath},
     platform::{
-        Barrier, Coverage, Hint, Listed, Looked, LossReason, MountState, Platform, Scope,
-        WatcherStats, push_name_hints, read_queued,
+        Barrier, Coverage, Hint, ListError, Listed, Looked, LossReason, MountState,
+        Platform, Scope, WatcherStats, push_name_hints, read_queued,
     },
     stat::FileKind,
     store::Evidence,
@@ -356,7 +357,8 @@ impl<D: DirSys, S: InotifySys<D::Dir>> Platform for Inotify<D, S> {
         &mut self,
         root: &mut OpenDirs<D::Dir>,
         path: &RelPath,
-    ) -> Result<Listed, Errno> {
+        full_crawls: FullCrawls,
+    ) -> Result<Listed, ListError> {
         // <llm-prose>
         // If opening fails, the directory keeps its watch because its events can be the
         // only sign of changes like a file created and deleted again.
@@ -380,11 +382,16 @@ impl<D: DirSys, S: InotifySys<D::Dir>> Platform for Inotify<D, S> {
             }
         };
         let support = self.dirs.event_support(dir)?;
+        if support == EventSupport::Partial && full_crawls.refuses(path) {
+            return Err(ListError::NeedsFullCrawls);
+        }
         let found = self.dirs.stat_dir(dir)?;
         let mount = self.note_mount(path, &found);
         let coverage = match (refused, support) {
-            (Some(error), _) => Coverage::Uncovered(Uncovered::Refused(error)),
-            (None, EventSupport::Partial) => Coverage::Uncovered(Uncovered::NoEvents),
+            (_, EventSupport::Partial) => Coverage::Uncovered(Uncovered::NoEvents),
+            (Some(error), EventSupport::Local | EventSupport::LocalWithNotes) => {
+                Coverage::Uncovered(Uncovered::Refused(error))
+            }
             (None, EventSupport::Local | EventSupport::LocalWithNotes) => {
                 self.coverage(path, &found)
             }

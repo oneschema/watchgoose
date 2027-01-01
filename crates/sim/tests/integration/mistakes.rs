@@ -42,10 +42,11 @@ use watchy_core::{
     directory_fds::DirectoryFds,
     engine::{EngineMistake, Limits, SyncMode},
     errno::Errno,
+    full_crawls::FullCrawls,
     path::RelPath,
     platform::{
-        Barrier, ChangedDirs, Coverage, Hint, JournalLosses, Listed, Looked, LossReason,
-        MountState, Platform, Scope, WatcherStats,
+        Barrier, ChangedDirs, Coverage, Hint, JournalLosses, ListError, Listed, Looked,
+        LossReason, MountState, Platform, Scope, WatcherStats,
     },
     ports::AssociationId,
     store::Evidence,
@@ -538,8 +539,13 @@ impl<P: Platform> Platform for Mistaken<P> {
         self.platform.can_miss_new_root()
     }
 
-    fn list(&mut self, root: &mut P::Root, path: &RelPath) -> Result<Listed, Errno> {
-        let listed = self.platform.list(root, path)?;
+    fn list(
+        &mut self,
+        root: &mut P::Root,
+        path: &RelPath,
+        full_crawls: FullCrawls,
+    ) -> Result<Listed, ListError> {
+        let listed = self.platform.list(root, path, full_crawls)?;
         let mount = self.mount(listed.mount);
         Ok(Listed { coverage: self.coverage(listed.coverage), mount, ..listed })
     }

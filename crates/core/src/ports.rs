@@ -18,10 +18,11 @@ use crate::{
     clock::{ClockWatch, Moment},
     dirs::{DirSys, EventSupport, Observation, OpenDirs, read_names},
     errno::Errno,
+    full_crawls::FullCrawls,
     path::{Name, RelPath},
     platform::{
-        Barrier, Coverage, Hint, Listed, Looked, LossReason, MountState, Platform, Scope,
-        WatcherStats, push_name_hints,
+        Barrier, Coverage, Hint, ListError, Listed, Looked, LossReason, MountState,
+        Platform, Scope, WatcherStats, push_name_hints,
     },
     stat::{FileKind, Stat, Timestamp},
     store::Evidence,
@@ -495,15 +496,20 @@ impl<D: DirSys, S: PortSys<D::Dir>> Ports<D, S> {
         &mut self,
         root: &mut OpenDirs<D::Dir>,
         path: &RelPath,
-    ) -> Result<Listed, Errno> {
+        full_crawls: FullCrawls,
+    ) -> Result<Listed, ListError> {
         let dir = root.open(&mut self.dirs, path)?;
         let dir = root.insert(path.clone(), dir);
+        let support = self.dirs.event_support(dir)?;
+        if support == EventSupport::Partial && full_crawls.refuses(path) {
+            return Err(ListError::NeedsFullCrawls);
+        }
         let stat = self.dirs.stat_dir(dir)?.stat;
         let target = Target { dir, name: None, path };
         let armed = self
             .existing_coverage(target, stat)
             .unwrap_or_else(|| self.associate(target, stat));
-        let coverage = match self.dirs.event_support(dir)? {
+        let coverage = match support {
             EventSupport::Local | EventSupport::LocalWithNotes => armed,
             EventSupport::Partial => Coverage::Uncovered(Uncovered::NoEvents),
         };
@@ -708,8 +714,9 @@ impl<D: DirSys, S: PortSys<D::Dir>> Platform for Ports<D, S> {
         &mut self,
         root: &mut OpenDirs<D::Dir>,
         path: &RelPath,
-    ) -> Result<Listed, Errno> {
-        let listed = self.list_and_arm(root, path);
+        full_crawls: FullCrawls,
+    ) -> Result<Listed, ListError> {
+        let listed = self.list_and_arm(root, path, full_crawls);
         if listed.is_err() {
             self.dissociate(path);
         }

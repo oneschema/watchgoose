@@ -32,5 +32,9 @@ pub struct SeenPath {
 #[serde(rename_all = "snake_case")]
 pub enum WatchEnd {
     RootUnavailable(SystemError),
+    // <llm-prose>
+    /// The daemon's settings don't allow the watch, so the next one ends too.
+    // </llm-prose>
+    Refused(String),
     Other(String),
 }

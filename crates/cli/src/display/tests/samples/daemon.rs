@@ -2,7 +2,7 @@
 
 use super::{DAY, HOUR, by_default, bytes, in_home, watch_limit};
 use watchy_types::{
-    config::{ConfigFile, DaemonConfig, DaemonSettings},
+    config::{ConfigFile, DaemonConfig, DaemonSettings, FullCrawls},
     daemon_status::{DaemonStatus, LogTarget, ProcessMemory},
     paths::PathBytes,
     root_status::RootStatus,
@@ -28,6 +28,7 @@ pub fn daemon(roots: Vec<RootStatus>) -> DaemonStatus {
             }),
             settings: DaemonSettings {
                 always_crawl: by_default(false),
+                full_crawls: by_default(FullCrawls::Refuse),
                 idle_timeout_ms: by_default(None),
                 ignore_dirs: by_default(Vec::new()),
                 max_open_directories: by_default(None),

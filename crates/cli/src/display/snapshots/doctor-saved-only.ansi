@@ -27,6 +27,20 @@
       [36mwatchy watchman watch ~/dev/omicron[0m
 
 
+[33;1m▲[0m [33;1m1 warning[0m · [2m11 checks[0m
+
+[33;1m▲[0m [1mWatched directory[0m
+  ~/dev/omicron is in the state file, but the daemon isn't watching it. Watching
+  it didn't work: the file system of /home/user/src/net (nfs4) doesn't report
+  every change, so every query would have to read all of that directory. To
+  leave it out, add "net" to ignore_dirs in /home/user/src/.watchmanconfig. To
+  allow this, set full-crawls = "allow-nested" in watchy's config.toml and
+  restart the daemon.
+  Its saved triggers don't run.
+  [36;1m→[0m Once the cause is gone, run:
+      [36mwatchy watchman watch ~/dev/omicron[0m
+
+
 [34;1m•[0m [34;1m1 note[0m · [2m11 checks[0m
 
 [34;1m•[0m [1mWatched directory[0m

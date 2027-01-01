@@ -706,8 +706,11 @@ impl Wire for EndReason {
             Self::RootUnavailable { error } => {
                 watch::WatchEnd::RootUnavailable(error.to_message())
             }
+            Self::RefusedByDaemon { reason } => watch::WatchEnd::Refused(reason),
             Self::ByDaemon { reason } => watch::WatchEnd::Other(reason),
-            Self::Unwatched | Self::Crashed => watch::WatchEnd::Other(self.to_string()),
+            Self::Unwatched | Self::Crashed | Self::NeedsFullCrawls { .. } => {
+                watch::WatchEnd::Other(self.to_string())
+            }
         }
     }
 
@@ -716,6 +719,7 @@ impl Wire for EndReason {
             watch::WatchEnd::RootUnavailable(error) => {
                 Self::RootUnavailable { error: Wire::from_message(error)? }
             }
+            watch::WatchEnd::Refused(reason) => Self::RefusedByDaemon { reason },
             watch::WatchEnd::Other(reason) => Self::ByDaemon { reason },
         })
     }

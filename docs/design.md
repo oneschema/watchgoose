@@ -112,7 +112,9 @@ in-process:
   on that behavior. Once the directory is back, the program has to watch it again. In-process,
   calls fail with `RootUnavailable` and the watch keeps running.
 - **The daemon's settings apply.** For example, it leaves out the user's `ignore-dirs`, refuses
-  `/`, and refuses directories excluded by `only-watch-directories-with`.
+  `/`, and refuses directories excluded by `only-watch-directories-with`. `full-crawls` decides
+  which directories that need full crawls are allowed (see
+  ["Watches that need full crawls"](#watches-that-need-full-crawls)).
   `WatchedRoot::ignore_rules` reports what is left out.
 - **A few methods require an in-process watch,** such as those that return a snapshot of the view.
   Those methods exist only on `LocalWatchy` and `LocalRoot`.
@@ -190,6 +192,7 @@ Some notes:
   - While the first watch is starting, later callers wait. If it starts, callers with a different
     choice fail. If it fails, callers with the same choice get its error, and callers with a
     different choice try with their own.
+  - `WatchOptions::full_crawls` is compared as well, and has to be the same.
   - The daemon has a `Watchy` for each root, so this never happens there.
 - **Only the root's own directories count.** A repository in `sub` is watched completely, including
   `sub/.git/objects`, unless `ignore_vcs` lists `sub/.git`.
@@ -829,6 +832,49 @@ checks, so a query can miss a change to them until the next check runs:
 - **Unreported deletes** (Windows): The path is a directory on a volume that doesn't report every
   deletion, which means every file system except NTFS. A check lists the directory without statting
   what is in it (see ["Deletions that ReFS doesn't report"](#deletions-that-refs-doesnt-report)).
+
+#### Watches that need full crawls
+
+If a directory has the reason "no events", every query has to read all of it, and subscriptions
+hear about changes there late. A caller usually doesn't expect that, so **by default, watchy
+refuses a watch with such a directory instead of being slow**. The option `WatchOptions::full_crawls`
+and the daemon's setting `full-crawls` choose what is allowed:
+
+| `FullCrawls` | `full-crawls` | The root can need full crawls | Directories below it can |
+| --- | --- | --- | --- |
+| `Refuse` (the default) | `"refuse"` | no | no |
+| `AllowNested` | `"allow-nested"` | no | yes |
+| `Allow` | `"allow"` | yes | yes |
+
+- **There is no separate list of file systems.** The rule is the one for "no events" above. On Linux,
+  it therefore covers network file systems, vfat, exfat, FUSE, 9p, virtiofs, and unknown types. On
+  macOS, it also covers a directory on a different volume from the cookie directory, even if that
+  volume has APFS. A mounted file system that reports every change, such as another ext4 disk, is
+  watched as part of the tree.
+- **An ignored directory doesn't count,** because watchy doesn't open it. Adding a directory to
+  `ignore_dirs` is therefore the other way to watch the rest of the tree.
+- **The root is checked before the watch starts,** so `watch` fails with `CantWatch`. On macOS, watchy
+  only finds out during the first read that the root is on a different volume from the cookie
+  directory, so the watch ends then, as it does for directories below the root. A directory
+  below the root is found while the tree is read. Because `watch` returns before that in the library,
+  the watch ends then with `EndReason::NeedsFullCrawls`, and the first query fails with this reason.
+  The daemon's `watch` and `watch-project` commands wait for the first read, so they fail themselves.
+  With `Watchy::connect`, the first query fails, as it does in-process. The reason is then
+  `EndReason::RefusedByDaemon`, so that a program can show it instead of watching again in a loop.
+- **The watch ends at the first such directory,** before watchy lists it, because a network drive
+  can be large or slow to respond.
+- **The same applies later.** If something is mounted at or below the root while it is watched, the
+  watch ends when watchy finds it. Waiting queries, waits, and subscriptions fail with the reason.
+- **The view of the sync that finds the directory is never published,** so no result lacks a refused
+  directory without saying so. The last snapshot from before stays valid.
+- **`watch_file` and `watch_entries` aren't affected,** because they never read a tree.
+
+**In the daemon, a refused watch stays saved** with its triggers, whether it was being restored or
+had worked before. Its triggers don't run, `root-status` and `doctor` say why, and watching the
+directory again brings the triggers back once it's allowed. A new watch that is refused before it
+ever worked isn't saved, unless the daemon is killed before it finds the directory. The setting
+applies to every watch in the daemon, including those of `Watchy::connect`, because programs share
+them.
 
 **What a query costs.** If there are no paths in the first group, a query does no extra work.
 Otherwise, it stats each file in that group, and for each directory it lists the directory and
@@ -2479,7 +2525,8 @@ On macOS:
   one watchy knows. If it is moved in and out that way, the tombstones watchy remembers inside that
   directory aren't reported again.
 - Watchy may have nowhere to place its cookie files on the root's volume, for example because the
-  volume is read-only or the root is the whole volume. In that case, the whole tree is uncovered.
+  volume is read-only or the root is the whole volume. In that case, the whole tree is uncovered,
+  so the watch is refused unless `FullCrawls::Allow` is set.
 - A write event can be late, and until it arrives a query without `Crawl` can miss the write with
   no sign of it. The same applies to changes to a file's mode or owner. For names that are created,
   deleted, renamed, or replaced, this only happens in directories that aren't registered.

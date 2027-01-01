@@ -2,6 +2,7 @@
 
 mod checks;
 mod endings;
+mod full_crawls;
 mod helpers;
 mod in_time;
 mod losses;

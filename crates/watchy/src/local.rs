@@ -27,6 +27,7 @@ use tokio::runtime::Handle;
 use watchy_core::{
     directory_fds::DirectoryFds,
     file_watch::FileWatchId,
+    full_crawls::FullCrawls,
     path::RelPath,
     store::{Doubts, HiddenPaths},
 };
@@ -89,12 +90,12 @@ impl LocalWatchy {
     // <llm-prose>
     /// Like [`watch`](Self::watch), with `options`.
     ///
-    /// If this `LocalWatchy` already watches the directory, `options.ignore` must match
-    /// the choice that started the watch, or this fails with
-    /// [`Error::WatchedWithOtherRules`](crate::Error::WatchedWithOtherRules). Watchy
-    /// compares the choices themselves rather than which paths they leave out, so
-    /// `Ignore::Project` doesn't match `Ignore::Rules` with the project's own rules. Two
-    /// choices match in these cases:
+    /// If this `LocalWatchy` already watches the directory, `options` must match the ones
+    /// that started the watch, or this fails with
+    /// [`Error::WatchedWithOtherRules`](crate::Error::WatchedWithOtherRules). For
+    /// `options.ignore`, watchy compares the choices themselves rather than which paths
+    /// they leave out, so `Ignore::Project` doesn't match `Ignore::Rules` with the
+    /// project's own rules. Two choices match in these cases:
     ///
     /// - [`Ignore::Project`](crate::Ignore::Project) matches `Ignore::Project` even if
     ///   `.watchmanconfig` has changed since the watch started. The file isn't read
@@ -115,7 +116,7 @@ impl LocalWatchy {
     /// use watchy::{Ignore, WatchOptions};
     ///
     /// # async fn example(watchy: watchy::LocalWatchy) -> Result<(), watchy::Error> {
-    /// let options = WatchOptions { ignore: Ignore::Nothing };
+    /// let options = WatchOptions { ignore: Ignore::Nothing, ..WatchOptions::default() };
     /// let root = watchy.watch_with("project", options).await?;
     /// # Ok(())
     /// # }
@@ -144,8 +145,11 @@ impl LocalWatchy {
             self.directory_fds.clone(),
             self.runtime.clone(),
         );
-        let ignore = Ignore::Function(HiddenPaths::new(only_entries));
-        let root = roots.watch(path.as_ref(), WatchOptions { ignore }).await?;
+        let options = WatchOptions {
+            ignore: Ignore::Function(HiddenPaths::new(only_entries)),
+            full_crawls: FullCrawls::Allow,
+        };
+        let root = roots.watch(path.as_ref(), options).await?;
         Ok(LocalRoot { roots, root })
     }
 

@@ -427,9 +427,6 @@ impl Root {
             }
             None => caller.asked,
         };
-        let sync_failed = |error: SyncError| {
-            CommandError::query_exec(format!("synchronization failed: {error}"))
-        };
         // <llm-prose>
         // We read the cursor before syncing so it can't be newer than the view.
         // </llm-prose>
@@ -437,13 +434,14 @@ impl Root {
             Some(ClockSpec::Cursor(name)) => {
                 let name = name.clone();
                 let found = self.ask(|reply| Message::FindCursor { name, reply }).await;
-                (found.map_err(sync_failed)?, None)
+                (found.map_err(|error| error.for_query())?, None)
             }
             Some(ClockSpec::SourceControl(since)) => (None, Some(&since.base)),
             Some(ClockSpec::Clock(_) | ClockSpec::Timestamp(_)) | None => (None, None),
         };
         let synced = caller.unless_gone(self.sync(query.freshness, asked)).await?;
-        let RequestedSync { snapshot, limit } = synced.map_err(sync_failed)?;
+        let RequestedSync { snapshot, limit } =
+            synced.map_err(|error| error.for_query())?;
         progress.generate();
         let scope = Scope::Requested { cursor };
         let output =
@@ -603,7 +601,8 @@ impl Root {
 
     // <llm-prose>
     /// The query already synced and passed the changed files to the library, so we skip
-    /// looking at all uncovered paths again. It returns `None` if the sync fails.
+    /// looking at all uncovered paths again. It returns `None` if the sync fails, unless
+    /// the failure ends the watch, because the client has to hear about that.
     // </llm-prose>
     pub(super) async fn sync_again(
         &self,
@@ -616,13 +615,17 @@ impl Root {
         if synced.is_ok() {
             self.pause_after_sync().await;
         }
-        let failed = |error: &SyncError| {
-            warn!(
-                "a file changed while a query read it, and the query can't run again: \
-                 {error}"
-            );
-        };
-        Ok(synced.inspect_err(failed).ok())
+        match synced {
+            Ok(snapshot) => Ok(Some(snapshot)),
+            Err(error) if error.ends_watch() => Err(error.for_query()),
+            Err(error) => {
+                warn!(
+                    "a file changed while a query read it, and the query can't run again: \
+                     {error}"
+                );
+                Ok(None)
+            }
+        }
     }
 
     // <llm-prose>
@@ -652,6 +655,7 @@ impl Root {
             SyncError::TimedOut(_) => timed_out(),
             SyncError::Library(_)
             | SyncError::RootUnreadable { .. }
+            | SyncError::FullCrawls(_)
             | SyncError::Ended(_) => failed(error.to_string()),
         };
         let limit = TimeLimit::new(settle.timeout);
@@ -813,6 +817,7 @@ impl Root {
         match cause {
             EndCause::DaemonExits => None,
             EndCause::RootLost(error) => Some(EndReason::RootUnavailable { error }),
+            EndCause::FullCrawlsRefused => Some(EndReason::RefusedByDaemon { reason }),
             EndCause::Other => Some(EndReason::ByDaemon { reason }),
         }
     }

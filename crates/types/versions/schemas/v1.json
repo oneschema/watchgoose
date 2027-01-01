@@ -460,27 +460,31 @@
         "always_crawl": {
           "$ref": "#/$defs/Setting"
         },
-        "idle_timeout_ms": {
+        "full_crawls": {
           "$ref": "#/$defs/Setting2"
         },
-        "ignore_dirs": {
+        "idle_timeout_ms": {
           "$ref": "#/$defs/Setting3"
         },
-        "max_open_directories": {
-          "$ref": "#/$defs/Setting2"
-        },
-        "only_watch_directories_with": {
+        "ignore_dirs": {
           "$ref": "#/$defs/Setting4"
         },
-        "settle_ms": {
+        "max_open_directories": {
+          "$ref": "#/$defs/Setting3"
+        },
+        "only_watch_directories_with": {
           "$ref": "#/$defs/Setting5"
         },
-        "start_daemon_with": {
+        "settle_ms": {
           "$ref": "#/$defs/Setting6"
+        },
+        "start_daemon_with": {
+          "$ref": "#/$defs/Setting7"
         }
       },
       "required": [
         "always_crawl",
+        "full_crawls",
         "idle_timeout_ms",
         "ignore_dirs",
         "max_open_directories",
@@ -1043,6 +1047,21 @@
         }
       },
       "type": "object"
+    },
+    "FullCrawls": {
+      "anyOf": [
+        {
+          "enum": [
+            "refuse",
+            "allow_nested",
+            "allow"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "string"
+        }
+      ]
     },
     "HelloAnswer": {
       "properties": {
@@ -2178,19 +2197,19 @@
           "$ref": "#/$defs/Setting"
         },
         "content_hash_max_items": {
-          "$ref": "#/$defs/Setting5"
+          "$ref": "#/$defs/Setting6"
         },
         "content_hash_warming": {
           "$ref": "#/$defs/Setting"
         },
         "gc_age_ms": {
-          "$ref": "#/$defs/Setting5"
+          "$ref": "#/$defs/Setting6"
         },
         "gc_interval_ms": {
-          "$ref": "#/$defs/Setting2"
+          "$ref": "#/$defs/Setting3"
         },
         "idle_timeout_ms": {
-          "$ref": "#/$defs/Setting2"
+          "$ref": "#/$defs/Setting3"
         },
         "ignored": {
           "items": {
@@ -2199,7 +2218,7 @@
           "type": "array"
         },
         "settle_ms": {
-          "$ref": "#/$defs/Setting5"
+          "$ref": "#/$defs/Setting6"
         },
         "suppress_recrawl_warnings": {
           "$ref": "#/$defs/Setting"
@@ -2454,6 +2473,21 @@
           "$ref": "#/$defs/SettingSource"
         },
         "value": {
+          "$ref": "#/$defs/FullCrawls"
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Setting3": {
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/SettingSource"
+        },
+        "value": {
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -2467,7 +2501,7 @@
       ],
       "type": "object"
     },
-    "Setting3": {
+    "Setting4": {
       "properties": {
         "source": {
           "$ref": "#/$defs/SettingSource"
@@ -2485,7 +2519,7 @@
       ],
       "type": "object"
     },
-    "Setting4": {
+    "Setting5": {
       "properties": {
         "source": {
           "$ref": "#/$defs/SettingSource"
@@ -2505,7 +2539,7 @@
       ],
       "type": "object"
     },
-    "Setting5": {
+    "Setting6": {
       "properties": {
         "source": {
           "$ref": "#/$defs/SettingSource"
@@ -2522,7 +2556,7 @@
       ],
       "type": "object"
     },
-    "Setting6": {
+    "Setting7": {
       "properties": {
         "source": {
           "$ref": "#/$defs/SettingSource"
@@ -3190,6 +3224,18 @@
           },
           "required": [
             "root_unavailable"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "refused": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "refused"
           ],
           "type": "object"
         },

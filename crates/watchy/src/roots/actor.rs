@@ -5,7 +5,7 @@ use crate::{
     actor::{Job, RootActor, RootParts, Unwatched},
     error::{EndReason, Error},
     events::EventSources,
-    ignore::{AppliedIgnore, Ignore, IgnoreChoice, IgnoreRules},
+    ignore::{AppliedIgnore, IgnoreChoice},
     mailbox::{Inbox, ask, mailbox},
     options::WatchOptions,
     root::RootHandle,
@@ -25,10 +25,12 @@ use tokio::{
     sync::{Notify, mpsc::UnboundedSender, oneshot},
     task::{JoinSet, spawn_blocking},
 };
-use watchy_core::{directory_fds::DirectoryFds, engine::Engine};
+use watchy_core::{
+    directory_fds::DirectoryFds, engine::Engine, full_crawls::FullCrawls, path::RelPath,
+};
 use watchy_sys::{
-    Backend, EventReach, LatePackets, NativePlatform, RequestMemory, ResolvedRoot,
-    request_memory,
+    Backend, DirFileSystem, EventReach, LatePackets, NativePlatform, RequestMemory,
+    ResolvedRoot, request_memory,
 };
 
 #[derive(Clone, Debug)]
@@ -71,8 +73,7 @@ impl RootsHandle {
             self.runtime.spawn_blocking(move || ResolvedRoot::new(&to_resolve));
         let resolved = output_of(resolving.await).ok_or(Error::WatchyStopped)?;
         let root = resolved.map_err(|error| Error::cant_watch(path, &error))?;
-        let ignore = options.ignore;
-        let request = |reply| Message::Watch(WatchRequest { root, ignore, reply });
+        let request = |reply| Message::Watch(WatchRequest { root, options, reply });
         ask(&self.mailbox, request).await.ok_or(Error::WatchyStopped)?
     }
 
@@ -104,8 +105,24 @@ enum Message {
 
 struct WatchRequest {
     root: ResolvedRoot,
-    ignore: Ignore,
+    options: WatchOptions,
     reply: Asker,
+}
+
+// <llm-prose>
+/// Callers share a watch only if they chose the same options.
+// </llm-prose>
+#[derive(Debug, PartialEq, Eq)]
+struct Choice {
+    ignore: IgnoreChoice,
+    full_crawls: FullCrawls,
+}
+
+impl Choice {
+    fn new(options: &WatchOptions) -> Self {
+        let WatchOptions { ignore, full_crawls } = options;
+        Self { ignore: IgnoreChoice::new(ignore), full_crawls: *full_crawls }
+    }
 }
 
 type Asker = oneshot::Sender<Result<RootHandle, Error>>;
@@ -191,7 +208,7 @@ impl RootsActor {
 
     fn watch(&mut self, request: WatchRequest) {
         let path = request.root.as_path().to_owned();
-        let choice = IgnoreChoice::new(&request.ignore);
+        let choice = Choice::new(&request.options);
         let Some(mut watched) = self.roots.live().get_mut(path.as_path()) else {
             self.open(path, choice, request);
             return;
@@ -209,8 +226,9 @@ impl RootsActor {
         }
     }
 
-    fn open(&mut self, path: PathBuf, choice: IgnoreChoice, request: WatchRequest) {
-        let WatchRequest { root, ignore, reply } = request;
+    fn open(&mut self, path: PathBuf, choice: Choice, request: WatchRequest) {
+        let WatchRequest { root, options, reply } = request;
+        let WatchOptions { ignore, full_crawls } = options;
         let state = RootState::Opening { first: reply, waiting: Vec::new() };
         self.roots.live().insert_overwrite(Root { path: path.clone(), choice, state });
         let reach = self.reach;
@@ -219,6 +237,7 @@ impl RootsActor {
         self.opening.spawn(async move {
             let dir = path.clone();
             let opening = spawn_blocking(move || {
+                refuse_full_crawls(&dir, full_crawls)?;
                 let backend = Backend::open(root, reach, fds, &memory)
                     .map_err(|error| Error::cant_watch(&dir, &error))?;
                 let applied = AppliedIgnore::new(ignore, &dir);
@@ -227,8 +246,14 @@ impl RootsActor {
                 Ok((backend, rules, Arc::new(View::new(hidden, now()))))
             });
             let result = match opening.await {
-                Ok(Ok((backend, rules, view))) => event_sources(&backend)
-                    .and_then(|sources| OpenRoot::new(backend, sources, rules, view)),
+                Ok(Ok((backend, rules, view))) => {
+                    event_sources(&backend).map(|sources| {
+                        let root = backend.root.as_path().to_owned();
+                        let mut engine = Engine::new(backend.platform);
+                        engine.set_full_crawls(full_crawls);
+                        OpenRoot::new(RootParts { root, rules, view, engine, sources })
+                    })
+                }
                 Ok(Err(error)) => Err(error),
                 Err(error) if error.is_panic() => Err(Error::WatchEnded {
                     root: path.clone(),
@@ -265,7 +290,7 @@ impl RootsActor {
                     // `.watchmanconfig` is invalid, so requests with a different choice
                     // try again.
                     // </llm-prose>
-                    if IgnoreChoice::new(&request.ignore) == choice {
+                    if Choice::new(&request.options) == choice {
                         let _ = request.reply.send(Err(error.clone()));
                     } else {
                         self.watch(request);
@@ -294,7 +319,7 @@ impl RootsActor {
 
 pub(super) struct Root {
     path: PathBuf,
-    choice: IgnoreChoice,
+    choice: Choice,
     state: RootState,
 }
 
@@ -331,16 +356,7 @@ struct OpenRoot {
 }
 
 impl OpenRoot {
-    fn new(
-        backend: Backend,
-        sources: EventSources,
-        rules: Option<Arc<IgnoreRules>>,
-        view: Arc<View>,
-    ) -> Result<Self, Error> {
-        let Backend { root, platform, .. } = backend;
-        let root = root.as_path().to_owned();
-        let parts =
-            RootParts { root, rules, view, engine: Engine::new(platform), sources };
+    fn new(parts: RootParts<NativePlatform>) -> Self {
         let runtime = Handle::current();
         let pool = runtime.clone();
         let start_job = move |job: Job<NativePlatform>| pool.spawn_blocking(|| job.run());
@@ -349,8 +365,26 @@ impl OpenRoot {
             let ended = actor.run().await;
             let _ = spawn_blocking(move || drop(ended)).await;
         });
-        Ok(Self { handle, stop })
+        Self { handle, stop }
     }
+}
+
+fn refuse_full_crawls(root: &Path, full_crawls: FullCrawls) -> Result<(), Error> {
+    if !full_crawls.refuses(&RelPath::root()) {
+        return Ok(());
+    }
+    let found =
+        DirFileSystem::of(root).map_err(|error| Error::cant_watch(root, &error))?;
+    if !found.needs_full_crawls() {
+        return Ok(());
+    }
+    let path = RelPath::root();
+    let reason = EndReason::NeedsFullCrawls { path, file_system: found.name };
+    Err(Error::CantWatch {
+        path: root.to_owned(),
+        reason: reason.to_string(),
+        error: None,
+    })
 }
 
 fn event_sources(backend: &Backend) -> Result<EventSources, Error> {
@@ -367,6 +401,7 @@ struct Opened {
 mod tests {
     use super::*;
     use crate::{
+        ignore::{Ignore, IgnoreRules},
         local::{LocalRoot, LocalWatchy},
         project_config::PROJECT_CONFIG_FILE,
         query::Query,
@@ -425,7 +460,7 @@ mod tests {
             assert!(path.is_root(), "this test wants a crash");
             Visibility::Reported
         });
-        WatchOptions { ignore: Ignore::Function(hidden) }
+        WatchOptions { ignore: Ignore::Function(hidden), ..WatchOptions::default() }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -470,7 +505,8 @@ mod tests {
                 Visibility::Reported
             }
         });
-        let options = WatchOptions { ignore: Ignore::Function(hidden) };
+        let options =
+            WatchOptions { ignore: Ignore::Function(hidden), ..WatchOptions::default() };
         let root = watchy.watch_with(dir.path(), options).await.expect("root watched");
         let no_time = Some(Duration::ZERO);
         root.sync(SyncMode::Events, no_time).await.expect_err("the callback is waiting");
@@ -496,7 +532,8 @@ mod tests {
                 Visibility::Reported
             }
         });
-        let options = WatchOptions { ignore: Ignore::Function(hidden) };
+        let options =
+            WatchOptions { ignore: Ignore::Function(hidden), ..WatchOptions::default() };
         let root = roots.watch(dir.path(), options).await.expect("root watched");
         root.sync(SyncMode::Normal, None).await.expect("the root is there");
         assert_eq!(fds.used(), 2);
@@ -571,7 +608,8 @@ mod tests {
             let _captured = &callback_exists;
             Visibility::Reported
         });
-        let options = WatchOptions { ignore: Ignore::Function(hidden) };
+        let options =
+            WatchOptions { ignore: Ignore::Function(hidden), ..WatchOptions::default() };
         let root = LocalWatchy::new().watch_with(dir.path(), options).await;
         (dir, root.expect("root watched"), callback_is_gone)
     }
@@ -608,7 +646,8 @@ mod tests {
         for ignore in [Ignore::Project, Ignore::Nothing, Ignore::Project, rules()] {
             let root = ResolvedRoot::new(dir.path()).expect("the directory is there");
             let (reply, answer) = oneshot::channel();
-            let message = Message::Watch(WatchRequest { root, ignore, reply });
+            let options = WatchOptions { ignore, ..WatchOptions::default() };
+            let message = Message::Watch(WatchRequest { root, options, reply });
             assert!(roots.mailbox.send(message).is_ok(), "the task is running");
             answers.push(answer);
         }
@@ -693,7 +732,8 @@ mod tests {
             let root = root.expect("the directory is there");
             let (reply, answer) = oneshot::channel();
             let ignore = if by_project.0 { Ignore::Project } else { Ignore::Nothing };
-            self.send(Message::Watch(WatchRequest { root, ignore, reply }));
+            let options = WatchOptions { ignore, ..WatchOptions::default() };
+            self.send(Message::Watch(WatchRequest { root, options, reply }));
             let next = &mut self.next;
             let (number, choice) = *self.watched.entry(dir).or_insert_with(|| {
                 let number = *next;

@@ -14,7 +14,7 @@ use std::{
 };
 use thiserror::Error;
 use toml::de::{DeTable, DeValue};
-use watchy::RelPath;
+use watchy::{FullCrawls, RelPath};
 
 struct Setting {
     name: &'static str,
@@ -23,7 +23,7 @@ struct Setting {
     read: fn(&mut UserConfig, &DeValue<'_>) -> Option<()>,
 }
 
-const SETTINGS: [Setting; 6] = [
+const SETTINGS: [Setting; 7] = [
     Setting {
         name: "only-watch-directories-with",
         expected: "a list with at least one file name",
@@ -75,6 +75,20 @@ const SETTINGS: [Setting; 6] = [
         },
     },
     Setting {
+        name: "full-crawls",
+        expected: "\"refuse\", \"allow-nested\" or \"allow\"",
+        example: r#""allow-nested""#,
+        read: |config, value| {
+            config.full_crawls = match value.as_str()? {
+                "refuse" => FullCrawls::Refuse,
+                "allow-nested" => FullCrawls::AllowNested,
+                "allow" => FullCrawls::Allow,
+                _ => return None,
+            };
+            Some(())
+        },
+    },
+    Setting {
         name: "max-open-directories",
         expected: "a number that isn't negative",
         example: "4096",
@@ -97,6 +111,7 @@ pub struct UserConfig {
     pub settle: Duration,
     pub idle_timeout: Option<Duration>,
     pub always_crawl: bool,
+    pub full_crawls: FullCrawls,
     pub max_open_directories: Option<usize>,
 }
 
@@ -111,6 +126,7 @@ impl Default for UserConfig {
             settle: Duration::from_millis(20),
             idle_timeout: Some(Duration::from_secs(5 * 24 * 60 * 60)),
             always_crawl: false,
+            full_crawls: FullCrawls::Refuse,
             max_open_directories: None,
         }
     }
@@ -266,7 +282,8 @@ fn describe_unknown(name: &str) -> String {
             old @ (OldSetting::OnlyMarkers
             | OldSetting::StartsDaemon { .. }
             | OldSetting::OnlyInProjects { .. }
-            | OldSetting::Gone { .. }),
+            | OldSetting::FileSystems { .. }
+            | OldSetting::NoEquivalent { .. }),
         ) => {
             return old.to_string();
         }
@@ -339,6 +356,7 @@ mod tests {
             settle = "1s 500ms"
             idle-timeout = "never"
             always-crawl = true
+            full-crawls = "allow"
             max-open-directories = 1_000
         "#;
         let path = |path: &str| RelPath::new(path.as_bytes()).expect("path is valid");
@@ -351,6 +369,7 @@ mod tests {
             settle: Duration::from_millis(1500),
             idle_timeout: None,
             always_crawl: true,
+            full_crawls: FullCrawls::Allow,
             max_open_directories: Some(1000),
         };
         assert_eq!(expected.describe_source(), "the settings are from /c.toml");
@@ -394,7 +413,8 @@ mod tests {
         for (old, expected) in [
             ("root_restrict_files", "Use `only-watch-directories-with`\n"),
             ("gc_age_seconds", "only works in the .watchmanconfig of a project\n"),
-            ("sock-access", "doesn't exist any more\n"),
+            ("sock-access", "watchy has no equivalent for `sock_access`\n"),
+            ("illegal_fstypes", "`full-crawls` in config.toml changes that\n"),
             (
                 "start-daemon-with",
                 "Remove it, and let a service manager run `watchy start --foreground` \
@@ -427,12 +447,31 @@ mod tests {
             "idle-timeout = 0",
             "idle-timeout = '0s'",
             "always-crawl = 'true'",
+            "full-crawls = true",
+            "full-crawls = 'allow_nested'",
             "max-open-directories = -1",
             "max-open-directories = '5'",
         ] {
             let error = error(text);
             assert!(error.contains(", for example `"), "{error}");
         }
+    }
+
+    #[test]
+    fn full_crawls_has_three_values() {
+        for (value, expected) in [
+            ("refuse", FullCrawls::Refuse),
+            ("allow-nested", FullCrawls::AllowNested),
+            ("allow", FullCrawls::Allow),
+        ] {
+            let config = parse(&format!("full-crawls = '{value}'"));
+            assert_eq!(config.expect("the value is valid").full_crawls, expected);
+        }
+        assert_eq!(
+            error("full-crawls = 'yes'"),
+            "/c.toml:1: `full-crawls` must be \"refuse\", \"allow-nested\" or \"allow\", for \
+             example `full-crawls = \"allow-nested\"`\n\n    full-crawls = 'yes'"
+        );
     }
 
     #[test]

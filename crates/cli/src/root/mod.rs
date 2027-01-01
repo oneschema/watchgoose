@@ -17,7 +17,7 @@ mod time_limit;
 mod warning;
 
 pub use actor::{End, RootActivity, RootActor};
-pub use error::{EndCause, SyncError, WatchEnd};
+pub use error::{EndCause, SyncError, WatchEnd, full_crawls_refused};
 pub use evaluation::Unsent;
 pub use guards::{AssertedState, Registration};
 pub use imp::{

@@ -19,12 +19,29 @@ pub struct ConfigFile {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DaemonSettings {
     pub always_crawl: Setting<bool>,
+    pub full_crawls: Setting<FullCrawls>,
     pub idle_timeout_ms: Setting<Option<Millis>>,
     pub ignore_dirs: Setting<Vec<PathBytes>>,
     pub max_open_directories: Setting<Option<u64>>,
     pub only_watch_directories_with: Setting<Option<Vec<String>>>,
     pub settle_ms: Setting<Millis>,
     pub start_daemon_with: Setting<Option<PathBytes>>,
+}
+
+// <llm-prose>
+/// Which directories a watch accepts if every query has to read all of them.
+// </llm-prose>
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FullCrawls {
+    Refuse,
+    AllowNested,
+    Allow,
+    // <llm-prose>
+    /// A value from a newer daemon, for display only.
+    // </llm-prose>
+    #[serde(untagged)]
+    Other(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

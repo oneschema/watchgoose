@@ -8,7 +8,8 @@ use crate::{
 };
 use watchy::wire::Wire;
 use watchy_types::config::{
-    ConfigFile, DaemonConfig, DaemonSettings, RootConfig, Setting, SettingSource,
+    ConfigFile, DaemonConfig, DaemonSettings, FullCrawls, RootConfig, Setting,
+    SettingSource,
 };
 
 pub fn daemon_config(user: &UserConfig, accepted: AcceptedStrings) -> DaemonConfig {
@@ -21,6 +22,7 @@ pub fn daemon_config(user: &UserConfig, accepted: AcceptedStrings) -> DaemonConf
         settle,
         idle_timeout,
         always_crawl,
+        full_crawls,
         max_open_directories,
     } = user;
     DaemonConfig {
@@ -30,6 +32,15 @@ pub fn daemon_config(user: &UserConfig, accepted: AcceptedStrings) -> DaemonConf
         }),
         settings: DaemonSettings {
             always_crawl: user_setting(user, "always-crawl", *always_crawl),
+            full_crawls: user_setting(
+                user,
+                "full-crawls",
+                match full_crawls {
+                    watchy::FullCrawls::Refuse => FullCrawls::Refuse,
+                    watchy::FullCrawls::AllowNested => FullCrawls::AllowNested,
+                    watchy::FullCrawls::Allow => FullCrawls::Allow,
+                },
+            ),
             idle_timeout_ms: user_setting(
                 user,
                 "idle-timeout",

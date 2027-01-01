@@ -61,7 +61,8 @@ pub async fn root_status(
     let found = found.await?;
     let found = found_or_given(found, &path)?;
     let listed = registry.list().await?;
-    let of_path = listed.iter().find(|listed| listed.path == path);
+    let at = |path: &Path| listed.iter().find(|listed| listed.path == path);
+    let of_path = at(&path).or_else(|| at(&found));
     if let Some(root) = of_path.or_else(|| root_of(&listed, &found)) {
         let limit = shared_limit(&session.host.environment.directory_fds, &listed);
         let examples = Some(session.caller.accepted);
@@ -111,6 +112,9 @@ pub async fn describe_root(
     let path = conversions::path(&listed.path);
     if listed.is_restoring() {
         return Some(RootStatus { path, state: RootState::Restoring });
+    }
+    if let Some(why) = listed.why_not_restored() {
+        return Some(RootStatus { path, state: RootState::Ended(why.to_owned()) });
     }
     let root = listed.root()?;
     let state = match describe_watched(listed, &root, check, shared_limit, examples).await

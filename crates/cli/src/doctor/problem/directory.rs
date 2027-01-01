@@ -58,6 +58,9 @@ impl DirectoryProblem {
                             outside(error)
                         )
                     }
+                    Some(Obstacle::Watch(error)) => {
+                        format!(" Watching it didn't work: {}.", outside(error))
+                    }
                     None => String::new(),
                 };
                 (
@@ -174,6 +177,7 @@ impl DirectoryProblem {
                     Some(Obstacle::Settings(_)) => {
                         "Correct the error in `.watchmanconfig`. Then run:"
                     }
+                    Some(Obstacle::Watch(_)) => "Once the cause is gone, run:",
                     None => "To watch it again, run:",
                 },
                 [watch_exactly],
@@ -220,6 +224,10 @@ impl DirectoryProblem {
 pub enum Obstacle {
     Directory(String),
     Settings(String),
+    // <llm-prose>
+    /// The daemon's reason, for example that the setting `full-crawls` refuses it.
+    // </llm-prose>
+    Watch(String),
 }
 
 fn outside(text: &str) -> String {

@@ -4,10 +4,11 @@ use super::{JournalBatch, JournalId, JournalState, Usn, journal::JournalReader};
 use crate::{
     clock::Moment,
     errno::{Errno, ErrnoKind},
+    full_crawls::FullCrawls,
     path::{Name, RelPath},
     platform::{
-        Barrier, ChangedDirs, Coverage, FileSystem, Hint, Listed, ListedId, Looked,
-        LossReason, MountState, Platform, Scope, WatcherStats, WindowsStats,
+        Barrier, ChangedDirs, Coverage, FileSystem, Hint, ListError, Listed, ListedId,
+        Looked, LossReason, MountState, Platform, Scope, WatcherStats, WindowsStats,
         push_name_hints,
     },
     stat::{FileId, FileKind, Stat, Timestamp},
@@ -412,7 +413,12 @@ impl<S: WindowsSys> Platform for Windows<S> {
         Ok(Looked { observed, stat, coverage: Coverage::Events, mount })
     }
 
-    fn list(&mut self, _root: &mut WindowsRoot, path: &RelPath) -> Result<Listed, Errno> {
+    fn list(
+        &mut self,
+        _root: &mut WindowsRoot,
+        path: &RelPath,
+        _full_crawls: FullCrawls,
+    ) -> Result<Listed, ListError> {
         let (stat, entries) = self.sys.list(path)?;
         let mount = self.mount_state(path);
         let ids: BTreeMap<Name, ListedId> = entries
@@ -685,16 +691,18 @@ mod tests {
     fn a_listing_is_uncovered_where_deletes_can_be_unreported() {
         let mut windows = opened();
         let mut root = later_in_the_sync();
-        let listed =
-            windows.list(&mut root, &RelPath::root()).expect("the listing works");
+        let listed = windows
+            .list(&mut root, &RelPath::root(), FullCrawls::Allow)
+            .expect("the listing works");
         assert_eq!(listed.coverage, Coverage::Events);
 
         let id = dir(2).id;
         windows.sys.root_path = Ok(dir(2));
         windows.sys.handles = Ok(OpenedRoot { id, file_system: FileSystem::Refs });
         windows.open_root().expect("the root opens");
-        let listed =
-            windows.list(&mut root, &RelPath::root()).expect("the listing works");
+        let listed = windows
+            .list(&mut root, &RelPath::root(), FullCrawls::Allow)
+            .expect("the listing works");
         let unreported = Coverage::Uncovered(Uncovered::UnreportedDeletes);
         assert_eq!(listed.coverage, unreported);
     }
@@ -870,7 +878,7 @@ mod tests {
             let mut windows = Windows::new(sys);
             windows.open_root().expect("the root opens");
             windows
-                .list(&mut later_in_the_sync(), &path("d"))
+                .list(&mut later_in_the_sync(), &path("d"), FullCrawls::Allow)
                 .expect("the directory is there");
             let stats = windows.watcher_stats().windows.expect("the handles were opened");
             assert_eq!(stats.file_system, file_system);
@@ -1352,7 +1360,7 @@ mod tests {
             .expect("the path is there");
         assert_eq!(below.mount, MountState::Same);
         let listed = windows
-            .list(&mut later_in_the_sync(), &RelPath::root())
+            .list(&mut later_in_the_sync(), &RelPath::root(), FullCrawls::Allow)
             .expect("the root is there");
         assert_eq!(listed.mount, MountState::Replaced);
         let looked = windows
@@ -1405,7 +1413,7 @@ mod tests {
         let mut windows = opened();
         windows.sys.entries = vec![entry("b"), entry("Long name.txt"), entry("b")];
         let listed = windows
-            .list(&mut later_in_the_sync(), &path("d"))
+            .list(&mut later_in_the_sync(), &path("d"), FullCrawls::Allow)
             .expect("the directory is there");
         let expected = Listed {
             ids: Default::default(),

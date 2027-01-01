@@ -9,15 +9,14 @@
       [36mwatchy unwatch ~/dev/propolis[0m
 
 
-[31;1m✗[0m [31;1m1 problem[0m · [2m11 checks[0m
+[33;1m▲[0m [33;1m1 warning[0m · [2m11 checks[0m
 
-[31;1m✗[0m [1mWatched directory[0m
-  ~/dev/old is on the list of watched directories, but: the directory was
-  deleted.
-  Queries for it fail.
-  [36;1m→[0m Mount it, restore it, or correct its permissions. If you don't need it any
-    more, end its watch, which also deletes its triggers:
-      [36mwatchy unwatch ~/dev/old[0m
+[33;1m▲[0m [1mWatched directory[0m
+  ~/dev/old is in the state file, but the daemon isn't watching it. Watching it
+  didn't work: the directory was deleted.
+  Programs have to watch it again before they can use it.
+  [36;1m→[0m Once the cause is gone, run:
+      [36mwatchy watchman watch ~/dev/old[0m
 
 
 [34;1m•[0m [34;1mNo problems found, but not all could be checked[0m · [2m11 checks[0m

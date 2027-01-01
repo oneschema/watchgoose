@@ -8,7 +8,7 @@ use crate::{
     query::Query,
     registry::testing::{TestRoot, block, parse_query, small_runtime},
     root::{
-        Root,
+        Root, SyncError,
         actor::{RootActor, tests::finish_jobs},
         evaluation::Scope,
         time_limit::TimeLimit,
@@ -241,6 +241,24 @@ fn a_query_that_cant_sync_again_returns_what_it_has() {
     Arc::make_mut(&mut query).since = Some(ClockSpec::Clock(clock));
     let (_, cells) = run(&query);
     assert_eq!(cells, [Value::Int(9), Value::text(HASH_OF_AND_AFTER)]);
+}
+
+#[test]
+fn a_query_that_ends_the_watch_fails_even_if_it_has_an_answer() {
+    let test = TestRoot::new();
+    let root = &test.root;
+    let path = root.path().join("file");
+    fs::write(&path, "before").expect("file written");
+    block(root.sync_fully(None)).expect("the root can be read");
+    let searched = root.clone();
+    root.hooks().after_search = Some(Box::new(move || {
+        fs::write(path, "and after").expect("file written");
+        let refused = SyncError::FullCrawls("it needs full crawls".to_owned());
+        searched.hooks().next_failure = Some(refused);
+    }));
+    let output = block(root.query(&hash_of_file(), &Caller::internal()));
+    let refused = "synchronization failed: it needs full crawls";
+    assert_eq!(output.map(drop), Err(CommandError::query_exec(refused)));
 }
 
 #[test]

@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     display::printable::Printable,
-    error::WatchError,
+    error::{CommandError, WatchError},
     registry::state_file::{SavedWatches, StateFile},
     root::RootActor,
     system::{self, is_missing},
@@ -57,7 +57,15 @@ impl RegistryActor {
                      the state file until the directory is watched again. Its triggers: {triggers}",
                     path.display()
                 );
-                self.give_up_restoring(path);
+                let why = match error {
+                    CommandError::RootResolve(reason) => reason,
+                    CommandError::Failed(_)
+                    | CommandError::Validation(_)
+                    | CommandError::QueryParse(_)
+                    | CommandError::QueryExec(_)
+                    | CommandError::SourceControl(_) => error.to_string(),
+                };
+                self.give_up_restoring(path, why);
             }
             Restored::Unwanted => {
                 warn!(
@@ -79,7 +87,7 @@ impl RegistryActor {
         }
     }
 
-    fn give_up_restoring(&mut self, path: &Path) {
+    fn give_up_restoring(&mut self, path: &Path, why: String) {
         if let Some(directory) = self.directories.get_mut(path)
             && let Directory::Restoring { triggers, waiting } = directory
         {
@@ -87,7 +95,7 @@ impl RegistryActor {
             for reply in mem::take(waiting) {
                 let _ = reply.send(None);
             }
-            *directory = Directory::NotRestored { triggers };
+            *directory = Directory::NotRestored { triggers, why };
         }
     }
 }

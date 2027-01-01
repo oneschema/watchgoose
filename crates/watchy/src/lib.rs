@@ -149,7 +149,7 @@
 //!
 //! | Error | What to do |
 //! | --- | --- |
-//! | [`WatchEnded`] | Call [`Watchy::watch`] again (for [`EndReason::RootUnavailable`], once the directory returns). For a [`WatchedFile`], call [`Watchy::watch_file`]. |
+//! | [`WatchEnded`] | Call [`Watchy::watch`] again (for [`EndReason::RootUnavailable`], once the directory returns). For [`EndReason::NeedsFullCrawls`] and [`EndReason::RefusedByDaemon`], show the error instead, because the next watch ends too. For a [`WatchedFile`], call [`Watchy::watch_file`]. |
 //! | [`DaemonGone`] | Reconnect and watch the root again. |
 //! | [`RootUnavailable`], [`TimedOut`] | Keep the handle and retry later. |
 //! | [`WatchyStopped`] | Create a new [`Watchy`] on a running runtime. |
@@ -168,7 +168,7 @@
 //!
 //! ```no_run
 //! use std::time::Duration;
-//! use watchy::{Error, Query, Watchy};
+//! use watchy::{EndReason, Error, Query, Watchy};
 //!
 //! # fn show(_: watchy::QueryResult) {}
 //! # #[cfg(feature = "daemon")]
@@ -181,6 +181,10 @@
 //!         loop {
 //!             match results.next().await {
 //!                 Ok(result) => show(result),
+//!                 // The next watch would end too.
+//!                 Err(error @ Error::WatchEnded {
+//!                     reason: EndReason::RefusedByDaemon { .. }, ..
+//!                 }) => return Err(error),
 //!                 Err(Error::WatchEnded { .. } | Error::DaemonGone { .. }) => break,
 //!                 Err(error) => return Err(error),
 //!             }
@@ -336,6 +340,7 @@ pub use watchy_core::{
     directory_fds::{DirectoryFds, OpenFileLimits},
     errno::{Errno, ErrnoKind},
     file_watch::{FileChange, FileClock, Notice, TargetState},
+    full_crawls::FullCrawls,
     path::{InvalidPath, Name, PathRef, RelPath, SpellingKey},
     stat::{
         BirthTime, DeviceId, FileId, FileKind, Gid, Ino, InoHigh, Permissions, Stat,

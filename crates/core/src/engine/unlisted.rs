@@ -133,7 +133,7 @@ impl<P: Platform> Engine<P> {
             Err(error) if error.kind() == ErrnoKind::Gone => return None,
             Err(_) => return Some(Vec::new()),
         };
-        let listed = self.platform.list(&mut pass.root, dir);
+        let listed = self.platform.list(&mut pass.root, dir, self.full_crawls);
         self.note_own_hints(store);
         let Ok(Listed { ids, .. }) = listed else { return Some(Vec::new()) };
         if !ids.is_empty() {

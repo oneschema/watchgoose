@@ -18,8 +18,12 @@ use watchy_sys::os_errno;
 #[non_exhaustive]
 pub enum Error {
     // <llm-prose>
-    /// Starting a watch failed, for example because no directory exists at `path` or
-    /// `.watchmanconfig` is invalid.
+    /// Starting a watch failed, for example because:
+    ///
+    /// - no directory exists at `path`,
+    /// - `.watchmanconfig` is invalid, or
+    /// - the directory's file system doesn't report every change (see
+    ///   [`WatchOptions::full_crawls`](crate::WatchOptions::full_crawls)).
     // </llm-prose>
     #[error("can't watch `{}`: {reason}", path.display())]
     CantWatch {
@@ -32,13 +36,13 @@ pub enum Error {
     },
     // <llm-prose>
     /// This [`Watchy`](crate::Watchy) already watches `root` with a different
-    /// [`WatchOptions::ignore`](crate::WatchOptions::ignore) setting.
+    /// [`WatchOptions`](crate::WatchOptions).
     /// [`LocalWatchy::watch_with`](crate::LocalWatchy::watch_with) explains when two
-    /// settings count as the same.
+    /// options count as the same.
     // </llm-prose>
     #[error(
-        "`{}` is already watched with other rules about ignored paths; ask for the same \
-         rules, or use another `Watchy`",
+        "`{}` is already watched with other `WatchOptions`; ask for the same options, or use \
+         another `Watchy`",
         root.display()
     )]
     WatchedWithOtherRules { root: PathBuf },
@@ -200,8 +204,60 @@ pub enum EndReason {
     #[error("the directory can't be reached: {error}")]
     RootUnavailable { error: Errno },
     // <llm-prose>
+    /// The file system of a directory doesn't report every change, and
+    /// [`WatchOptions::full_crawls`](crate::WatchOptions::full_crawls) doesn't allow that.
+    ///
+    /// Watchy finds this out while it reads the directory, so the first query after
+    /// [`Watchy::watch`](crate::Watchy::watch) can fail for this reason. It can also
+    /// happen later, if something is mounted at or below the root. The daemon reports it
+    /// as [`RefusedByDaemon`](Self::RefusedByDaemon).
+    ///
+    /// The next watch with the same options ends too, so don't watch again in a loop.
+    // </llm-prose>
+    #[error("{}", needs_full_crawls(path, file_system.as_deref()))]
+    NeedsFullCrawls {
+        // <llm-prose>
+        /// The directory, relative to the root. It's the root's own path if the root
+        /// itself is on such a file system.
+        // </llm-prose>
+        path: RelPath,
+        // <llm-prose>
+        /// The type of the file system, such as `nfs4`, if it's known. This is only for
+        /// people to read. On macOS, it can also say that the directory is on another
+        /// volume than watchy's temporary files.
+        // </llm-prose>
+        file_system: Option<String>,
+    },
+    // <llm-prose>
+    /// The daemon's settings don't allow the watch. For example, a directory in it needs
+    /// full crawls, and the setting `full-crawls` refuses that.
+    ///
+    /// The next watch ends too until the user changes something, so show them the reason,
+    /// and don't watch again in a loop.
+    // </llm-prose>
+    #[error("the daemon refuses it: {reason}")]
+    RefusedByDaemon { reason: String },
+    // <llm-prose>
     /// The daemon ended the watch, for example because somebody ran `watchy unwatch`.
     // </llm-prose>
     #[error("the daemon ended it: {reason}")]
     ByDaemon { reason: String },
+}
+
+fn needs_full_crawls(path: &RelPath, file_system: Option<&str>) -> String {
+    let file_system = file_system.map(|name| format!(" ({name})")).unwrap_or_default();
+    if path.is_root() {
+        format!(
+            "its file system{file_system} doesn't report every change, so every query would \
+             have to read the whole tree (to allow this, set `WatchOptions::full_crawls` to \
+             `FullCrawls::Allow`)"
+        )
+    } else {
+        format!(
+            "the file system of `{path}`{file_system} doesn't report every change, so every \
+             query would have to read all of that directory (leave it out with \
+             `WatchOptions::ignore`, or set `WatchOptions::full_crawls` to \
+             `FullCrawls::AllowNested`)"
+        )
+    }
 }

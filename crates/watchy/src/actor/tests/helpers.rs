@@ -27,6 +27,7 @@ use tokio::{
 use watchy_core::{
     engine::{Engine, Limits, SyncMode},
     errno::Errno,
+    full_crawls::FullCrawls,
     inotify::Inotify,
     path::RelPath,
     platform::Platform,
@@ -112,12 +113,25 @@ impl TestRoot {
         Self::on(world, platform, limits)
     }
 
+    // <llm-prose>
+    /// The first directory created after this is on a network file system.
+    // </llm-prose>
+    pub(super) fn with_full_crawls(full_crawls: FullCrawls) -> Self {
+        let world = World::new(CaseRule::Sensitive, Duration::from_nanos(1));
+        world.borrow_mut().fs.has_remote_dirs = true;
+        let mut engine = Engine::<SimPlatform>::new(Inotify::new(
+            SimDirs::new(world.clone()),
+            SimInotify::new(world.clone()),
+        ));
+        engine.set_full_crawls(full_crawls);
+        Self::with_engine(world, engine)
+    }
+
     pub(super) fn unwatch(&mut self) {
         let stop = self.stop.take();
         let _ = stop.map(|stop| stop.send(Unwatched));
     }
 
-    #[expect(clippy::disallowed_methods, reason = "nobody waits for a started job")]
     pub(super) fn on<P: Platform + 'static>(
         world: SharedWorld,
         platform: P,
@@ -125,6 +139,11 @@ impl TestRoot {
     ) -> Self {
         let mut engine = Engine::new(platform);
         engine.set_limits(limits);
+        Self::with_engine(world, engine)
+    }
+
+    #[expect(clippy::disallowed_methods, reason = "nobody waits for a started job")]
+    fn with_engine<P: Platform + 'static>(world: SharedWorld, engine: Engine<P>) -> Self {
         // <llm-prose>
         // Without event sources, new events never wake the root's task.
         // </llm-prose>

@@ -141,7 +141,7 @@ impl Watched {
                 }
             }))
         });
-        let options = WatchOptions { ignore };
+        let options = WatchOptions { ignore, ..WatchOptions::default() };
         let watch = async { LocalWatchy::new().watch_with(root, options).await };
         let root = runtime.block_on(watch).expect("the root can be watched");
         let comparer = RefCell::new(Comparer::new(&root).expect("the root is watched"));

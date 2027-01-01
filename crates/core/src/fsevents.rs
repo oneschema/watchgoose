@@ -19,11 +19,12 @@ use crate::{
     directory_fds::DirectoryFds,
     dirs::{DirSys, EventSupport, Observation, OpenDirs},
     errno::Errno,
+    full_crawls::FullCrawls,
     kqueue::{KqueueSys, Registrations},
     path::RelPath,
     platform::{
-        Barrier, Coverage, Hint, Listed, Looked, LossReason, MountState, Platform, Scope,
-        WatcherStats, push_name_hints,
+        Barrier, Coverage, Hint, ListError, Listed, Looked, LossReason, MountState,
+        Platform, Scope, WatcherStats, push_name_hints,
     },
     stat::FileKind,
     store::Evidence,
@@ -271,9 +272,14 @@ where
         &mut self,
         root: &mut OpenDirs<D::Dir>,
         path: &RelPath,
-    ) -> Result<Listed, Errno> {
+        full_crawls: FullCrawls,
+    ) -> Result<Listed, ListError> {
         let opened = root.open(&mut self.dirs, path)?;
-        let (dir, coverage) = match self.dirs.event_support(&opened)? {
+        let support = self.dirs.event_support(&opened)?;
+        if support == EventSupport::Partial && full_crawls.refuses(path) {
+            return Err(ListError::NeedsFullCrawls);
+        }
+        let (dir, coverage) = match support {
             EventSupport::LocalWithNotes => {
                 let dir = self.register(path, opened);
                 let coverage = if self.registrations.contains(path) {
@@ -388,12 +394,15 @@ where
         &mut self,
         root: &mut OpenDirs<D::Dir>,
         path: &RelPath,
-    ) -> Result<Listed, Errno> {
-        let mut listed = self.try_to_list(root, path);
-        if listed.as_ref().is_err_and(|error| is_out_of_descriptors(*error)) {
+        full_crawls: FullCrawls,
+    ) -> Result<Listed, ListError> {
+        let mut listed = self.try_to_list(root, path, full_crawls);
+        if let Err(ListError::Failed(error)) = listed
+            && is_out_of_descriptors(error)
+        {
             self.registrations.give_up(path);
             self.make_room_during(root);
-            listed = self.try_to_list(root, path);
+            listed = self.try_to_list(root, path, full_crawls);
         }
         if listed.is_err() {
             self.registrations.give_up(path);

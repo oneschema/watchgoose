@@ -12,7 +12,7 @@ use crate::{
     error::{CommandError, WatchError},
     filename::relative_path,
     names::TriggerName,
-    root::{Root, RootActor, WatchEnd},
+    root::{Root, RootActor, WatchEnd, full_crawls_refused},
     runtime::blocking,
     system::{self, is_known_to_be_canonical, plain_path},
     trigger::{ListedTrigger, TriggerDefinition, TriggerSpec},
@@ -41,10 +41,10 @@ use tracing::{Instrument, info_span, warn};
 #[cfg(not(test))]
 use watchy::Ignore;
 use watchy::{
-    Error as LibraryError, IgnoreRules, LocalWatchy, Options, WatchOptions,
+    Error as LibraryError, IgnoreRules, LocalWatchy, Options, RelPath, WatchOptions,
     mailbox::{ask, mailbox},
 };
-use watchy_sys::{CaseSensitivity, os_errno};
+use watchy_sys::{CaseSensitivity, DirFileSystem, os_errno};
 
 // <llm-prose>
 /// The `messages` channel is unbounded, but it can't grow without bound because senders
@@ -89,8 +89,13 @@ impl Registry {
         views.map(|view| view.last_news_at()).max()
     }
 
+    // <llm-prose>
+    /// Leaves out the watches that are only in the state file.
+    // </llm-prose>
     pub async fn paths(&self) -> Result<Vec<PathBuf>, DaemonExiting> {
-        Ok(self.list().await?.into_iter().map(|listed| listed.path).collect())
+        let listed = self.list().await?.into_iter();
+        let listed = listed.filter(|listed| listed.why_not_restored().is_none());
+        Ok(listed.map(|listed| listed.path).collect())
     }
 
     pub async fn resolve(
@@ -237,9 +242,11 @@ impl Registry {
         let ignore = Ignore::Rules(rules);
         #[cfg(test)]
         let ignore = sync_gate.clone().add_to(rules);
+        let full_crawls = self.environment.config.full_crawls;
         let directory_fds = self.environment.directory_fds.clone();
         let library = LocalWatchy::with_options(Options { directory_fds });
-        let watched = library.watch_with(path, WatchOptions { ignore }).await;
+        let watched =
+            library.watch_with(path, WatchOptions { ignore, full_crawls }).await;
         let watched = watched.map_err(|error| {
             let (reason, errno) =
                 if let LibraryError::CantWatch { reason, error, .. } = error {
@@ -678,6 +685,16 @@ fn check_allowed(config: &UserConfig, path: &Path) -> Result<(), CommandError> {
         let subject = format!("{} has", path.display());
         return Err(CommandError::RootResolve(config.refusal(&subject)));
     }
+    // <llm-prose>
+    // If the type can't be found out, the library reports the error.
+    // </llm-prose>
+    if config.full_crawls.refuses(&RelPath::root())
+        && let Ok(found) = DirFileSystem::of(path)
+        && found.needs_full_crawls()
+    {
+        let reason = full_crawls_refused(path, &RelPath::root(), found.name.as_deref());
+        return Err(CommandError::RootResolve(reason));
+    }
     Ok(())
 }
 
@@ -769,14 +786,21 @@ impl ListedRoot {
     pub fn is_restoring(&self) -> bool {
         match self.state {
             ListedState::Restoring => true,
-            ListedState::Watched(_) => false,
+            ListedState::Watched(_) | ListedState::NotRestored(_) => false,
+        }
+    }
+
+    pub fn why_not_restored(&self) -> Option<&str> {
+        match &self.state {
+            ListedState::NotRestored(why) => Some(why),
+            ListedState::Watched(_) | ListedState::Restoring => None,
         }
     }
 
     pub fn root(&self) -> Option<Arc<Root>> {
         match &self.state {
             ListedState::Watched(root) => root.upgrade(),
-            ListedState::Restoring => None,
+            ListedState::Restoring | ListedState::NotRestored(_) => None,
         }
     }
 }
@@ -785,6 +809,10 @@ impl ListedRoot {
 pub(super) enum ListedState {
     Watched(Weak<Root>),
     Restoring,
+    // <llm-prose>
+    /// The watch is only in the state file, for this reason.
+    // </llm-prose>
+    NotRestored(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

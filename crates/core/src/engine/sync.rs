@@ -10,10 +10,11 @@ use super::{
 use crate::{
     clock::{ClockWatch, Moment, Setback},
     errno::{Errno, ErrnoKind},
+    full_crawls::FullCrawls,
     path::{Name, RelPath},
     platform::{
-        Barrier, Coverage, Hint, ListedId, Looked, LossReason, MountState, Platform,
-        Scope,
+        Barrier, Coverage, Hint, ListError, ListedId, Looked, LossReason, MountState,
+        Platform, Scope,
     },
     stat::{FileId, FileKind, Stat},
     store::{
@@ -164,6 +165,8 @@ pub struct Engine<P> {
     work_since_events: usize,
     pub(super) limits: Limits,
     mistake: Option<EngineMistake>,
+    pub(super) full_crawls: FullCrawls,
+    refused_dir: Option<RelPath>,
 }
 
 impl<P: Platform> Engine<P> {
@@ -183,7 +186,27 @@ impl<P: Platform> Engine<P> {
             work_since_events: 0,
             limits: Limits::default(),
             mistake: None,
+            full_crawls: FullCrawls::Allow,
+            refused_dir: None,
         }
+    }
+
+    // <llm-prose>
+    /// Sets which directories the engine refuses. By default, it reads all of them.
+    // </llm-prose>
+    pub fn set_full_crawls(&mut self, full_crawls: FullCrawls) {
+        self.full_crawls = full_crawls;
+    }
+
+    // <llm-prose>
+    /// Returns the first directory that the engine refused because of
+    /// [`set_full_crawls`](Self::set_full_crawls).
+    ///
+    /// The sync stops there, so its view is incomplete. The caller must discard the view
+    /// and the engine, even if the sync succeeded.
+    // </llm-prose>
+    pub fn refused_dir(&self) -> Option<&RelPath> {
+        self.refused_dir.as_ref()
     }
 
     #[cfg(feature = "mistakes")]
@@ -729,13 +752,15 @@ impl<P: Platform> Engine<P> {
     ) -> Result<(), RootUnavailable> {
         let mut outcome = Ok(());
         loop {
-            while let Some((path, work)) = pass.work.0.pop_first() {
+            while self.refused_dir.is_none()
+                && let Some((path, work)) = pass.work.0.pop_first()
+            {
                 if let Err(error) = self.examine(pass, store, path, work) {
                     outcome = Err(error);
                 }
                 self.note_work(store);
             }
-            if self.relinked.is_empty() {
+            if self.relinked.is_empty() || self.refused_dir.is_some() {
                 return outcome;
             }
             self.revisit_aliases(pass, store);
@@ -950,15 +975,21 @@ impl<P: Platform> Engine<P> {
     ) -> Result<(), RootUnavailable> {
         let Looked { observed, stat, .. } = looked;
         let Work { scope, evidence } = work;
-        let listed = self.platform.list(&mut pass.root, &path);
+        let listed = self.platform.list(&mut pass.root, &path, self.full_crawls);
         self.note_own_hints(store);
         let listed = match listed {
             Ok(listed) => listed,
-            Err(error) if error.kind() == ErrnoKind::Gone => {
+            Err(ListError::NeedsFullCrawls) => {
+                self.refused_dir = Some(path);
+                return Ok(());
+            }
+            Err(ListError::Failed(error)) if error.kind() == ErrnoKind::Gone => {
                 return self.record_stat_failure(pass, store, path, node, work, error);
             }
-            Err(error) if path.is_root() => return Err(self.retry_root(work, error)),
-            Err(error) => {
+            Err(ListError::Failed(error)) if path.is_root() => {
+                return Err(self.retry_root(work, error));
+            }
+            Err(ListError::Failed(error)) => {
                 self.remove_children(store, node);
                 self.uncovered.insert(path.clone(), Uncovered::Unreadable);
                 let state = State::unreadable_dir(stat, observed, error);

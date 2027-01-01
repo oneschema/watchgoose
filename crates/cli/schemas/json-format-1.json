@@ -185,27 +185,31 @@
         "always_crawl": {
           "$ref": "#/$defs/Setting"
         },
+        "full_crawls": {
+          "$ref": "#/$defs/Setting4"
+        },
         "idle_timeout_ms": {
           "$ref": "#/$defs/Setting3"
         },
         "ignore_dirs": {
-          "$ref": "#/$defs/Setting4"
+          "$ref": "#/$defs/Setting5"
         },
         "max_open_directories": {
           "$ref": "#/$defs/Setting3"
         },
         "only_watch_directories_with": {
-          "$ref": "#/$defs/Setting5"
+          "$ref": "#/$defs/Setting6"
         },
         "settle_ms": {
           "$ref": "#/$defs/Setting2"
         },
         "start_daemon_with": {
-          "$ref": "#/$defs/Setting6"
+          "$ref": "#/$defs/Setting7"
         }
       },
       "required": [
         "always_crawl",
+        "full_crawls",
         "idle_timeout_ms",
         "ignore_dirs",
         "max_open_directories",
@@ -722,6 +726,21 @@
         "error"
       ],
       "type": "object"
+    },
+    "FullCrawls": {
+      "anyOf": [
+        {
+          "enum": [
+            "refuse",
+            "allow_nested",
+            "allow"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "string"
+        }
+      ]
     },
     "IgnoreRule": {
       "properties": {
@@ -1591,6 +1610,21 @@
           "$ref": "#/$defs/SettingSource"
         },
         "value": {
+          "$ref": "#/$defs/FullCrawls"
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Setting5": {
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/SettingSource"
+        },
+        "value": {
           "items": {
             "$ref": "#/$defs/PathBytes"
           },
@@ -1603,7 +1637,7 @@
       ],
       "type": "object"
     },
-    "Setting5": {
+    "Setting6": {
       "properties": {
         "source": {
           "$ref": "#/$defs/SettingSource"
@@ -1624,7 +1658,7 @@
       ],
       "type": "object"
     },
-    "Setting6": {
+    "Setting7": {
       "properties": {
         "source": {
           "$ref": "#/$defs/SettingSource"

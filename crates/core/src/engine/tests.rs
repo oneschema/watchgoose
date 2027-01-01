@@ -4,10 +4,11 @@ use super::{changed_dirs::KeptChanges, *};
 use crate::{
     clock::Moment,
     errno::{Errno, ErrnoKind},
+    full_crawls::FullCrawls,
     path::{Name, RelPath},
     platform::{
-        Barrier, ChangedDirs, ChangedFiles, Coverage, Hint, Listed, ListedId, Looked,
-        LossReason, MountState, Platform, Scope, WatcherStats,
+        Barrier, ChangedDirs, ChangedFiles, Coverage, Hint, ListError, Listed, ListedId,
+        Looked, LossReason, MountState, Platform, Scope, WatcherStats,
     },
     stat::{DeviceId, FileId, FileKind, Gid, Ino, Permissions, Stat, Timestamp, Uid},
     store::{Evidence, HiddenPaths, Store, Tick, UnixTime, Visibility},
@@ -98,7 +99,12 @@ impl Platform for TemporaryFiles {
         Ok(looked(observed, ROOT_STAT))
     }
 
-    fn list(&mut self, _root: &mut (), _path: &RelPath) -> Result<Listed, Errno> {
+    fn list(
+        &mut self,
+        _root: &mut (),
+        _path: &RelPath,
+        _full_crawls: FullCrawls,
+    ) -> Result<Listed, ListError> {
         self.listings += 1;
         assert!(self.listings < 100, "the pass ends");
         let names = (0..self.names_per_listing).map(|index| {
@@ -255,7 +261,12 @@ impl Platform for NamedByIds {
         Ok(looked(self.moment().clock, stat))
     }
 
-    fn list(&mut self, _root: &mut (), _path: &RelPath) -> Result<Listed, Errno> {
+    fn list(
+        &mut self,
+        _root: &mut (),
+        _path: &RelPath,
+        _full_crawls: FullCrawls,
+    ) -> Result<Listed, ListError> {
         let files = (0..Self::FILES).filter(|file| *file != 9 || !self.is_f9_removed);
         let ids = files
             .clone()
@@ -496,9 +507,14 @@ impl Platform for RestlessRoot {
         Ok(looked(self.moment().clock, stat))
     }
 
-    fn list(&mut self, _root: &mut (), path: &RelPath) -> Result<Listed, Errno> {
+    fn list(
+        &mut self,
+        _root: &mut (),
+        path: &RelPath,
+        _full_crawls: FullCrawls,
+    ) -> Result<Listed, ListError> {
         if !path.is_root() {
-            return Err(ENOENT);
+            return Err(ENOENT.into());
         }
         let choice = self.next();
         let chosen =
@@ -591,7 +607,12 @@ impl Platform for ShortNameLikeAnotherFile {
         Ok(looked(self.moment().clock, stat))
     }
 
-    fn list(&mut self, _root: &mut (), _path: &RelPath) -> Result<Listed, Errno> {
+    fn list(
+        &mut self,
+        _root: &mut (),
+        _path: &RelPath,
+        _full_crawls: FullCrawls,
+    ) -> Result<Listed, ListError> {
         let name = |name: &str| Name::new(name.as_bytes()).expect("name is valid");
         let files = [(Self::OTHER, 10), (Self::LONG, 11)];
         let ids = files
@@ -673,7 +694,12 @@ impl Platform for UnreadableFile {
         Ok(looked(self.moment().clock, ROOT_STAT))
     }
 
-    fn list(&mut self, _root: &mut (), _path: &RelPath) -> Result<Listed, Errno> {
+    fn list(
+        &mut self,
+        _root: &mut (),
+        _path: &RelPath,
+        _full_crawls: FullCrawls,
+    ) -> Result<Listed, ListError> {
         let name = Name::new(b"f").expect("name is valid");
         Ok(listed([name].into(), BTreeMap::new()))
     }

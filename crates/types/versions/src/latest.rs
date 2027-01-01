@@ -4,6 +4,7 @@ pub mod config {
     pub use crate::v1::config::ConfigFile;
     pub use crate::v1::config::DaemonConfig;
     pub use crate::v1::config::DaemonSettings;
+    pub use crate::v1::config::FullCrawls;
     pub use crate::v1::config::IgnoreRule;
     pub use crate::v1::config::IgnoreSource;
     pub use crate::v1::config::IgnoredPart;

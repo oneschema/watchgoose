@@ -5,8 +5,8 @@ use watchy_types_versions::{
     ProtocolVersion, SchemaFingerprint,
     v1::{
         config::{
-            ConfigFile, DaemonConfig, DaemonSettings, IgnoreRule, IgnoreSource,
-            IgnoredPart, RootConfig, Setting, SettingSource,
+            ConfigFile, DaemonConfig, DaemonSettings, FullCrawls, IgnoreRule,
+            IgnoreSource, IgnoredPart, RootConfig, Setting, SettingSource,
         },
         daemon_status::{DaemonStatus, LogTarget, ProcessMemory},
         error::{SystemError, SystemErrorKind},
@@ -367,6 +367,7 @@ pub fn daemon_statuses() -> Vec<DaemonStatus> {
         }),
         settings: DaemonSettings {
             always_crawl: by_default(false),
+            full_crawls: by_default(FullCrawls::Refuse),
             idle_timeout_ms: by_default(Some(Millis(432_000_000))),
             ignore_dirs: Setting {
                 value: vec![path("target")],

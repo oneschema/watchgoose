@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::ignore::Ignore;
-use watchy_core::directory_fds::DirectoryFds;
+use watchy_core::{directory_fds::DirectoryFds, full_crawls::FullCrawls};
 
 // <llm-prose>
 /// Settings shared by all roots of a [`Watchy`](crate::Watchy), passed to
@@ -43,4 +43,10 @@ pub struct WatchOptions {
     /// Deletions of ignored paths don't count toward that limit.
     // </llm-prose>
     pub ignore: Ignore,
+    // <llm-prose>
+    /// Whether to accept directories on a file system that doesn't report every change,
+    /// so that every query has to read all of them. By default, the watch is refused (see
+    /// [`FullCrawls`]).
+    // </llm-prose>
+    pub full_crawls: FullCrawls,
 }

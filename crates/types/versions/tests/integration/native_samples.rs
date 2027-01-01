@@ -107,9 +107,13 @@ pub fn started_watches() -> [Answer<StartedWatch>; 1] {
     })]
 }
 
-pub fn watch_ends() -> [Answer<WatchEnd>; 2] {
-    [WatchEnd::RootUnavailable(denied()), WatchEnd::Other("watch-del".to_owned())]
-        .map(answer)
+pub fn watch_ends() -> [Answer<WatchEnd>; 3] {
+    [
+        WatchEnd::RootUnavailable(denied()),
+        WatchEnd::Refused("it needs full crawls".to_owned()),
+        WatchEnd::Other("watch-del".to_owned()),
+    ]
+    .map(answer)
 }
 
 fn clock(tick: i64) -> Clock {

@@ -8,6 +8,8 @@ mod deltas;
 mod entries;
 mod file_costs;
 mod files;
+#[cfg(target_os = "linux")]
+mod full_crawls;
 mod helpers;
 mod ignore;
 mod ignore_choices;

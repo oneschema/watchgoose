@@ -9,15 +9,14 @@
       watchy unwatch ~/dev/propolis
 
 
-✗ 1 problem · 11 checks
+▲ 1 warning · 11 checks
 
-✗ Watched directory
-  ~/dev/old is on the list of watched directories, but: the directory was
-  deleted.
-  Queries for it fail.
-  → Mount it, restore it, or correct its permissions. If you don't need it any
-    more, end its watch, which also deletes its triggers:
-      watchy unwatch ~/dev/old
+▲ Watched directory
+  ~/dev/old is in the state file, but the daemon isn't watching it. Watching it
+  didn't work: the directory was deleted.
+  Programs have to watch it again before they can use it.
+  → Once the cause is gone, run:
+      watchy watchman watch ~/dev/old
 
 
 • No problems found, but not all could be checked · 11 checks

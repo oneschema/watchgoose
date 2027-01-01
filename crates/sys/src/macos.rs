@@ -204,12 +204,15 @@ impl DirSys for MacDirs {
         if self.stat_dir(dir)?.stat.id.dev != self.cookie_device {
             return Ok(EventSupport::Partial);
         }
-        let fs_type = FsType::from_statfs(&fstatfs(dir).map_err(errno)?);
-        Ok(match fs_type.as_str() {
-            "apfs" => EventSupport::LocalWithNotes,
-            "hfs" => EventSupport::Local,
-            _ => EventSupport::Partial,
-        })
+        Ok(support_of(&FsType::from_statfs(&fstatfs(dir).map_err(errno)?)))
+    }
+}
+
+pub(crate) fn support_of(fs_type: &FsType) -> EventSupport {
+    match fs_type.as_str() {
+        "apfs" => EventSupport::LocalWithNotes,
+        "hfs" => EventSupport::Local,
+        _ => EventSupport::Partial,
     }
 }
 

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // <llm-prose>
-//! Watchy doesn't use Watchman's global config files for configuration. It checks them
-//! only for settings that earlier versions read, so it can tell users what to use
-//! instead.
+//! Watchy doesn't use Watchman's global config files. It only looks for settings in them
+//! that matter to somebody who comes from Watchman, to say what to use instead.
 // </llm-prose>
 
 use crate::{json, user_config::UserConfig, value::Value};
@@ -15,7 +14,8 @@ pub enum OldSetting {
     OnlyMarkers,
     StartsDaemon { old: &'static str },
     OnlyInProjects { old: &'static str },
-    Gone { old: &'static str },
+    FileSystems { old: &'static str },
+    NoEquivalent { old: &'static str },
 }
 
 impl OldSetting {
@@ -32,7 +32,8 @@ impl OldSetting {
                 starter.map(|(_, shown)| Self::StartsDaemon { old: shown })
             })
             .or_else(|| find(&ONLY_IN_PROJECTS).map(|old| Self::OnlyInProjects { old }))
-            .or_else(|| find(&GONE).map(|old| Self::Gone { old }))
+            .or_else(|| find(&FILE_SYSTEMS).map(|old| Self::FileSystems { old }))
+            .or_else(|| find(&NO_EQUIVALENT).map(|old| Self::NoEquivalent { old }))
     }
 }
 
@@ -47,7 +48,7 @@ impl fmt::Display for OldSetting {
             }
             Self::OnlyMarkers => f.write_str(
                 "`root_files` without `enforce_root_files` only told `watch-project` how to \
-                 recognize a project, and watchy has a fixed list for that now",
+                 recognize a project, and watchy has a fixed list for that",
             ),
             Self::StartsDaemon { old } => write!(
                 f,
@@ -57,20 +58,25 @@ impl fmt::Display for OldSetting {
             Self::OnlyInProjects { old } => {
                 write!(f, "`{old}` only works in the .watchmanconfig of a project")
             }
-            Self::Gone { old } => write!(f, "`{old}` doesn't exist any more"),
+            Self::FileSystems { old } => write!(
+                f,
+                "watchy has no equivalent for `{old}`. By default, it refuses file systems \
+                 that don't report every change, and `full-crawls` in config.toml changes that"
+            ),
+            Self::NoEquivalent { old } => {
+                write!(f, "watchy has no equivalent for `{old}`")
+            }
         }
     }
 }
 
-const RENAMED: [(&str, &str); 8] = [
+const RENAMED: [(&str, &str); 6] = [
     ("enforce_root_files", "only-watch-directories-with"),
     ("idle_reap_age_seconds", "idle-timeout"),
     ("ignore_dirs", "ignore-dirs"),
     ("root_files", "only-watch-directories-with"),
     ("root_restrict_files", "only-watch-directories-with"),
     ("settle", "settle"),
-    ("watchy_always_crawl", "always-crawl"),
-    ("watchy_max_directory_fds", "max-open-directories"),
 ];
 const STARTS_DAEMON: [(&str, &str); 2] = [
     ("spawn_watchman_service", "spawn_watchman_service"),
@@ -85,14 +91,9 @@ const ONLY_IN_PROJECTS: [&str; 7] = [
     "ignore_vcs",
     "suppress_recrawl_warnings",
 ];
-const GONE: [&str; 6] = [
-    "illegal_fstypes",
-    "illegal_fstypes_advice",
-    "min_acceptable_nice_value",
-    "secondary_sock_group",
-    "sock_access",
-    "sock_group",
-];
+const FILE_SYSTEMS: [&str; 2] = ["illegal_fstypes", "illegal_fstypes_advice"];
+const NO_EQUIVALENT: [&str; 4] =
+    ["min_acceptable_nice_value", "secondary_sock_group", "sock_access", "sock_group"];
 
 #[derive(Debug)]
 pub struct OldFile {
@@ -147,7 +148,7 @@ impl OldFile {
         let setting = self.restriction?;
         config.only_watch_directories_with.is_none().then(|| {
             format!(
-                "watchy doesn't read {} any more, so `{setting}` in it has no effect, and any \
+                "watchy doesn't read {}, so `{setting}` in it has no effect, and any \
                  directory can be watched. To limit that, set `only-watch-directories-with` in \
                  {}",
                 self.path.display(),
@@ -160,7 +161,7 @@ impl OldFile {
         let settings: Vec<String> =
             self.settings.iter().map(OldSetting::to_string).collect();
         format!(
-            "watchy doesn't read {} any more, so these settings have no effect. It reads {} \
+            "watchy doesn't read {}, so these settings have no effect. It reads {} \
              instead. {}",
             self.path.display(),
             config.display_path(),
@@ -186,22 +187,26 @@ mod tests {
 
     #[test]
     fn old_settings_are_named_with_their_new_place() {
-        let contents =
-            r#"{"settle": 5, "gc_age_seconds": 1, "sock_group": "x", "fsevents": 1}"#;
-        let old = read(contents).expect("watchy used some of these");
+        let contents = r#"{"settle": 5, "gc_age_seconds": 1, "sock_group": "x",
+                "illegal_fstypes": ["nfs"], "fsevents": 1}"#;
+        let old = read(contents).expect("some of these matter to watchy");
         let config =
             UserConfig { path: Some("/new.toml".into()), ..UserConfig::default() };
         let text = old.describe(&config);
         for expected in [
-            "watchman.json any more",
+            "watchman.json, so these settings have no effect",
             "It reads /new.toml instead",
             "`settle` belongs into config.toml",
             "`gc_age_seconds` only works in the .watchmanconfig of a project",
-            "`sock_group` doesn't exist any more",
+            "watchy has no equivalent for `sock_group`",
+            "`full-crawls` in config.toml",
         ] {
             assert!(text.contains(expected), "{expected}: {text}");
         }
-        assert!(!text.contains("fsevents"), "watchy never had this setting: {text}");
+        assert!(
+            !text.contains("fsevents"),
+            "this setting doesn't matter to watchy: {text}"
+        );
         for other in [r#"{"fsevents": 1}"#, "[]", "not json"] {
             assert!(read(other).is_none(), "{other}");
         }
@@ -221,11 +226,11 @@ mod tests {
             (r#"{"enforce_root_files": false}"#, None),
             (r#"{"root_files": [".git"]}"#, None),
             // <llm-prose>
-            // No replacement exists, so a warning would never go away.
+            // Watchy refuses such file systems by default, so nothing is lost.
             // </llm-prose>
             (r#"{"illegal_fstypes": ["nfs"]}"#, None),
         ] {
-            let old = read(contents).expect("watchy used this");
+            let old = read(contents).expect("this matters to watchy");
             let warning = old.lost_restriction(&unset);
             assert_eq!(warning.is_some(), expected.is_some(), "{contents}: {warning:?}");
             let text = warning.unwrap_or_default();
@@ -237,7 +242,7 @@ mod tests {
     #[test]
     fn root_files_only_restrict_if_they_are_enforced() {
         let describe = |contents| {
-            let old = read(contents).expect("watchy used this");
+            let old = read(contents).expect("this matters to watchy");
             old.describe(&UserConfig::default())
         };
         let chosen = describe(r#"{"root_files": [".git"]}"#);

@@ -364,6 +364,22 @@ fn mount_points_in(root: &Path, table: &[u8]) -> BTreeSet<RelPath> {
         .collect()
 }
 
+pub(crate) fn file_system_name(dir: &OwnedFd) -> Option<String> {
+    let found = statx(dir, "", AtFlags::EMPTY_PATH, StatxFlags::MNT_ID).ok()?;
+    if found.stx_mask & StatxFlags::MNT_ID.bits() == 0 {
+        return None;
+    }
+    let table = fs::read("/proc/self/mountinfo").ok()?;
+    file_system_in(&String::from_utf8_lossy(&table), found.stx_mnt_id)
+}
+
+fn file_system_in(table: &str, mount_id: u64) -> Option<String> {
+    let id = format!("{mount_id} ");
+    let line = table.lines().find(|line| line.starts_with(&id))?;
+    let (_, after_separator) = line.split_once(" - ")?;
+    after_separator.split(' ').next().map(str::to_owned)
+}
+
 fn unescape_octal(mut text: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     while let Some((&first, rest)) = text.split_first() {
@@ -444,6 +460,16 @@ mod tests {
             mount_points_in(Path::new("/"), table),
             paths(&[b"home/x", b"home/x/a b\\c", b"home/xy", b"home/x/d/e"]),
         );
+    }
+
+    #[test]
+    fn a_mount_has_a_file_system() {
+        let table = "\
+23 22 0:22 / /home/x rw - btrfs /dev/a rw
+24 23 0:23 / /home/x/a\\040b rw shared:1 master:2 - fuse.sshfs me@host rw
+";
+        assert_eq!(file_system_in(table, 24), Some("fuse.sshfs".to_owned()));
+        assert_eq!(file_system_in(table, 2), None);
     }
 
     #[test]

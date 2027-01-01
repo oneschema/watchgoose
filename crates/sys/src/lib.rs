@@ -20,6 +20,7 @@ mod case;
 mod convert;
 #[cfg(unix)]
 mod file;
+mod file_system;
 pub mod file_watch;
 #[cfg(any(target_os = "illumos", target_os = "macos"))]
 mod fs_type;
@@ -68,6 +69,7 @@ pub use case::CaseSensitivity;
 pub use convert::{os_errno, stat_file, stat_of_metadata};
 #[cfg(unix)]
 pub use file::{open_file, stat_path};
+pub use file_system::DirFileSystem;
 #[cfg(unix)]
 pub use link::Link;
 #[cfg(target_os = "linux")]

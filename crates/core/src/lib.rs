@@ -25,6 +25,7 @@ pub mod engine;
 pub mod errno;
 pub mod file_watch;
 pub mod fsevents;
+pub mod full_crawls;
 pub mod inotify;
 pub mod inotify_wire;
 pub mod kqueue;

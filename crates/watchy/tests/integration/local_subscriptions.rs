@@ -177,7 +177,8 @@ async fn a_hidden_directory_that_cant_be_read_isnt_kept_secret() {
             if *candidate == path { Visibility::Hidden } else { Visibility::Reported }
         }
     });
-    let options = WatchOptions { ignore: Ignore::Function(hidden) };
+    let options =
+        WatchOptions { ignore: Ignore::Function(hidden), ..WatchOptions::default() };
     let root =
         LocalWatchy::new().watch_with(dir.path(), options).await.expect("root watched");
     let mut subscription = root.subscribe(Query::default(), Duration::ZERO);

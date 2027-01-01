@@ -49,7 +49,7 @@ fn settings_in_watchmans_file_arent_lost_without_a_word() {
     let dir = ToolDir::new();
     let old = dir.path().join(".watchman.json");
     fs::write(&old, r#"{"root_restrict_files": [".git"]}"#).expect("file written");
-    let expected = format!("watchy doesn't read {} any more", old.display());
+    let expected = format!("watchy doesn't read {}, so ", old.display());
     let first = output(watchy(dir.path()).arg("start"));
     assert!(stderr(&first).contains(&expected), "{}", stderr(&first));
     let second = output(watchy(dir.path()).arg("start"));

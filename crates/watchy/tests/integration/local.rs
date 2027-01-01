@@ -44,7 +44,8 @@ async fn a_query_without_a_sync_doesnt_call_the_visibility_function() {
             Visibility::Hidden
         }
     });
-    let options = WatchOptions { ignore: Ignore::Function(hidden) };
+    let options =
+        WatchOptions { ignore: Ignore::Function(hidden), ..WatchOptions::default() };
     let root =
         LocalWatchy::new().watch_with(dir.path(), options).await.expect("root watched");
     let clock = root.query(Query::default()).await.expect("query answered").clock;
@@ -68,7 +69,8 @@ async fn a_visibility_callback_can_ask_for_the_roots() {
             Visibility::Reported
         }
     });
-    let options = WatchOptions { ignore: Ignore::Function(hidden) };
+    let options =
+        WatchOptions { ignore: Ignore::Function(hidden), ..WatchOptions::default() };
     let root = watchy.watch_with(dir.path(), options).await.expect("root watched");
     let result = root.query(Query::default()).await.expect("query answered");
     assert_eq!(changed_paths(&result.changes), [".", "file"]);
@@ -98,7 +100,8 @@ async fn hidden_paths_are_watched_and_not_reported() {
             Visibility::Reported
         }
     });
-    let options = WatchOptions { ignore: Ignore::Function(hidden) };
+    let options =
+        WatchOptions { ignore: Ignore::Function(hidden), ..WatchOptions::default() };
     let root =
         LocalWatchy::new().watch_with(dir.path(), options).await.expect("root watched");
     let first = root.query(Query::default()).await.expect("query answered");

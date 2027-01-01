@@ -113,7 +113,8 @@ impl Watchy {
     ///   example with `watchy unwatch`. The reason is then [`EndReason::ByDaemon`].
     /// - The daemon applies the user's `config.toml`, ignores directories in
     ///   `ignore-dirs`, and refuses to watch `/` or directories excluded by
-    ///   `only-watch-directories-with`.
+    ///   `only-watch-directories-with`. Its setting `full-crawls` has the meaning of
+    ///   [`WatchOptions::full_crawls`](crate::WatchOptions::full_crawls).
     ///
     /// A tool such as source control has to account for the user's `ignore-dirs`, because
     /// a tracked directory listed there is omitted from results without an error. Read
@@ -171,9 +172,8 @@ impl Watchy {
     /// Starts watching a directory and returns a handle to it.
     ///
     /// If the directory is already watched, this returns another handle to the same
-    /// watch. It fails with [`Error::WatchedWithOtherRules`] if that watch uses ignore
-    /// rules other than the default [`Ignore::Project`] (see
-    /// [`LocalWatchy::watch_with`]).
+    /// watch. It fails with [`Error::WatchedWithOtherRules`] if that watch uses options
+    /// other than the default ones (see [`LocalWatchy::watch_with`]).
     ///
     /// This returns without waiting for the tree to be read. Watchy reads it in the
     /// background, and queries made in the meantime wait for that read. Dropping the
@@ -181,6 +181,11 @@ impl Watchy {
     ///
     /// Fails if `path` isn't a directory, if the operating system can't watch it, or if
     /// the project's `.watchmanconfig` is invalid.
+    ///
+    /// It also fails if the directory's file system doesn't report every change, such as
+    /// NFS or FUSE, because every query would have to read the whole tree. If only a
+    /// directory below it has such a file system, the first query fails instead, with
+    /// [`EndReason::NeedsFullCrawls`]. [`WatchOptions::full_crawls`] can allow both.
     ///
     /// By default, the watch leaves out whatever `.watchmanconfig` ignores and most
     /// contents of the root's own source control directories, such as `.git` (see
@@ -233,6 +238,8 @@ impl Watchy {
     /// ```
     ///
     /// [`Error::WatchedWithOtherRules`]: crate::Error::WatchedWithOtherRules
+    /// [`EndReason::NeedsFullCrawls`]: crate::EndReason::NeedsFullCrawls
+    /// [`WatchOptions::full_crawls`]: crate::WatchOptions::full_crawls
     /// [`Ignore::Project`]: crate::Ignore::Project
     /// [`LocalWatchy::watch_with`]: crate::LocalWatchy::watch_with
     /// [`watch_entries`]: Self::watch_entries

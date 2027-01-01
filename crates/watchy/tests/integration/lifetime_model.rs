@@ -417,7 +417,10 @@ impl Model {
         self.callbacks.push(callback.clone());
         let hidden = hidden_paths(callback.clone(), self.gate.clone());
         self.start_with("watch", false, async move {
-            let options = WatchOptions { ignore: Ignore::Function(hidden) };
+            let options = WatchOptions {
+                ignore: Ignore::Function(hidden),
+                ..WatchOptions::default()
+            };
             let handle = watchy.watch_with(dir, options).await?;
             Ok(Outcome::Root(Root { handle, callback: Some(callback) }))
         });
@@ -605,7 +608,11 @@ impl Model {
             Error::WatchedWithOtherRules { .. } => true,
             Error::CantWatch { .. }
             | Error::WatchEnded {
-                reason: EndReason::RootUnavailable { .. } | EndReason::ByDaemon { .. },
+                reason:
+                    EndReason::RootUnavailable { .. }
+                    | EndReason::NeedsFullCrawls { .. }
+                    | EndReason::RefusedByDaemon { .. }
+                    | EndReason::ByDaemon { .. },
                 ..
             }
             | Error::CantConnect(_)

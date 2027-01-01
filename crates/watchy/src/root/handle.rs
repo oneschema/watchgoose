@@ -27,6 +27,7 @@ pub(crate) enum Published {
     Watching(Arc<View>),
     Unwatched(Arc<View>),
     WatchyStopped(Arc<View>),
+    Refused { view: Arc<View>, reason: EndReason },
     Crashed,
 }
 
@@ -34,7 +35,10 @@ impl Published {
     fn has_ended(&self) -> bool {
         match self {
             Self::Watching(_) => false,
-            Self::Unwatched(_) | Self::WatchyStopped(_) | Self::Crashed => true,
+            Self::Unwatched(_)
+            | Self::WatchyStopped(_)
+            | Self::Refused { .. }
+            | Self::Crashed => true,
         }
     }
 }
@@ -73,7 +77,8 @@ impl RootHandle {
         match &*self.published.borrow() {
             Published::Watching(view)
             | Published::Unwatched(view)
-            | Published::WatchyStopped(view) => Ok(view.clone()),
+            | Published::WatchyStopped(view)
+            | Published::Refused { view, .. } => Ok(view.clone()),
             Published::Crashed => Err(self.ended(EndReason::Crashed)),
         }
     }
@@ -169,6 +174,7 @@ impl RootHandle {
         match published.wait_for(Published::has_ended).await.as_deref() {
             Ok(Published::Crashed) => self.ended(EndReason::Crashed),
             Ok(Published::Unwatched(_)) => self.ended(EndReason::Unwatched),
+            Ok(Published::Refused { reason, .. }) => self.ended(reason.clone()),
             Ok(Published::Watching(_) | Published::WatchyStopped(_)) | Err(_) => {
                 Error::WatchyStopped
             }

@@ -292,7 +292,11 @@ impl Round {
             Error::TimedOut { .. } | Error::WatchedWithOtherRules { .. } => true,
             Error::CantWatch { .. }
             | Error::WatchEnded {
-                reason: EndReason::RootUnavailable { .. } | EndReason::ByDaemon { .. },
+                reason:
+                    EndReason::RootUnavailable { .. }
+                    | EndReason::NeedsFullCrawls { .. }
+                    | EndReason::RefusedByDaemon { .. }
+                    | EndReason::ByDaemon { .. },
                 ..
             }
             | Error::CantConnect(_)
@@ -357,7 +361,10 @@ impl Round {
             Some(callback) => Ignore::Function(callback.clone()),
             None => Ignore::Project,
         };
-        let watched = watchy.watch_with(self.dir(random), WatchOptions { ignore });
+        let watched = watchy.watch_with(
+            self.dir(random),
+            WatchOptions { ignore, ..WatchOptions::default() },
+        );
         if let Some(root) = self.call("watch", random.patience(), watched).await {
             self.held().roots.push(root);
         }

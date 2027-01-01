@@ -26,7 +26,7 @@ const EVERYTHING: [&str; 15] = [
 ];
 
 fn ignoring(ignore: Ignore) -> WatchOptions {
-    WatchOptions { ignore }
+    WatchOptions { ignore, ..WatchOptions::default() }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

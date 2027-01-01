@@ -24,16 +24,31 @@ impl Facts {
             return vec![Check::new(Topic::Directories, Fine::Nothing)];
         }
         let is_daemon_running = self.daemon.status().is_some();
-        let check = |root: &Root| match &root.state {
-            None if is_daemon_running => vec![self.check_saved_only(root)],
-            None | Some(_) => root.check(is_daemon_running),
+        let check = |root: &Root| {
+            let is_only_saved = match &root.state {
+                None => is_daemon_running,
+                Some(RootState::Ended(_)) => {
+                    self.saved_paths().iter().any(|saved| saved.path == root.path)
+                }
+                Some(
+                    RootState::NotWatched | RootState::Restoring | RootState::Watched(_),
+                ) => false,
+            };
+            if is_only_saved {
+                vec![self.check_saved_only(root)]
+            } else {
+                root.check(is_daemon_running)
+            }
         };
         self.roots.iter().flat_map(check).collect()
     }
 
     fn check_saved_only(&self, root: &Root) -> Check {
         let path = root.path.clone();
-        let problem = if self.daemon.has_our_state_file() {
+        // <llm-prose>
+        // A daemon that has a state for this watch has read it from this state file.
+        // </llm-prose>
+        let problem = if self.daemon.has_our_state_file() || root.state.is_some() {
             let mut saved = self.saved_paths().iter();
             DirectoryProblem::NotRestored {
                 obstacle: root.obstacle(),
@@ -97,7 +112,13 @@ impl Root {
         match (&self.opened, &self.project) {
             (Err(why) | Ok(Err(why)), _) => Some(Obstacle::Directory(why.clone())),
             (Ok(Ok(())), Ok(Err(error))) => Some(Obstacle::Settings(error.clone())),
-            (Ok(Ok(())), Ok(Ok(_)) | Err(_)) => None,
+            (Ok(Ok(())), Ok(Ok(_)) | Err(_)) => match &self.state {
+                Some(RootState::Ended(why)) => Some(Obstacle::Watch(why.clone())),
+                Some(
+                    RootState::NotWatched | RootState::Restoring | RootState::Watched(_),
+                )
+                | None => None,
+            },
         }
     }
 

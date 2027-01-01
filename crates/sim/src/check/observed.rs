@@ -9,10 +9,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use watchy_core::{
     clock::Moment,
     errno::Errno,
+    full_crawls::FullCrawls,
     path::RelPath,
     platform::{
-        Barrier, ChangedDirs, Coverage, Hint, JournalUse, Listed, Looked, LossReason,
-        MountState, Platform, Scope, WatcherStats,
+        Barrier, ChangedDirs, Coverage, Hint, JournalUse, ListError, Listed, Looked,
+        LossReason, MountState, Platform, Scope, WatcherStats,
     },
     stat::FileKind,
     store::Evidence,
@@ -251,12 +252,21 @@ impl<P: Platform> Platform for Observed<P> {
         self.platform.can_miss_new_root()
     }
 
-    fn list(&mut self, root: &mut P::Root, path: &RelPath) -> Result<Listed, Errno> {
+    fn list(
+        &mut self,
+        root: &mut P::Root,
+        path: &RelPath,
+        full_crawls: FullCrawls,
+    ) -> Result<Listed, ListError> {
         self.listed.insert(path.clone());
         self.world.borrow_mut().inotify.listing = Some(path.clone());
         let faults_before = self.world.borrow().injected.len();
-        let listed = self.platform.list(root, path);
-        self.note_outcome(path, faults_before, &listed);
+        let listed = self.platform.list(root, path, full_crawls);
+        let outcome = match listed {
+            Err(ListError::Failed(error)) => Err(error),
+            Ok(_) | Err(ListError::NeedsFullCrawls) => Ok(()),
+        };
+        self.note_outcome(path, faults_before, &outcome);
         self.world.borrow_mut().inotify.listing = None;
         let listed = listed?;
         self.note_mount(path, listed.mount);

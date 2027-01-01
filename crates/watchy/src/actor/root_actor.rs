@@ -2,7 +2,7 @@
 
 use crate::{
     clock::Clock,
-    error::Error,
+    error::{EndReason, Error},
     events::EventSources,
     ignore::IgnoreRules,
     mailbox::{Inbox, mailbox},
@@ -35,6 +35,7 @@ use watchy_core::{
     path::RelPath,
     platform::Platform,
 };
+use watchy_sys::DirFileSystem;
 
 // <llm-prose>
 /// Draining several messages at once lets callers that asked together share a sync, while
@@ -259,7 +260,10 @@ where
                     Err(_) => Published::WatchyStopped(self.view.clone()),
                 },
                 result = RunningJob::finished(&mut self.job) => match result {
-                    Ok(result) => self.finish_job(result, now()),
+                    Ok(result) => if let Some(reason) = self.finish_job(result, now()) {
+                        let view = self.view.clone();
+                        break Published::Refused { view, reason };
+                    },
                     Err(error) => {
                         self.job = None;
                         break if error.is_panic() {
@@ -379,10 +383,16 @@ where
         }
     }
 
-    fn finish_job(&mut self, result: JobResult<P>, now: Instant) {
+    // <llm-prose>
+    /// If the sync met a directory that this watch refuses, its view is incomplete, so we
+    /// return why and publish nothing.
+    // </llm-prose>
+    fn finish_job(&mut self, result: JobResult<P>, now: Instant) -> Option<EndReason> {
         let job = self.job.take().expect("the job that has finished was running");
         let JobResult { engine, done } = result;
+        let mut refused = None;
         match done {
+            Done::Refused(reason) => refused = Some(reason),
             Done::Updated { view, synced } => {
                 self.finish_update(job, *view, synced, &engine.engine, now);
             }
@@ -393,6 +403,7 @@ where
             Done::Peeked { is_sync_due: false } => {}
         }
         self.engine = Some(engine);
+        refused
     }
 
     fn finish_update(
@@ -500,7 +511,8 @@ where
             self.peek_is_due = false;
             self.ticks.note_look();
             let view = self.view.clone();
-            let task = (self.start_job)(Job { engine, view, work: Work::Peek });
+            let root = self.root.clone();
+            let task = (self.start_job)(Job { root, engine, view, work: Work::Peek });
             self.job = Some(RunningJob::new(task, now));
         }
     }
@@ -539,7 +551,8 @@ where
         let syncs = self.syncs.extract_if(.., answers).collect();
         let work = Work::Update { min_age, sync };
         let view = self.view.clone();
-        let task = (self.start_job)(Job { engine, view, work });
+        let root = self.root.clone();
+        let task = (self.start_job)(Job { root, engine, view, work });
         self.job =
             Some(RunningJob { syncs_view, syncs, forgets, ..RunningJob::new(task, now) });
     }
@@ -679,6 +692,7 @@ pub(crate) struct RootParts<P> {
 }
 
 pub(crate) struct Job<P> {
+    root: PathBuf,
     engine: OpenEngine<P>,
     view: Arc<View>,
     pub(super) work: Work,
@@ -709,7 +723,7 @@ pub(super) struct SyncWork {
 
 impl<P: Platform> Job<P> {
     pub(crate) fn run(self) -> JobResult<P> {
-        let Self { engine: mut open, view, work } = self;
+        let Self { root, engine: mut open, view, work } = self;
         let engine = &mut open.engine;
         let (min_age, sync) = match work {
             Work::Update { min_age, sync } => (min_age, sync),
@@ -729,6 +743,20 @@ impl<P: Platform> Job<P> {
             }
             Synced { mode, suspects, result: view.sync(mode, started, engine) }
         });
+        if let Some(path) = engine.refused_dir() {
+            let path = path.clone();
+            // <llm-prose>
+            // If the directory was unmounted in the meantime, we get the file system below
+            // it, which isn't the reason. On macOS, a volume that reports every change can
+            // be the reason too.
+            // </llm-prose>
+            let found = DirFileSystem::of(&root.join(path.to_path_buf())).ok();
+            let file_system = found
+                .filter(|it| it.needs_full_crawls() || cfg!(target_os = "macos"))
+                .and_then(|it| it.name);
+            let reason = EndReason::NeedsFullCrawls { path, file_system };
+            return JobResult { engine: open, done: Done::Refused(reason) };
+        }
         JobResult { engine: open, done: Done::Updated { view: Box::new(view), synced } }
     }
 }
@@ -741,6 +769,7 @@ pub(crate) struct JobResult<P> {
 enum Done {
     Updated { view: Box<View>, synced: Option<Synced> },
     Peeked { is_sync_due: bool },
+    Refused(EndReason),
 }
 
 struct Synced {

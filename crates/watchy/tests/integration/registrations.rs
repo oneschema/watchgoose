@@ -21,8 +21,8 @@ use std::{
 };
 use tempfile::TempDir;
 use watchy::{
-    CrawlReason, DirectoryFds, Error, LocalRoot, LocalWatchy, LossReason, OpenFileLimits,
-    Options, Query, Uncovered, Wait, WaitOutcome,
+    CrawlReason, DirectoryFds, Error, FullCrawls, LocalRoot, LocalWatchy, LossReason,
+    OpenFileLimits, Options, Query, Uncovered, Wait, WaitOutcome, WatchOptions,
 };
 use watchy_sys::open_file_limits;
 
@@ -369,8 +369,14 @@ async fn a_mount_over_a_registered_directory_is_noticed() {
     let image = DiskImage::new();
     let dir = tree_with_dirs(3);
     let mount_point = dir.path().join("d1");
+    let options =
+        WatchOptions { full_crawls: FullCrawls::AllowNested, ..WatchOptions::default() };
     let mut mirror = Mirror::new(
-        LocalWatchy::new().watch(dir.path()).await.expect("root watched").into(),
+        LocalWatchy::new()
+            .watch_with(dir.path(), options)
+            .await
+            .expect("root watched")
+            .into(),
     );
     mirror.update().await.expect("the root is there");
     assert_eq!(unregistered(mirror.root.local().expect("it is in-process")).await, 0);

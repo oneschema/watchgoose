@@ -39,9 +39,10 @@ use watchy_types::{
 /// Keep `docs/watchman-compatibility.md` in sync, because it tells scripts to expect new
 /// values in these enums.
 // </llm-prose>
-const OPEN_ENUMS: [&str; 9] = [
+const OPEN_ENUMS: [&str; 10] = [
     "EventProblem",
     "EventSource",
+    "FullCrawls",
     "IgnoreSource",
     "LimitKind",
     "LogTarget",

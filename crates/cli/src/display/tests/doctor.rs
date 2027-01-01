@@ -31,10 +31,12 @@ use crate::{
         restart::Restart,
     },
     registry::{NewerState, SavedPath, SavedPaths},
+    root::full_crawls_refused,
     sysctl::{InotifyLimit, Way},
     system::DirectoryState,
 };
 use std::{path::PathBuf, slice::from_ref};
+use watchy::RelPath;
 use watchy_types::{
     config::{DaemonConfig, IgnoreRule, IgnoreSource, IgnoredPart},
     daemon_status::DaemonStatus,
@@ -197,10 +199,15 @@ fn saved_watches_that_didnt_return() {
         saved_only(false, |root| {
             root.opened = Ok(Err("Permission denied (os error 13)".to_owned()));
         }),
+        saved_only(true, |root| {
+            let net = RelPath::new(b"net").expect("path is valid");
+            let why = full_crawls_refused("/home/user/src".as_ref(), &net, Some("nfs4"));
+            root.state = Some(RootState::Ended(why));
+        }),
         other_file,
     ];
     let is_well: Vec<_> = facts.iter().map(|it| it.check().is_all_well()).collect();
-    assert_eq!(is_well, [false, false, false, true]);
+    assert_eq!(is_well, [false, false, false, false, true]);
     check("doctor-saved-only", WIDTH, write_report, &reports(&facts));
 }
 
